@@ -42,6 +42,24 @@ describe('checkDoc', () => {
     expect(checkDoc(doc).map(i => i.target)).toContain('erd:core#rel:bookings.nope>classes.id');
   });
 
+  const composite = (secondType: string) =>
+    md
+      .replace('  seats int\n}', `  seats int\n  grp int\n\n  indexes {\n    (id, grp) [unique]\n  }\n}`)
+      .replace('  class_id int\n', `  class_id int\n  class_grp ${secondType}\n`)
+      .replace('Ref: bookings.class_id > classes.id', 'Ref: bookings.class_id > classes.id\nRef: bookings.(class_id, class_grp) > classes.(id, grp)');
+
+  test('a valid composite relation gives no issue', () => {
+    const doc = parseDoc(composite('int'));
+    expect(doc.nodes.some(n => 'kind' in n && n.kind === 'erd' && n.rels.some(r => r.from.includes(',')))).toBe(true);
+    expect(checkDoc(doc).filter(i => i.target.startsWith('erd:'))).toEqual([]);
+  });
+
+  test('a composite relation with one mismatched position gives one issue', () => {
+    const issues = checkDoc(parseDoc(composite('varchar'))).filter(i => i.target.startsWith('erd:'));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.target).toContain('rel:bookings.class_id,class_grp>classes.id,grp');
+  });
+
   test('a block with a parse error yields no false issues from that block', () => {
     const broken = md.replace('openapi: 3.1.0', 'openapi: [unclosed');
     const issues = check(broken);

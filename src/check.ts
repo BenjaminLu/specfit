@@ -88,30 +88,39 @@ export function checkDoc(doc: DesignDoc): Issue[] {
 
   // Relation endpoints must exist and agree on type.
   for (const e of erds) {
-    const fieldOf = (ref: string) => {
+    // `t.a,b` is a composite endpoint: every listed field must exist on the table.
+    const fieldsOf = (ref: string) => {
       const dot = ref.indexOf('.');
-      return e.tables.find(t => t.id === ref.slice(0, dot))?.fields.find(f => f.name === ref.slice(dot + 1));
+      const table = e.tables.find(t => t.id === ref.slice(0, dot));
+      return ref
+        .slice(dot + 1)
+        .split(',')
+        .map(n => table?.fields.find(f => f.name === n.trim()));
     };
     for (const r of e.rels) {
-      const from = fieldOf(r.from);
-      const to = fieldOf(r.to);
+      const from = fieldsOf(r.from);
+      const to = fieldsOf(r.to);
       const target = targetOf('erd', e.id, r.id);
-      const missing = !from ? r.from : !to ? r.to : '';
+      const missing = from.includes(undefined) ? r.from : to.includes(undefined) ? r.to : '';
       if (missing) {
         issues.push({
           target,
           key: `missing ${missing}`,
           message: { en: `Relation endpoint ${missing} does not exist`, zhTW: `關聯的端點 ${missing} 不存在` },
         });
-      } else if (from!.type !== to!.type) {
-        issues.push({
-          target,
-          key: `type ${from!.type} vs ${to!.type}`,
-          message: {
-            en: `Relation joins ${r.from} (${from!.type}) to ${r.to} (${to!.type})`,
-            zhTW: `關聯連到的兩個欄位型別不同：${r.from}（${from!.type}）與 ${r.to}（${to!.type}）`,
-          },
-        });
+      } else if (from.length === to.length) {
+        const bad = from.findIndex((f, i) => f!.type !== to[i]!.type);
+        if (bad >= 0) {
+          const [f, t] = [from[bad]!, to[bad]!];
+          issues.push({
+            target,
+            key: `type ${f.type} vs ${t.type}`,
+            message: {
+              en: `Relation joins ${f.name} (${f.type}) to ${t.name} (${t.type})`,
+              zhTW: `關聯連到的兩個欄位型別不同：${f.name}（${f.type}）與 ${t.name}（${t.type}）`,
+            },
+          });
+        }
       }
     }
   }
