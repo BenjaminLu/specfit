@@ -1,0 +1,267 @@
+// DesignStore: the only code that writes design.md. Every write is a version
+// (`.history/<v>.md` holds each version's full text; `history.json` the index and
+// the cursor), so the captain can undo any of them.
+
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { assignIds } from './ids.ts';
+import { isBlock } from './model.ts';
+import type { Comment, CommentStatus, DesignDoc, Part } from './model.ts';
+import { parseDoc, serializeDoc } from './parse/doc.ts';
+
+export interface VersionEntry {
+  v: number;
+  at: string;
+  note: string;
+  handoff?: true;
+}
+interface HistoryFile {
+  versions: VersionEntry[];
+  cursor: number;
+}
+
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+
+function atomicWrite(path: string, text: string): void {
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, path);
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** Local time, minute precision: 2026-12-16T14:31. */
+export const localMinute = (d: Date) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+// Every method is synchronous, so calls in one process never interleave; the set
+// makes that explicit and guards against re-entrancy on the same dir.
+const locked = new Set<string>();
+function withLock<T>(dir: string, fn: () => T): T {
+  if (locked.has(dir)) throw new Error(`design store busy: ${dir}`);
+  locked.add(dir);
+  try {
+    return fn();
+  } finally {
+    locked.delete(dir);
+  }
+}
+
+export class DesignStore {
+  private readonly mdPath: string;
+  private readonly histDir: string;
+  private readonly histPath: string;
+
+  constructor(
+    readonly dir: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {
+    this.mdPath = join(dir, 'design.md');
+    this.histDir = join(dir, '.history');
+    this.histPath = join(dir, 'history.json');
+    withLock(dir, () => {
+      if (!existsSync(this.histPath)) {
+        mkdirSync(this.histDir, { recursive: true });
+        const md = readFileSync(this.mdPath, 'utf8');
+        atomicWrite(join(this.histDir, '1.md'), md);
+        this.saveHist({ versions: [{ v: 1, at: this.now().toISOString(), note: 'initial' }], cursor: 0 });
+      }
+    });
+  }
+
+  private loadHist(): HistoryFile {
+    return JSON.parse(readFileSync(this.histPath, 'utf8')) as HistoryFile;
+  }
+  private saveHist(h: HistoryFile): void {
+    atomicWrite(this.histPath, JSON.stringify(h, null, 2) + '\n');
+  }
+  private snap(v: number) {
+    return join(this.histDir, `${v}.md`);
+  }
+
+  /** Records a hand edit of design.md as its own version. */
+  private sync(h: HistoryFile): HistoryFile {
+    const md = readFileSync(this.mdPath, 'utf8');
+    const cur = h.versions[h.cursor]!;
+    if (sha(md) === sha(readFileSync(this.snap(cur.v), 'utf8'))) return h;
+    return this.commit(h, md, 'manual edit');
+  }
+
+  private commit(h: HistoryFile, md: string, note: string): HistoryFile {
+    for (const old of h.versions.slice(h.cursor + 1)) rmSync(this.snap(old.v), { force: true });
+    const versions = h.versions.slice(0, h.cursor + 1);
+    const v = versions[versions.length - 1]!.v + 1;
+    atomicWrite(this.snap(v), md);
+    atomicWrite(this.mdPath, md);
+    versions.push({ v, at: this.now().toISOString(), note });
+    const next = { versions, cursor: versions.length - 1 };
+    this.saveHist(next);
+    return next;
+  }
+
+  read(): { doc: DesignDoc; md: string; version: number; hash: string } {
+    return withLock(this.dir, () => {
+      const h = this.sync(this.loadHist());
+      const md = readFileSync(this.mdPath, 'utf8');
+      return { doc: parseDoc(md), md, version: h.versions[h.cursor]!.v, hash: sha(md) };
+    });
+  }
+
+  writeMd(md: string, note: string): number {
+    return withLock(this.dir, () => this.write(md, note));
+  }
+  private write(md: string, note: string): number {
+    const h = this.commit(this.sync(this.loadHist()), md, note);
+    return h.versions[h.cursor]!.v;
+  }
+
+  /** Reads the current doc inside the lock, applies `edit`, and writes it as one version. */
+  private mutate(note: string | (() => string), edit: (doc: DesignDoc) => DesignDoc | void): void {
+    withLock(this.dir, () => {
+      const h = this.sync(this.loadHist());
+      const doc = parseDoc(readFileSync(this.mdPath, 'utf8'));
+      const out = edit(doc) ?? doc;
+      this.commit(h, serializeDoc(out), typeof note === 'string' ? note : note());
+    });
+  }
+
+  ensureIds(): string[] {
+    return withLock(this.dir, () => {
+      const h = this.sync(this.loadHist());
+      const { doc, added } = assignIds(parseDoc(readFileSync(this.mdPath, 'utf8')));
+      if (added.length) this.commit(h, serializeDoc(doc), `ids ${added.length}`);
+      return added;
+    });
+  }
+
+  history(): VersionEntry[] {
+    return withLock(this.dir, () => this.loadHist().versions);
+  }
+
+  readVersion(v: number): string {
+    return readFileSync(this.snap(v), 'utf8');
+  }
+
+  undo(): number | null {
+    return withLock(this.dir, () => {
+      const h = this.sync(this.loadHist());
+      if (h.cursor === 0) return null;
+      return this.moveTo(h, h.cursor - 1);
+    });
+  }
+
+  redo(): number | null {
+    return withLock(this.dir, () => {
+      const h = this.sync(this.loadHist());
+      if (h.cursor >= h.versions.length - 1) return null;
+      return this.moveTo(h, h.cursor + 1);
+    });
+  }
+
+  private moveTo(h: HistoryFile, cursor: number): number {
+    const v = h.versions[cursor]!.v;
+    atomicWrite(this.mdPath, readFileSync(this.snap(v), 'utf8'));
+    this.saveHist({ ...h, cursor });
+    return v;
+  }
+
+  addComment(target: string[], text: string): Comment {
+    let made!: Comment;
+    this.mutate(() => `comment ${made.id}`, doc => {
+      let n = 0;
+      for (const c of doc.comments) {
+        const m = /^c(\d+)$/.exec(c.id);
+        if (m) n = Math.max(n, Number(m[1]));
+      }
+      made = { id: `c${n + 1}`, target: [...target], text, at: localMinute(this.now()), status: 'open' };
+      const part: Part = { type: 'comment', comment: made };
+      const parts = [...doc.parts];
+      const at = target.length ? insertionIndex(parts, target[0]!) : -1;
+      if (at < 0) {
+        const last = parts[parts.length - 1];
+        const tail = last ? sourceEnd(last) : '\n';
+        parts.push({ type: 'text', text: tail.endsWith('\n') || !last ? '' : '\n' }, part, { type: 'text', text: '\n' });
+      } else {
+        const prev = parts[at - 1]!;
+        const lead = prev.type === 'text' || sourceEnd(prev).endsWith('\n') ? '' : '\n';
+        parts.splice(at, 0, ...(lead ? [{ type: 'text', text: lead } as Part] : []), part, { type: 'text', text: '\n' });
+      }
+      return { ...doc, parts };
+    });
+    return made;
+  }
+
+  updateComment(id: string, text: string): void {
+    this.mutate(`edit comment ${id}`, doc => {
+      for (const p of doc.parts) if (p.type === 'comment' && p.comment.id === id) p.comment = { ...p.comment, text };
+    });
+  }
+
+  deleteComment(id: string): void {
+    this.mutate(`delete comment ${id}`, doc => {
+      const i = doc.parts.findIndex(p => p.type === 'comment' && p.comment.id === id);
+      if (i < 0) return;
+      const parts = [...doc.parts];
+      parts.splice(i, 1);
+      // The marker owned its own line: drop that line's newline with it.
+      const next = parts[i];
+      const prev = parts[i - 1];
+      const prevEnds = !prev || sourceEnd(prev) === '' || sourceEnd(prev).endsWith('\n');
+      if (next?.type === 'text' && next.text.startsWith('\n') && prevEnds) parts[i] = { type: 'text', text: next.text.slice(1) };
+      return { ...doc, parts };
+    });
+  }
+
+  setStatus(ids: string[], status: CommentStatus): void {
+    this.mutate(`status ${status} ${ids.join(',')}`, doc => {
+      for (const p of doc.parts) if (p.type === 'comment' && ids.includes(p.comment.id)) p.comment = { ...p.comment, status };
+    });
+  }
+
+  markHandoff(v: number): void {
+    withLock(this.dir, () => {
+      const h = this.loadHist();
+      const e = h.versions.find(x => x.v === v);
+      if (!e) throw new Error(`no version ${v}`);
+      e.handoff = true;
+      this.saveHist(h);
+    });
+  }
+
+  lastHandoff(): number | null {
+    return withLock(this.dir, () => {
+      const hs = this.loadHist().versions.filter(e => e.handoff);
+      return hs.length ? hs[hs.length - 1]!.v : null;
+    });
+  }
+}
+
+function sourceEnd(p: Part): string {
+  return serializeDoc({ title: '', nodes: [], comments: [], questions: [], parts: [p] });
+}
+
+/**
+ * Index in `parts` at which a marker for `target` goes: right after the target's
+ * paragraph/heading, or after its block's closing fence line. -1 if not found.
+ */
+function insertionIndex(parts: Part[], target: string): number {
+  const m = /^(\w+):([^#]+)(?:#.*)?$/.exec(target);
+  if (!m) return -1;
+  const [, kind, blockId] = m;
+  const elementId = target.split('#')[1];
+  const i = parts.findIndex(p => {
+    if (p.type !== 'node') return false;
+    const n = p.node;
+    return isBlock(n) ? n.kind === kind && n.id === blockId : kind === 'prose' && n.id === elementId;
+  });
+  if (i < 0) return -1;
+  const node = (parts[i] as Extract<Part, { type: 'node' }>).node;
+  if (!isBlock(node)) return i + 1;
+  // The closing fence line is the head of the following text part: split after it.
+  const next = parts[i + 1];
+  if (next?.type !== 'text') return i + 1;
+  const nl = next.text.indexOf('\n');
+  if (nl < 0 || nl === next.text.length - 1) return i + 2;
+  parts.splice(i + 1, 1, { type: 'text', text: next.text.slice(0, nl + 1) }, { type: 'text', text: next.text.slice(nl + 1) });
+  return i + 2;
+}
