@@ -1,6 +1,6 @@
-# design-loop：边圈边讲改设计，改到对
+# Specfit：边圈边讲改设计，改到对
 
-> 状态：草稿，待 captain 批准。工作名 `design-loop`，可改。
+> 状态：草稿，待 captain 批准。名称 Specfit（captain 2026-12-16 定）。
 
 ## 1. 意图与为什么
 
