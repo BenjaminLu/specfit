@@ -25,6 +25,7 @@ open-slide（github.com/open-slide/open-slide）证明了这种体验：按 `C` 
 - G4 每次套用后，新旧版本差异在图上高亮（新增 / 修改 / 删除的节点），可撤销到任一版本。
 - G5 视图之间互相对得上，由确定性检查保证（见 5.5），不一致处直接标在图上。
 - G7 全部本地处理；最后可以导出产出（见 5.8）。
+- G9 写 code 之前就知道设计在 repo 里真正要动什么（5.11），并能用情境走查验证设计走得通（5.12）。
 - G8 通用：任何 repo、任何 coding agent CLI（Claude Code、Codex 等）都能用，像 open-slide 一样以 npm 包 + agent skills 发布。
 
 **非目标**
@@ -32,6 +33,7 @@ open-slide（github.com/open-slide/open-slide）证明了这种体验：按 `C` 
 - 不直接读写 Confluence 或任何需要登录的服务；Confluence 内容由 captain 粘贴或导出文件后丢进来，导出结果由 captain 自己贴回。
 - 不写 code、不跑 review、不包含 baton：外圈（实作、AI review、baton 问到懂）都是 Crew Studio 的工作。本工具的 agent 只能改 `design/` 里的文件。
 - v1 不做设计稿的实时多人编辑、不做云端托管。
+- 不由 agent 主动提出失败情境（逾时、重复送出等）：留到写完 code 之后的 code review 阶段处理（captain 2026-12-16）。
 
 **反目标**（技术上能用但算失败）
 - 每改一次就要等 LLM 重画整套图（反馈变慢，人就不改了）。
@@ -152,6 +154,30 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 - 设定档 `design/specfit.json`：agent 指令（`claude -p` / `codex exec` / 自订）、语言。agent 以只能写 `design/` 的权限调用（例如 Claude 的 acceptEdits 加限定目录、Codex 的 workspace-write 指向 `design/`），不跑 shell。
 - 随包附带 skills：`/design-import`、`/design-apply`。可安装到 Claude Code / Codex 的 skills 目录，也可以直接在 agent 里手动调用（和 open-slide 一样，页面只是其中一个入口）。
 - 工具从不保存凭证；agent 没登录时显示该 CLI 的登录指令，由 captain 自己执行。
+
+### 5.11 对照现有程式（影响范围）
+
+captain 2026-12-16：「1，2 可以」。写 code 前就知道这份设计在 repo 里真正要动什么。
+
+- 「对照程式」按钮（或 `specfit impact <name>`）：由 agent **只读**扫 repo（schema、migration、路由、现有 OpenAPI、model），把设计里的每个元素标成三种状态之一，并给出证据位置：
+  - **已存在、不用改**（灰）· **已存在、要改**（外框 + 说明要改什么，例如「`bookings` 加 `status` 栏位 → 需要一支 migration」）· **全新**（+ 号）。
+  - 证据是 `path:line`；Specfit 确定性地验证每个证据档案与行号存在，不存在的标「证据失效」，不采信。
+- agent 不写任何档案：它把结果以 JSON 印到 stdout，由 Specfit 验证后写入 `design/<name>/impact.json`，并记下当时的设计版本与 repo commit。设计或 repo 变了，页面标「对照已过期（设计 vN / commit abc1234）」，由 captain 决定何时重跑。
+- 呈现：每个视图可开关「对照程式」图层；右侧多一个分页「要改的档案」，按档案列出受影响的元素与原因。
+- handoff 多一节「会动到的程式」：按档案列出要改的地方与新建的东西。
+- 不在 repo 里（或 repo 没有相关程式）时，全部标为「全新」，并说明原因。
+
+### 5.12 情境走查
+
+captain 2026-12-16：「1，2 可以」。挑一个情境按播放，看设计在真实资料下走不走得通，边看边圈。
+
+- 情境写在设计稿里，一个新的区块种类 ```` ```scenario id=last-seat ````（YAML）：名称、初始资料（各表的几笔 row）、步骤。每一步指向 sequence 里的一则讯息（`step: m4`），可带 request / response 范例与资料变化（insert / update / delete 哪张表哪一笔），遇到 `alt` 时写明走哪个分支。
+- 播放：sequence 视图一步一步亮起（目前这步高亮，走过的变淡，没走到的分支变灰）；旁边面板同步显示这一步的 request、response，以及资料表在这一步之后的样子（变动的格子标出来）。可以上一步 / 下一步 / 自动播放。
+- 确定性检查（不用 LLM）：request / response 对照 OpenAPI 的 schema，资料变化对照 DBML 的栏位、型别与 enum；对不上的标红「!」，跟一致性检查同一套呈现。情境指向不存在的讯息、或没写走哪个分支，也标红。
+- 圈评论照常：情境的每一步、资料表的每一格都可以按 `C` 圈起来留评论；agent 套用时可以改情境本身，也可以改它暴露出问题的设计区块。
+- 情境的来源：captain 手写，或留一则评论请 agent 起草（例如「加一个两个人同时抢最后一个名额的情境」），agent 照套用流程把 scenario 区块写进设计稿。
+- v1 只做依序执行的步骤；「两个人同时」用步骤上的 `actor: A / B` 标示交错顺序，不做真的并行模拟。
+- handoff：每个情境变成一条验收条件（「情境『最后一个名额』走得通：…」），附上它的步骤与资料，可以直接当测试案例。
 
 ### 5.10 与 Crew Studio 的关系（之后，不在 v1）
 
