@@ -1,0 +1,184 @@
+// Cross-view consistency checks (red "!" marks) and the links between views.
+
+import { isBlock, type ApiBlock, type Block, type DesignDoc, type ErdBlock, type SeqItem } from './model.ts';
+import { PROSE_BLOCK_ID, targetOf } from './ids.ts';
+
+export interface Issue {
+  target: string;
+  key: string;
+  message: { en: string; zhTW: string };
+  /** Set on a placeholder issue: the view that should gain the missing element. */
+  placeholderFor?: string;
+}
+
+const blocks = (doc: DesignDoc): Block[] => doc.nodes.filter(isBlock).filter(b => !b.error);
+
+function msgsOf(items: SeqItem[]): Extract<SeqItem, { type: 'msg' }>[] {
+  return items.flatMap(it => (it.type === 'msg' ? [it] : it.branches.flatMap(b => msgsOf(b.items))));
+}
+
+/** `METHOD path`, method upper-cased, path as written. */
+export function apiKey(s: string): string {
+  const m = /^\s*(\S+)\s+(\S+)\s*$/.exec(s);
+  return m ? `${m[1]!.toUpperCase()} ${m[2]}` : s.trim();
+}
+
+interface ApiUse {
+  target: string;
+  key: string;
+}
+
+function apiUses(doc: DesignDoc): ApiUse[] {
+  const out: ApiUse[] = [];
+  for (const b of blocks(doc)) {
+    if (b.kind === 'sequence') {
+      for (const m of msgsOf(b.items)) if (m.api && m.id) out.push({ target: targetOf('sequence', b.id, m.id), key: apiKey(m.api) });
+    } else if (b.kind === 'flow') {
+      for (const n of b.nodes) if (n.api) out.push({ target: targetOf('flow', b.id, n.id), key: apiKey(n.api) });
+    }
+  }
+  return out;
+}
+
+export function checkDoc(doc: DesignDoc): Issue[] {
+  const issues: Issue[] = [];
+  const ok = blocks(doc);
+  const apis = ok.filter((b): b is ApiBlock => b.kind === 'openapi');
+  const erds = ok.filter((b): b is ErdBlock => b.kind === 'erd');
+
+  // API usage must exist in the OpenAPI view.
+  if (apis.length) {
+    const defined = new Set(apis.flatMap(a => a.ops.map(o => apiKey(`${o.method} ${o.path}`))));
+    const placeholders = new Set<string>();
+    for (const use of apiUses(doc)) {
+      if (defined.has(use.key)) continue;
+      issues.push({
+        target: use.target,
+        key: use.key,
+        message: { en: `API view has no ${use.key}`, zhTW: `API 檢視裡沒有 ${use.key}` },
+      });
+      if (!placeholders.has(use.key)) {
+        placeholders.add(use.key);
+        issues.push({
+          target: targetOf('openapi', apis[0]!.id, `missing:${use.key}`),
+          key: use.key,
+          message: { en: `API view has no ${use.key}`, zhTW: `API 檢視裡沒有 ${use.key}` },
+          placeholderFor: `openapi:${apis[0]!.id}`,
+        });
+      }
+    }
+  }
+
+  // x-table must name a table in the ERD.
+  if (erds.length) {
+    const tables = new Set(erds.flatMap(e => e.tables.map(t => t.id)));
+    for (const a of apis) {
+      for (const op of a.ops) {
+        for (const t of op.tables) {
+          if (tables.has(t)) continue;
+          issues.push({
+            target: targetOf('openapi', a.id, op.id),
+            key: `x-table ${t}`,
+            message: { en: `ERD has no table ${t}`, zhTW: `ERD 裡沒有資料表 ${t}` },
+          });
+        }
+      }
+    }
+  }
+
+  // Relation endpoints must exist and agree on type.
+  for (const e of erds) {
+    const fieldOf = (ref: string) => {
+      const dot = ref.indexOf('.');
+      return e.tables.find(t => t.id === ref.slice(0, dot))?.fields.find(f => f.name === ref.slice(dot + 1));
+    };
+    for (const r of e.rels) {
+      const from = fieldOf(r.from);
+      const to = fieldOf(r.to);
+      const target = targetOf('erd', e.id, r.id);
+      const missing = !from ? r.from : !to ? r.to : '';
+      if (missing) {
+        issues.push({
+          target,
+          key: `missing ${missing}`,
+          message: { en: `Relation endpoint ${missing} does not exist`, zhTW: `關聯的端點 ${missing} 不存在` },
+        });
+      } else if (from!.type !== to!.type) {
+        issues.push({
+          target,
+          key: `type ${from!.type} vs ${to!.type}`,
+          message: {
+            en: `Relation joins ${r.from} (${from!.type}) to ${r.to} (${to!.type})`,
+            zhTW: `關聯連到的兩個欄位型別不同：${r.from}（${from!.type}）與 ${r.to}（${to!.type}）`,
+          },
+        });
+      }
+    }
+  }
+
+  // Duplicate ids the parser lets through.
+  const opIds = new Set<string>();
+  for (const a of apis) {
+    for (const op of a.ops) {
+      if (!op.id) continue;
+      if (opIds.has(op.id)) {
+        issues.push({
+          target: targetOf('openapi', a.id, op.id),
+          key: `duplicate id ${op.id}`,
+          message: { en: `Duplicate id ${op.id}`, zhTW: `id ${op.id} 重複` },
+        });
+      }
+      opIds.add(op.id);
+    }
+  }
+  const proseIds = new Set<string>();
+  for (const n of doc.nodes) {
+    if (isBlock(n) || !n.id) continue;
+    if (proseIds.has(n.id)) {
+      issues.push({
+        target: targetOf('prose', PROSE_BLOCK_ID, n.id),
+        key: `duplicate id ${n.id}`,
+        message: { en: `Duplicate id ${n.id}`, zhTW: `id ${n.id} 重複` },
+      });
+    }
+    proseIds.add(n.id);
+  }
+
+  return issues;
+}
+
+/** Targets in other views that share an API operation or a table with `target`. */
+export function relatedOf(doc: DesignDoc, target: string): string[] {
+  const ok = blocks(doc);
+  const uses = apiUses(doc);
+  const ops = ok.filter((b): b is ApiBlock => b.kind === 'openapi').flatMap(a => a.ops.filter(o => o.id).map(o => ({ block: a.id, op: o, target: targetOf('openapi', a.id, o.id), key: apiKey(`${o.method} ${o.path}`) })));
+  const tableTarget = (t: string) => ok.filter((b): b is ErdBlock => b.kind === 'erd').filter(e => e.tables.some(x => x.id === t)).map(e => targetOf('erd', e.id, t));
+
+  const hash = target.indexOf('#');
+  const head = hash < 0 ? target : target.slice(0, hash);
+  const el = (hash < 0 ? '' : target.slice(hash + 1)).split('@')[0]!;
+  const selfTarget = hash < 0 ? target : `${head}#${el}`;
+
+  const out = new Set<string>();
+  const addOp = (o: (typeof ops)[number], full: boolean) => {
+    out.add(o.target);
+    if (!full) {
+      for (const t of o.op.tables) tableTarget(t).forEach(x => out.add(x));
+      return;
+    }
+    for (const u of uses) if (u.key === o.key) out.add(u.target);
+    for (const t of o.op.tables) tableTarget(t).forEach(x => out.add(x));
+  };
+
+  if (head.startsWith('openapi:')) {
+    for (const o of ops) if (o.target === selfTarget) addOp(o, true);
+  } else if (head.startsWith('sequence:') || head.startsWith('flow:')) {
+    const use = uses.find(u => u.target === selfTarget);
+    if (use) for (const o of ops) if (o.key === use.key) addOp(o, false);
+  } else if (head.startsWith('erd:')) {
+    for (const o of ops) if (o.op.tables.includes(el)) out.add(o.target);
+  }
+  out.delete(selfTarget);
+  out.delete(target);
+  return [...out];
+}
