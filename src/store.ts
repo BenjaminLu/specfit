@@ -4,7 +4,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
 import type { Comment, CommentStatus, DesignDoc, Part } from './model.ts';
@@ -40,9 +40,17 @@ const maxCommentN = (text: string) => {
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
+// The hash of the last text this process's stores wrote to each file, so an apply
+// round can tell the store's own writes during an agent run from anyone else's.
+const lastWrite = new Map<string, string>();
+
+/** True when `hash` is what a DesignStore in this process last wrote to `path`. */
+export const storeWrote = (path: string, hash: string) => lastWrite.get(resolve(path)) === hash;
+
 function atomicWrite(path: string, text: string): void {
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
+  lastWrite.set(resolve(path), sha(text));
   renameSync(tmp, path);
 }
 

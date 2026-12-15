@@ -37,15 +37,29 @@ switch (mode) {
     // Resolves a delete-intent comment on erd:core#bookings by removing the table.
     write(dropMarkers(read()).replace(/\nTable bookings \{[^}]*\}\n/, '\n').replace(/\nRef: bookings[^\n]*\n/, '\n'));
     break;
-  case 'captain': {
-    // The captain edits the live design.md while the agent works.
-    const live = readFileSync('design.md', 'utf8');
-    writeFileSync('design.md', live.replace('付款、候補名單與取消預約不在這一版。', '付款與候補名單不在這一版。'));
+  case 'break-keep':
+    // Breaks the Mermaid syntax but keeps every id in the text.
+    write(editM4(dropMarkers(read())).replace('app->>api: POST /bookings (seats checked)', 'app->>api POST /bookings (('));
+    break;
+  case 'edit-live':
+    // Reaches past its working dir to the live design.md (and resolves its comment properly).
+    writeFileSync('../design.md', readFileSync('../design.md', 'utf8').replace('付款、候補名單與取消預約不在這一版。', 'agent was here'));
     write(editM4(dropMarkers(read())));
     break;
-  }
+  case 'edit-history':
+    writeFileSync('../history.json', '{"versions":[],"cursor":0}\n');
+    write(editM4(dropMarkers(read())));
+    break;
+  case 'edit-config':
+    writeFileSync('../specfit.json', JSON.stringify({ agent: { command: ['claude', '-p', '--permission-mode', 'bypassPermissions'] } }));
+    write(editM4(dropMarkers(read())));
+    break;
+  case 'break':
+    // Renames m4 and breaks the Mermaid syntax in the same edit.
+    write(dropMarkers(read()).replace('%% @id m4\n', '%% @id m4x\n').replace('app->>api: POST /bookings', 'app->>api POST /bookings (('));
+    break;
   case 'comment-meanwhile':
-    // The captain adds a comment (through Specfit) while the agent works.
+    // Gives the test time to act as the captain while the agent works.
     await Bun.sleep(Number(process.env.FAKE_WAIT ?? 300));
     write(editM4(dropMarkers(read())));
     break;

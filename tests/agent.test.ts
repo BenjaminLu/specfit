@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,7 +54,7 @@ describe('applyRound', () => {
     expect(after.version).toBe(v0 + 1);
     expect(after.doc.comments.find(x => x.id === c.id)?.status).toBe('applied');
     expect(after.md).toContain('POST /bookings (seats checked)');
-    expect(existsSync(join(dir, 'design.working.md'))).toBe(false);
+    expect(existsSync(join(dir, '.apply'))).toBe(false);
   });
 
   test('question path: marker replaced by @sf-question → ok, one question, comment open', async () => {
@@ -113,17 +113,112 @@ describe('applyRound', () => {
     if (!r.ok) expect(r.reason).toBe('contract');
   });
 
-  test("captain edits during run → stale; captain's edit kept; comments open", async () => {
+  test("captain edits during run (through Specfit) → stale; captain's edit kept; comments open", async () => {
     const s = new DesignStore(dir);
     s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
-    const r = await run('captain', s);
+    process.env.FAKE_WAIT = '400';
+    const p = run('comment-meanwhile', s);
+    await Bun.sleep(150);
+    s.writeMd(md().replace('付款、候補名單與取消預約不在這一版。', '付款與候補名單不在這一版。'), 'raw edit');
+    const r = await p;
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe('stale');
     const after = s.read();
     expect(after.md).toContain('付款與候補名單不在這一版。');
     expect(after.md).not.toContain('(seats checked)');
     expect(after.doc.comments.every(c => c.status === 'open')).toBe(true);
-    expect(s.history().at(-1)!.note).toBe('manual edit');
+    expect(s.history().at(-1)!.note).toBe('raw edit');
+  });
+
+  test('the agent edits the live design.md → contract; design.md byte-identical; no version', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const before = s.read();
+    const r = await run('edit-live', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('contract');
+    expect(r.detail).toContain('design.md');
+    expect(md()).toBe(before.md);
+    expect(s.read().version).toBe(before.version);
+    expect(s.history().length).toBe(before.version);
+  });
+
+  test('the agent edits history.json → contract; history restored', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const hist = readFileSync(join(dir, 'history.json'), 'utf8');
+    const r = await run('edit-history', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('contract');
+    expect(r.detail).toContain('history.json');
+    expect(readFileSync(join(dir, 'history.json'), 'utf8')).toBe(hist);
+  });
+
+  test('the agent edits specfit.json → contract; config restored', async () => {
+    writeFileSync(join(dir, 'specfit.json'), JSON.stringify({ lang: 'en' }));
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const r = await run('edit-config', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('contract');
+    expect(r.detail).toContain('specfit.json');
+    expect(readFileSync(join(dir, 'specfit.json'), 'utf8')).toBe(JSON.stringify({ lang: 'en' }));
+  });
+
+  test('the agent renames m4 and breaks the block in the same edit → contract, live file unchanged', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const before = s.read();
+    const r = await run('break', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('contract');
+    expect(r.detail).toContain('sequence:booking');
+    expect(md()).toBe(before.md);
+  });
+
+  test('a block the agent breaks but whose ids all survive in its text is kept and reported', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const r = await run('break-keep', s);
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(r.errors.length).toBe(1);
+    expect(r.errors[0]).toContain('sequence:booking');
+  });
+
+  test('a leftover .apply dir from a crashed round is cleared at round start', async () => {
+    mkdirSync(join(dir, '.apply'), { recursive: true });
+    writeFileSync(join(dir, '.apply', 'leftover.md'), 'old');
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const rec = join(root, 'prompt.txt');
+    const r = await run('happy', s, { FAKE_RECORD: rec });
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(existsSync(join(dir, '.apply'))).toBe(false);
+  });
+
+  test('Specfit killed by SIGTERM mid-round → the agent process group dies and .apply is removed', async () => {
+    const pids = join(root, 'pids');
+    const child = spawn(process.execPath, [join(import.meta.dir, 'apply-child.ts'), dir, fake], {
+      env: { ...process.env, FAKE_AGENT: 'sleep', FAKE_PIDS: pids },
+      stdio: 'ignore',
+    });
+    const exited = new Promise<number | null>(res => child.on('exit', (code, sig) => res(code ?? (sig ? 128 : null))));
+    for (let i = 0; i < 100 && !existsSync(pids); i++) await Bun.sleep(50);
+    const [agent, grandchild] = readFileSync(pids, 'utf8').split(' ').map(Number);
+    expect(alive(agent!)).toBe(true);
+    child.kill('SIGTERM');
+    await exited;
+    let gone = false;
+    for (let i = 0; i < 40 && !gone; i++) {
+      gone = !alive(agent!) && !alive(grandchild!);
+      if (!gone) await Bun.sleep(50);
+    }
+    expect(gone).toBe(true);
+    expect(existsSync(join(dir, '.apply'))).toBe(false);
   });
 
   test('a comment added during the run is kept, open, for the next round', async () => {

@@ -10,9 +10,9 @@ fenced blocks: `flow` (Mermaid flowchart), `sequence` (Mermaid sequence diagram)
 
 ## The one file you may edit
 
-Edit only the file named on the "File to edit" line below. It is a working copy of `design.md` in the current
-directory. Do not create, edit or delete any other file. Do not run commands. Read the file once, make your edits with
-small, targeted replacements, and stop.
+Edit only the file named on the "File to edit" line below. It is in the current directory, which holds nothing else.
+Do not create, edit or delete any other file, here or anywhere else. Do not run commands. Read the file once, make your
+edits with small, targeted replacements, and stop.
 
 ## Elements and their ids
 

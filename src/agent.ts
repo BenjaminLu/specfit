@@ -1,22 +1,25 @@
 // Applies the captain's open comments through the captain's own agent CLI.
 //
-// A round never lets the agent touch design.md: the agent edits a working copy
-// (`design.working.md`, same dir), Specfit validates it against the skill's contract
-// and then commits it through DesignStore.writeMd with the hash it started from, or
-// throws it away. So the live file is only ever written by the store, a failed
-// round leaves no version behind, and a captain's hand edit during the run is caught
-// as stale instead of being overwritten.
+// A round never lets the agent touch design.md: the agent runs in `.apply/`, a
+// fresh dir inside the design dir that holds only a working copy
+// (`.apply/design.working.md`), so its sandbox (cwd) reaches nothing else. Specfit
+// validates the copy against the skill's contract and then commits it through
+// DesignStore.writeMd with the hash it started from, or throws it away. Every
+// other file in the design dir is hashed before and after the run; a change the
+// store did not make is the agent's, and is undone. So the live files are only
+// ever written by the store, a failed round leaves no version behind, and a
+// captain's edit through Specfit during the run is caught as stale.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { checkDoc, relatedOf, type Issue } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { assignIds, targetsOf } from './ids.ts';
 import { isBlock, type Comment, type DesignDoc, type Part, type Question } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
-import { DesignStore, insertComment, removeComment, StaleError } from './store.ts';
+import { DesignStore, insertComment, removeComment, StaleError, storeWrote } from './store.ts';
 
 export type Lang = 'zh-TW' | 'zh-CN' | 'en';
 export interface AgentConfig {
@@ -25,6 +28,7 @@ export interface AgentConfig {
   lang: Lang;
 }
 
+export const APPLY_DIR = '.apply';
 export const WORKING_FILE = 'design.working.md';
 const MAX_COMMENTS = 20;
 const MAX_PROMPT_BYTES = 200 * 1024;
@@ -85,6 +89,48 @@ export interface RunResult {
   totalMs: number;
 }
 
+// Agents run in their own process group so a timeout can kill everything they
+// started. That also means they outlive Specfit unless Specfit kills them: these
+// handlers do, on exit, SIGINT, SIGTERM and an uncaught exception. A SIGKILL of
+// Specfit cannot be caught; the agent then runs on until it ends by itself, and
+// the next round's start removes the `.apply/` it left.
+const liveGroups = new Set<number>();
+const liveDirs = new Set<string>();
+let cleanupInstalled = false;
+
+function cleanupNow(): void {
+  for (const pid of liveGroups) {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // already gone
+    }
+  }
+  liveGroups.clear();
+  for (const d of liveDirs) rmSync(d, { recursive: true, force: true });
+  liveDirs.clear();
+}
+
+function installCleanup(): void {
+  if (cleanupInstalled) return;
+  cleanupInstalled = true;
+  process.on('exit', cleanupNow);
+  for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+    const onSignal = () => {
+      cleanupNow();
+      process.off(sig, onSignal);
+      // Re-raise for the default action, unless the host listens for it too.
+      if (process.listenerCount(sig) === 0) process.kill(process.pid, sig);
+    };
+    process.on(sig, onSignal);
+  }
+  process.on('uncaughtException', e => {
+    cleanupNow();
+    console.error(e);
+    process.exit(1);
+  });
+}
+
 /** Runs the agent with the skill text and `prompt` as its last argument, in its own process group. */
 export function runAgent(opts: {
   dir: string;
@@ -114,7 +160,9 @@ export function runAgent(opts: {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
     try {
+      installCleanup();
       child = spawn(cmd!, [...args, full], { cwd: opts.dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      if (child.pid) liveGroups.add(child.pid);
     } catch (e) {
       missing = (e as NodeJS.ErrnoException).code === 'ENOENT';
       stderr = String(e);
@@ -169,6 +217,7 @@ export function runAgent(opts: {
     child.on('close', code => {
       if (outBuf) readable(outBuf).forEach(emit);
       if (timedOut) killGroup('SIGKILL');
+      liveGroups.delete(child.pid!);
       done(code ?? -1);
     });
   });
@@ -251,8 +300,11 @@ export async function applyRound(
 
   if (running.has(store.dir)) throw new Error(`an apply round is already running in ${store.dir}`);
   running.add(store.dir);
-  const work = join(store.dir, WORKING_FILE);
+  const applyDir = join(store.dir, APPLY_DIR);
+  const work = join(applyDir, WORKING_FILE);
   try {
+    // A round that died with Specfit (SIGKILL) may have left its working dir.
+    rmSync(applyDir, { recursive: true, force: true });
     const start = store.read();
     const open = start.doc.comments.filter(c => c.status === 'open').sort(byTarget);
     let round = open.slice(0, MAX_COMMENTS);
@@ -269,12 +321,17 @@ export async function applyRound(
       .map((p): Part => (p.type === 'comment' && ids.has(p.comment.id) ? { type: 'comment', comment: { ...p.comment, status: 'applying' } } : p));
     const workMd = serializeDoc({ ...start.doc, parts: workParts });
     const workDoc = parseDoc(workMd);
+    mkdirSync(applyDir);
+    liveDirs.add(applyDir);
     writeFileSync(work, workMd);
     const gitBefore = gitState(store.dir);
+    const filesBefore = designFiles(store.dir);
 
-    const run = await runAgent({ dir: store.dir, skill: 'design-apply', prompt: roundPrompt(round, config.lang, issues), config, timeoutMs: opts.timeoutMs, onLine: opts.onLine });
+    const run = await runAgent({ dir: applyDir, skill: 'design-apply', prompt: roundPrompt(round, config.lang, issues), config, timeoutMs: opts.timeoutMs, onLine: opts.onLine });
     ({ firstByteMs, firstLineMs } = run);
     const cmd = config.agent.command[0] ?? '';
+    const touched = undoForeignChanges(store.dir, filesBefore);
+    if (touched.length) return fail('contract', `the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
     if (run.missing) return fail('missingCli', `${cmd} was not found. Install it, then log in: ${config.agent.loginHint}`);
     if (run.timedOut) return fail('timeout', `the agent ran past ${Math.round((opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000)} s and was stopped; design.md is unchanged`);
     const endMd = existsSync(work) ? readFileSync(work, 'utf8') : null;
@@ -328,7 +385,8 @@ export async function applyRound(
       timing: timing(),
     };
   } finally {
-    rmSync(work, { force: true });
+    rmSync(applyDir, { recursive: true, force: true });
+    liveDirs.delete(applyDir);
     running.delete(store.dir);
   }
 }
@@ -360,7 +418,18 @@ function validate(work: DesignDoc, end: DesignDoc, round: Comment[]): { problems
   const after = targetsOf(end);
   const broken = new Set(end.nodes.filter(isBlock).filter(b => b.error).map(b => `${b.kind}:${b.id}`));
   const deletable = round.filter(c => resolved.includes(c.id) && DELETE_INTENT.test(c.text)).flatMap(c => c.target);
-  for (const t of targetsOf(work).keys()) {
+  // A block the agent broke hides its ids from targetsOf: its old ids must still be in its text.
+  const workTargets = [...targetsOf(work).keys()];
+  for (const b of end.nodes.filter(isBlock)) {
+    if (!b.error || work.nodes.some(w => isBlock(w) && w.kind === b.kind && w.id === b.id && w.error)) continue;
+    const lost = workTargets
+      .filter(t => blockOf(t) === `${b.kind}:${b.id}`)
+      .map(t => t.slice(t.indexOf('#') + 1))
+      .filter(el => !el.startsWith('e:') && !el.startsWith('rel:'))
+      .filter(el => el.split(/[.@]/).some(part => !hasToken(b.raw, part)));
+    if (lost.length) problems.push(`${b.kind}:${b.id} no longer parses (line ${b.error.line}: ${b.error.message}) and lost ${lost.join(', ')}`);
+  }
+  for (const t of workTargets) {
     if (after.has(t) || broken.has(blockOf(t))) continue;
     const el = t.slice(t.indexOf('#') + 1);
     if (el.startsWith('e:') || el.startsWith('rel:')) continue;
@@ -417,6 +486,10 @@ function collateralOf(lines: string[]): string[] {
   return [...out];
 }
 
+/** `word` in `text` as a whole id: `m4` is not in `m4x`. */
+const hasToken = (text: string, word: string) =>
+  new RegExp(`(?<![\\w-])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(text);
+
 const lastLines = (s: string) => s.trim().split('\n').slice(-3).join(' / ');
 
 interface GitState {
@@ -455,4 +528,37 @@ function gitChanges(before: GitState | null, after: GitState | null): string[] {
   if (!before || !after) return [];
   const paths = new Set([...before.files.keys(), ...after.files.keys()]);
   return [...paths].filter(p => before.files.get(p) !== after.files.get(p) && !p.startsWith(`${before.designRel}/`)).sort();
+}
+
+/** Every file in the design dir except `.apply/`, with its bytes. */
+function designFiles(dir: string, rel = ''): Map<string, Buffer> {
+  const out = new Map<string, Buffer>();
+  for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
+    const p = rel ? `${rel}/${e.name}` : e.name;
+    if (p === APPLY_DIR) continue;
+    if (e.isDirectory()) for (const [k, v] of designFiles(dir, p)) out.set(k, v);
+    else if (e.isFile()) out.set(p, readFileSync(join(dir, p)));
+  }
+  return out;
+}
+
+/**
+ * Puts back every design-dir file that changed during the run and was not last
+ * written by the store (the store's writes are the captain's, through Specfit).
+ * A foreign design.md is kept as `design.md.rejected` so a hand edit is never lost.
+ * Returns the paths it put back.
+ */
+function undoForeignChanges(dir: string, before: Map<string, Buffer>): string[] {
+  const after = designFiles(dir);
+  const undone: string[] = [];
+  for (const p of new Set([...before.keys(), ...after.keys()])) {
+    const [a, b] = [before.get(p), after.get(p)];
+    if (a && b && a.equals(b)) continue;
+    if (b && storeWrote(join(dir, p), createHash('sha256').update(b).digest('hex'))) continue;
+    if (p === 'design.md' && b) writeFileSync(join(dir, 'design.md.rejected'), b);
+    if (a) writeFileSync(join(dir, p), a);
+    else rmSync(join(dir, p), { force: true });
+    undone.push(p);
+  }
+  return undone.sort();
 }
