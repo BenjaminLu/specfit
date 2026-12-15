@@ -25,14 +25,15 @@ open-slide（github.com/open-slide/open-slide）证明了这种体验：按 `C` 
 - G4 每次套用后，新旧版本差异在图上高亮（新增 / 修改 / 删除的节点），可撤销到任一版本。
 - G5 视图之间互相对得上，由确定性检查保证（见 5.5），不一致处直接标在图上。
 - G7 全部本地处理；最后可以导出产出（见 5.8）。
-- G9 能用情境走查验证设计走得通（5.12）；code 写成 PR 后，能在同一套图上看 PR 有没有照设计做（5.11）。
+- G9 能用情境走查验证设计走得通（5.12）。
 - G8 通用：任何 repo、任何 coding agent CLI（Claude Code、Codex 等）都能用，像 open-slide 一样以 npm 包 + agent skills 发布。
 
 **非目标**
 - 不做多人协作、权限、审批流（不管谁是 PRD owner；不做 PM 同意流程）。
 - 不直接读写 Confluence 或任何需要登录的服务；Confluence 内容由 captain 粘贴或导出文件后丢进来，导出结果由 captain 自己贴回。
-- 不写 code、不做 code review（5.11 的 PR 对照只看设计有没有被照做，不评 code 品质、不发 review）、不包含 baton：外圈（实作、AI review、baton 问到懂）都是 Crew Studio 的工作。本工具的 agent 只能改 `design/` 里的文件。
+- 不写 code、不做 code review、不碰 PR、不包含 baton：外圈（实作、AI review、baton 问到懂）都是 Crew Studio 的工作。本工具的 agent 只能改 `design/` 里的文件。
 - v1 不做设计稿的实时多人编辑、不做云端托管。
+- PR 对照设计、Mission（目标 + 多个 PR）留给 Crew Studio（captain 2026-12-16：「PR 对照留给 crew studio 就好了」）。Studio 之后可以读 Specfit 的设计稿与元素 id，自己做对照。
 - 不由 agent 主动提出失败情境（逾时、重复送出等）：留到写完 code 之后的 code review 阶段处理（captain 2026-12-16）。
 
 **反目标**（技术上能用但算失败）
@@ -154,22 +155,6 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 - 设定档 `design/specfit.json`：agent 指令（`claude -p` / `codex exec` / 自订）、语言。agent 以只能写 `design/` 的权限调用（例如 Claude 的 acceptEdits 加限定目录、Codex 的 workspace-write 指向 `design/`），不跑 shell。
 - 随包附带 skills：`/design-import`、`/design-apply`。可安装到 Claude Code / Codex 的 skills 目录，也可以直接在 agent 里手动调用（和 open-slide 一样，页面只是其中一个入口）。
 - 工具从不保存凭证；agent 没登录时显示该 CLI 的登录指令，由 captain 自己执行。
-
-### 5.11 PR 对照设计
-
-captain 2026-12-16：「应该是扫 PR」「写完后：PR 对照设计」。设计定了、code 写成 PR 之后，用同一套画面检查 PR 有没有照设计做。
-
-- 「对照 PR」按钮（或 `specfit check <name> <pr>`）：输入一个或多个 PR（`owner/repo#N` 或网址），或本机分支（`base...head`）。PR 内容用使用者自己已登入的 `gh` 读取（`gh pr view` / `gh pr diff`，只读）；本机分支用 `git diff`。Specfit 不存任何凭证。
-- agent **只读**：拿到设计稿与 PR diff，把设计里每个元素标成：
-  - **做了**（绿勾）· **还没做**（红虚线）· **做得跟设计不一样**（琥珀，附一句差在哪，例如「设计是满了回 409，PR 回 400」）；
-  - 另外列出 **PR 多改了、设计没讲的东西**（按档案列出）。
-  - 每一项附证据 `path:line`（PR head 的行）；Specfit 确定性地验证证据落在 PR diff 里，不在的标「证据失效」。
-- agent 不写任何档案：结果以 JSON 印到 stdout，由 Specfit 验证后写入 `design/<name>/pr-check/<pr>.json`，记下 PR head commit 与设计版本；PR 有新 push 或设计改了，标「对照已过期」。
-- 一份设计可以对多个 PR（拆成几个 PR 实作时），图上显示合并后的覆盖状态，每一项注明是哪个 PR 做的。
-- 每一项发现都能一键：
-  - **改设计**：变成一则评论挂在该元素上（设计本身写错或该更新），回到内圈；
-  - **PR 要改**：收进「给 PR 的修改」清单，可汇出成贴得进 PR review 的文字与一份「补完 PR」的 handoff prompt（只列还没做 / 做得不一样的项目与对应验收条件）。Specfit 不自己发 review 或留言。
-- 不在 GitHub、或 `gh` 没登入时，显示 `gh auth login` 由 captain 自己执行，也可以改用本机分支。
 
 ### 5.12 情境走查
 
