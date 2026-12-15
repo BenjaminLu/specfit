@@ -1,6 +1,7 @@
 // The Mermaid flowchart subset Specfit understands: a `flowchart`/`graph` header,
 // nodes `id([start/end])`, `id[step]`, `id{{branch}}`, edges `-->` / `-.->` with an
-// optional `|label|`, and `%% @api <node> <METHOD> <path>` / `%% @from <node> <path>`.
+// optional `|label|` (parallel edges get `~2`, `~3`, … on their id), and
+// `%% @api <node> <METHOD> <path>` / `%% @from <node> <path>`.
 // Anything else sets `error` on its line.
 
 import type { BlockError, FlowBlock, FlowEdge, FlowNode } from '../model.ts';
@@ -29,6 +30,8 @@ export function parseFlow(raw: string): FlowFields {
   const edges: FlowEdge[] = [];
   const fromCode = new Set<string>();
   const apis: [string, string][] = [];
+  /** Edges seen per `e:<from>-<to>`; parallel edges become `e:a-b~2`, `e:a-b~3`, … */
+  const parallel = new Map<string, number>();
   const fail = (error: BlockError): FlowFields => ({ nodes: [], edges: [], error });
 
   const node = (id: string, decor: string | undefined) => {
@@ -74,7 +77,10 @@ export function parseFlow(raw: string): FlowFields {
       const [, from, fromDecor, arrow, label, to, toDecor] = e as unknown as (string | undefined)[];
       node(from!, fromDecor);
       node(to!, toDecor);
-      const edge: FlowEdge = { id: `e:${from}-${to}`, from: from!, to: to! };
+      const base = `e:${from}-${to}`;
+      const n = (parallel.get(base) ?? 0) + 1;
+      parallel.set(base, n);
+      const edge: FlowEdge = { id: n === 1 ? base : `${base}~${n}`, from: from!, to: to! };
       if (label !== undefined && label.trim() !== '') edge.label = unquote(label);
       if (arrow === '-.->') edge.dashed = true;
       edges.push(edge);

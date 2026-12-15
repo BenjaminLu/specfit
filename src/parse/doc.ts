@@ -27,7 +27,27 @@ function startsParagraph(line: string): boolean {
   return b.trim() !== '' && !FENCE_RE.test(b) && !HEADING_RE.test(b) && !b.startsWith('<!--');
 }
 
+/** A parser that throws (e.g. a YAML alias bomb) fails only its own block. */
 function parseBlock(kind: BlockKind, id: string, raw: string): Block {
+  try {
+    return parseBlockUnguarded(kind, id, raw);
+  } catch (e) {
+    const line = (e as { linePos?: { line?: number }[] })?.linePos?.[0]?.line ?? 1;
+    const error = { line, message: e instanceof Error ? e.message : String(e) };
+    switch (kind) {
+      case 'flow':
+        return { kind, id, raw, nodes: [], edges: [], error };
+      case 'sequence':
+        return { kind, id, raw, actors: [], items: [], error };
+      case 'erd':
+        return { kind, id, raw, tables: [], rels: [], error };
+      case 'openapi':
+        return { kind, id, raw, ops: [], error };
+    }
+  }
+}
+
+function parseBlockUnguarded(kind: BlockKind, id: string, raw: string): Block {
   switch (kind) {
     case 'flow':
       return { kind, id, raw, ...parseFlow(raw) };
@@ -46,10 +66,37 @@ function attrs(openTag: string): Map<string, string> {
   return out;
 }
 
+// Marker text is escaped so nothing in it can close the marker or end it at a blank
+// line: `&` → `&amp;`, `-->` → `--&gt;`, CR/LF → `&#13;` / `&#10;`.
+const escapeText = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/-->/g, '--&gt;').replace(/\r/g, '&#13;').replace(/\n/g, '&#10;');
+const unescapeText = (s: string) =>
+  s.replace(/&(amp|gt|#10|#13);/g, (_, e: string) => ({ amp: '&', gt: '>', '#10': '\n', '#13': '\r' })[e]!);
+
+export function formatComment(c: Omit<Comment, 'raw'>): string {
+  return `<!-- @sf-comment id=${c.id} target="${c.target.join(' ')}" at=${c.at} status=${c.status} -->${escapeText(c.text)}<!-- /@sf-comment -->`;
+}
+
+export function formatQuestion(q: Omit<Question, 'raw'>): string {
+  return `<!-- @sf-question id=${q.id} for=${q.for} target="${q.target.join(' ')}" -->${escapeText(q.text)}<!-- /@sf-question -->`;
+}
+
+/**
+ * Where a marker opening on line `i` may close: before the next blank line, fence
+ * or marker, so an unclosed marker never swallows what follows it.
+ */
+function markerLimit(lines: string[], starts: number[], i: number, mdLength: number): number {
+  for (let j = i + 1; j < lines.length; j++) {
+    const b = bare(lines[j]!);
+    if (b.trim() === '' || FENCE_RE.test(b) || MARKER_RE.test(b)) return starts[j]!;
+  }
+  return mdLength;
+}
+
 function parseMarker(kind: 'comment' | 'question', raw: string): Comment | Question {
   const openEnd = raw.indexOf('-->');
   const a = attrs(raw.slice(0, openEnd));
-  const text = raw.slice(openEnd + 3, raw.length - `<!-- /@sf-${kind} -->`.length);
+  const text = unescapeText(raw.slice(openEnd + 3, raw.length - `<!-- /@sf-${kind} -->`.length));
   const target = (a.get('target') ?? '').split(/\s+/).filter(Boolean);
   if (kind === 'question') return { id: a.get('id') ?? '', for: a.get('for') ?? '', target, text, raw };
   const status = a.get('status') as CommentStatus | undefined;
@@ -111,7 +158,7 @@ export function parseDoc(md: string): DesignDoc {
     if (marker) {
       const kind = marker[1] as 'comment' | 'question';
       const closeTag = `<!-- /@sf-${kind} -->`;
-      const close = md.indexOf(closeTag, starts[i]);
+      const close = md.slice(0, markerLimit(lines, starts, i, md.length)).indexOf(closeTag, starts[i]);
       if (close >= 0) {
         const end = close + closeTag.length;
         const raw = md.slice(starts[i], end);
@@ -184,12 +231,22 @@ export function partSource(p: Part): string {
       return p.text;
     case 'node':
       return p.node.raw;
-    case 'comment':
-      return p.comment.raw;
-    case 'question':
-      return p.question.raw;
+    case 'comment': {
+      const c = p.comment;
+      return c.raw !== undefined && sameComment(c, parseMarker('comment', c.raw) as Comment) ? c.raw : formatComment(c);
+    }
+    case 'question': {
+      const q = p.question;
+      return q.raw !== undefined && sameQuestion(q, parseMarker('question', q.raw) as Question) ? q.raw : formatQuestion(q);
+    }
   }
 }
+
+const sameTargets = (a: string[], b: string[]) => a.join(' ') === b.join(' ');
+const sameComment = (a: Comment, b: Comment) =>
+  a.id === b.id && sameTargets(a.target, b.target) && a.text === b.text && a.at === b.at && a.status === b.status;
+const sameQuestion = (a: Question, b: Question) =>
+  a.id === b.id && a.for === b.for && sameTargets(a.target, b.target) && a.text === b.text;
 
 export function serializeDoc(doc: DesignDoc): string {
   return doc.parts.map(partSource).join('');

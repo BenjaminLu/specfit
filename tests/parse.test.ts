@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseDoc, serializeDoc } from '../src/parse/doc.ts';
+import { formatComment, formatQuestion, parseDoc, serializeDoc } from '../src/parse/doc.ts';
 import { assignIds, targetsOf } from '../src/ids.ts';
 import type { ApiBlock, Block, DesignDoc, ErdBlock, FlowBlock, SeqBlock, SeqItem } from '../src/model.ts';
 
@@ -309,5 +309,135 @@ describe('ids', () => {
   test('CJK labels survive', () => {
     const seq = block(parseDoc(md), 'sequence');
     expect(msgs(seq.items).find(m => m.id === 'm1')?.label).toBe('選好時段，送出表單');
+  });
+});
+
+describe('review round 1', () => {
+  const comment = (id: string, target: string, text: string) =>
+    `<!-- @sf-comment id=${id} target="${target}" at=2026-12-15T10:00 status=open -->${text}<!-- /@sf-comment -->`;
+
+  test('I1: an unclosed marker does not swallow the blocks after it', () => {
+    const src =
+      md.replace('<!-- @id h-sys -->', '<!-- @sf-comment id=c1 target="flow:user-booking#pick" status=open -->never closed\n\n<!-- @id h-sys -->') +
+      `\n${comment('c2', 'erd:core#bookings', '要記錄預約狀態')}\n`;
+    const doc = parseDoc(src);
+    for (const kind of ['flow', 'sequence', 'erd', 'openapi'] as const) expect(block(doc, kind).error).toBeUndefined();
+    expect(doc.comments.map(c => c.id)).toEqual(['c2']);
+    expect(serializeDoc(doc)).toBe(src);
+  });
+
+  test('I1: an unclosed marker right before a fence leaves the fence alone', () => {
+    const src = afterFence(md, '```flow id=user-booking', `\n${comment('c1', 'x', 'open').replace('<!-- /@sf-comment -->', '')}\n`)
+      .replace('\n\n```sequence id=booking', '\n```sequence id=booking');
+    const doc = parseDoc(src);
+    expect(block(doc, 'sequence').error).toBeUndefined();
+    expect(doc.comments).toEqual([]);
+    expect(serializeDoc(doc)).toBe(src);
+  });
+
+  test('I2: a block that throws becomes that block\'s error and the others still parse', () => {
+    const anchors = Array.from({ length: 12 }, (_, i) => `a${i}: &a${i} [${(i ? `*a${i - 1}, ` : 'x, ').repeat(12)}x]`).join('\n');
+    const bomb = '```openapi id=bomb\n' + anchors + '\n```\n';
+    const src = afterFence(md, '```erd id=core', `\n${bomb}`);
+    let doc!: DesignDoc;
+    expect(() => (doc = parseDoc(src))).not.toThrow();
+    const bombBlock = doc.nodes.find((n): n is ApiBlock => 'kind' in n && n.kind === 'openapi' && n.id === 'bomb');
+    expect(bombBlock?.error?.line).toBeGreaterThan(0);
+    expect(bombBlock?.error?.message).toBeTruthy();
+    expect(bombBlock?.ops).toEqual([]);
+    expect(block(doc, 'erd').error).toBeUndefined();
+    expect(block(doc, 'erd').tables.length).toBe(2);
+    expect(serializeDoc(doc)).toBe(src);
+  });
+
+  test('F3: changed comment and question fields are serialized', () => {
+    const question = '<!-- @sf-question id=q1 for=c7 target="sequence:booking#m4" -->409 還是 422？<!-- /@sf-question -->';
+    const src = afterFence(md, '```sequence id=booking', `\n${comment('c7', 'sequence:booking#m4', '先確認名額')}\n${question}\n`);
+
+    const statusDoc = parseDoc(src);
+    statusDoc.comments[0]!.status = 'applied';
+    const applied = serializeDoc(statusDoc);
+    expect(applied).toContain(
+      '<!-- @sf-comment id=c7 target="sequence:booking#m4" at=2026-12-15T10:00 status=applied -->先確認名額<!-- /@sf-comment -->',
+    );
+    expect(parseDoc(applied).comments[0]?.status).toBe('applied');
+
+    const textDoc = parseDoc(src);
+    textDoc.comments[0]!.text = '滿了回 409';
+    textDoc.comments[0]!.target = ['sequence:booking#m4', 'openapi:api#postBookings'];
+    textDoc.questions[0]!.text = '要回 409';
+    const edited = serializeDoc(textDoc);
+    expect(edited).toContain(
+      '<!-- @sf-comment id=c7 target="sequence:booking#m4 openapi:api#postBookings" at=2026-12-15T10:00 status=open -->滿了回 409<!-- /@sf-comment -->',
+    );
+    expect(edited).toContain('<!-- @sf-question id=q1 for=c7 target="sequence:booking#m4" -->要回 409<!-- /@sf-question -->');
+
+    expect(serializeDoc(parseDoc(src))).toBe(src);
+  });
+
+  test('F3: text with --> and newlines survives format → parse → serialize', () => {
+    const text = 'a --> b & c\n\nsecond <!-- /@sf-comment --> line';
+    const marker = formatComment({ id: 'c9', target: ['erd:core#bookings'], text, at: '2026-12-16T09:00', status: 'open' });
+    expect(marker.indexOf('-->')).toBe(marker.indexOf(' -->') + 1);
+    expect(marker.indexOf('-->', marker.indexOf(' -->') + 4)).toBe(marker.length - '-->'.length);
+    const src = afterFence(md, '```erd id=core', `\n${marker}\n`);
+    const doc = parseDoc(src);
+    expect(doc.comments[0]?.text).toBe(text);
+    expect(block(doc, 'openapi').error).toBeUndefined();
+    expect(serializeDoc(doc)).toBe(src);
+    expect(formatQuestion({ id: 'q2', for: 'c9', target: ['a', 'b'], text: 'x --> y' })).toBe(
+      '<!-- @sf-question id=q2 for=c9 target="a b" -->x --&gt; y<!-- /@sf-question -->',
+    );
+  });
+
+  test('F4: a duplicate sequence id is an error on its second occurrence', () => {
+    const src = md.replace('  %% @id m5\n', '  %% @id m1\n');
+    const seq = block(parseDoc(src), 'sequence');
+    const lines = seq.raw.split('\n');
+    expect(seq.error).toEqual({ line: lines.lastIndexOf('  %% @id m1') + 1, message: 'duplicate id m1' });
+  });
+
+  test('F4: parallel flow edges get distinct ids', () => {
+    const flow = block(parseDoc('```flow id=f\nflowchart LR\n  a --> b\n  a -.->|retry| b\n  a --> b\n```\n'), 'flow');
+    expect(flow.error).toBeUndefined();
+    expect(flow.edges.map(e => e.id)).toEqual(['e:a-b', 'e:a-b~2', 'e:a-b~3']);
+  });
+
+  test('F5: annotations attach only to the next message or participant', () => {
+    const src = [
+      '```sequence id=s',
+      'sequenceDiagram',
+      '  alt ok',
+      '    %% @id m1',
+      '    a->>b: x',
+      '    %% @id oops',
+      '    %% @api GET /oops',
+      '  else no',
+      '    a->>b: y',
+      '    %% @id m2',
+      '    a->>b: z',
+      '    %% @id oops2',
+      '    Note over a: n',
+      '    a->>b: w',
+      '    %% @id oops3',
+      '  end',
+      '  a->>b: v',
+      '```',
+      '',
+    ].join('\n');
+    const doc = parseDoc(src);
+    const seq = block(doc, 'sequence');
+    expect(seq.error).toBeUndefined();
+    expect(msgs(seq.items).map(m => [m.label, m.id, m.api])).toEqual([
+      ['x', 'm1', undefined],
+      ['y', '', undefined],
+      ['z', 'm2', undefined],
+      ['w', '', undefined],
+      ['v', '', undefined],
+    ]);
+    const { doc: filled } = assignIds(doc);
+    const ids = msgs(block(filled, 'sequence').items).map(m => m.id);
+    expect(new Set(ids).size).toBe(5);
+    expect(ids.some(id => id.startsWith('oops'))).toBe(false);
   });
 });

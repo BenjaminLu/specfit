@@ -2,7 +2,8 @@
 // (with `as` labels), messages `->>` `-->>` `->` `-->`, `Note over|left of|right of`
 // (attached to the message before it), `alt` / `else` / `end`, and annotation lines
 // `%% @id <id>`, `%% @api <METHOD> <path>`, `%% @from <path>` that apply to the next
-// participant, message or alt. Anything else sets `error` on its line.
+// participant, message or alt and are dropped on any other statement. Anything
+// else, or an element id used twice, sets `error` on its line.
 
 import type { BlockError, SeqActor, SeqBlock, SeqItem } from '../model.ts';
 
@@ -27,16 +28,27 @@ export function scanSeq(raw: string): { fields: SeqFields; idless: Idless[] } {
   const root: SeqItem[] = [];
   const stack: { alt: Extract<SeqItem, { type: 'alt' }>; items: SeqItem[] }[] = [];
   let current = root;
-  let pending: { id?: string; api?: string; from?: boolean } = {};
+  /** Annotation lines seen since the last statement; they belong to the next statement only. */
+  type Pending = { id?: string; idLine?: number; api?: string; from?: boolean };
+  let pending: Pending = {};
+  const seen = new Set<string>();
+  let duplicate: BlockError | undefined;
   const fail = (error: BlockError) => ({ fields: { actors: [], items: [], error }, idless: [] });
 
-  const actor = (name: string, label = name) => {
+  /** Records an element id; the second use of an id is the block's error. */
+  const claim = (id: string, line: number) => {
+    if (seen.has(id)) duplicate ??= { line, message: `duplicate id ${id}` };
+    seen.add(id);
+  };
+
+  const actor = (name: string, line: number, label = name, ann: Pending = {}) => {
     const known = actorIdByName.get(name);
     if (known !== undefined) return known;
-    const id = pending.id ?? name;
+    const id = ann.id ?? name;
+    claim(id, ann.idLine ?? line);
     actorIdByName.set(name, id);
     actors.push({ id, label });
-    if (pending.from) fromCode.add(id);
+    if (ann.from) fromCode.add(id);
     return id;
   };
 
@@ -48,11 +60,11 @@ export function scanSeq(raw: string): { fields: SeqFields; idless: Idless[] } {
     const indent = full.slice(0, full.length - full.trimStart().length);
     if (line === '') continue;
     if (line.startsWith('%%')) {
-      const ann = /^%%\s*@(id|api|from)\s+(.*)$/.exec(line);
-      if (!ann) continue;
-      const tag = ann[1]!;
-      const rest = ann[2]!.trim();
-      if (tag === 'id') pending.id = rest;
+      const tagged = /^%%\s*@(id|api|from)\s+(.*)$/.exec(line);
+      if (!tagged) continue;
+      const tag = tagged[1]!;
+      const rest = tagged[2]!.trim();
+      if (tag === 'id') pending = { ...pending, id: rest, idLine: i + 1 };
       else if (tag === 'from') pending.from = true;
       else {
         const m = /^([A-Za-z]+)\s+(\S+)$/.exec(rest);
@@ -67,36 +79,37 @@ export function scanSeq(raw: string): { fields: SeqFields; idless: Idless[] } {
       continue;
     }
 
+    const ann = pending;
+    pending = {};
     const p = PARTICIPANT_RE.exec(line);
     const m = p ? null : MSG_RE.exec(line);
     const note = p || m ? null : NOTE_RE.exec(line);
     if (p) {
       if (actorIdByName.has(p[2]!)) return fail({ line: i + 1, message: `Participant ${p[2]} is declared twice` });
-      actor(p[2]!, p[3]?.trim() ?? p[2]!);
-      pending = {};
+      actor(p[2]!, i + 1, p[3]?.trim() ?? p[2]!, ann);
     } else if (m) {
-      const { id, api, from } = pending;
-      pending = {};
       const msg: SeqItem = {
         type: 'msg',
-        id: id ?? '',
-        from: actor(m[1]!),
-        to: actor(m[3]!),
+        id: ann.id ?? '',
+        from: actor(m[1]!, i + 1),
+        to: actor(m[3]!, i + 1),
         label: m[4]!.trim(),
         ret: m[2]!.startsWith('--'),
       };
-      if (api) msg.api = api;
-      if (id === undefined) idless.push({ line: i, indent, type: 'msg' });
-      else if (from) fromCode.add(id);
+      if (ann.api) msg.api = ann.api;
+      if (ann.id === undefined) idless.push({ line: i, indent, type: 'msg' });
+      else {
+        claim(ann.id, ann.idLine!);
+        if (ann.from) fromCode.add(ann.id);
+      }
       current.push(msg);
     } else if (note) {
       const last = current[current.length - 1];
       if (last?.type === 'msg') last.note = note[1]!.trim();
     } else if (/^alt(\s|$)/.test(line)) {
-      const id = pending.id;
-      pending = {};
-      const alt: SeqItem = { type: 'alt', id: id ?? '', branches: [{ cond: line.slice(3).trim(), items: [] }] };
-      if (id === undefined) idless.push({ line: i, indent, type: 'alt' });
+      const alt: SeqItem = { type: 'alt', id: ann.id ?? '', branches: [{ cond: line.slice(3).trim(), items: [] }] };
+      if (ann.id === undefined) idless.push({ line: i, indent, type: 'alt' });
+      else claim(ann.id, ann.idLine!);
       current.push(alt);
       stack.push({ alt, items: current });
       current = alt.branches[0]!.items;
@@ -116,6 +129,7 @@ export function scanSeq(raw: string): { fields: SeqFields; idless: Idless[] } {
   }
   if (!header) return fail({ line: 1, message: 'Expected a `sequenceDiagram` header' });
   if (stack.length) return fail({ line: lines.length, message: '`alt` without `end`' });
+  if (duplicate) return fail(duplicate);
   return { fields: { actors, items: root, ...(fromCode.size ? { fromCode } : {}) }, idless };
 }
 

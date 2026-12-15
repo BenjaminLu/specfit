@@ -145,8 +145,8 @@ export interface Comment {
   text: string;
   at: string;
   status: CommentStatus;
-  /** Exact source of the marker. */
-  raw: string;
+  /** Exact source of the marker as parsed; absent on a new comment. Emitted only while the fields above still match it. */
+  raw?: string;
 }
 
 export interface Question {
@@ -154,7 +154,8 @@ export interface Question {
   for: string;
   target: string[];
   text: string;
-  raw: string;
+  /** As on Comment. */
+  raw?: string;
 }
 
 export interface ElementRef {
