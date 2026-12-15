@@ -85,7 +85,7 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 
 - 一份设计稿可以有多个同类区块（例如两个 sequence），各有 id。
 - 评论以标记形式存在被评论区块的旁边（类似 open-slide 的 `@slide-comment`），格式：
-  `<!-- @dl-comment id=c7 target="sequence:checkout#msg-3" at=2026-12-15T10:02 -->这一步应该先验证库存<!-- /@dl-comment -->`
+  `<!-- @sf-comment id=c7 target="sequence:checkout#msg-3" at=2026-12-15T10:02 status=open -->这一步应该先验证库存<!-- /@sf-comment -->`
   `target` 指向区块 id 加元素（消息、参与者、表、字段、关系、path、operation、流程节点、正文段落）。
 - 历史：每次套用前把整份设计稿快照到 `design/.history/<n>.md`；撤销 = 恢复某个快照。
 
