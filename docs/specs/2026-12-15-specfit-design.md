@@ -155,7 +155,7 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 
 ### 5.10 与 Crew Studio 的关系（之后，不在 v1）
 
-- Crew Studio：Mission 的素材可以是一个 `design/` 文件夹，点开就是 Specfit 页面；设计确定后，由 Studio 派工写 code、跑 AI review 与 baton（问到懂），review 中发现的设计问题再回到 design-loop 以评论形式处理。Specfit 本身不知道 Studio 或 baton。
+- Crew Studio：Mission 的素材可以是一个 `design/` 文件夹，点开就是 Specfit 页面；设计确定后，由 Studio 派工写 code、跑 AI review 与 baton（问到懂），review 中发现的设计问题再回到 Specfit 以评论形式处理。Specfit 本身不知道 Studio 或 baton。
 
 ## 6. 第一个测试案例（我的提议）
 
@@ -176,5 +176,5 @@ DBML → SVG 与 OpenAPI 精简视图的具体库或自写、差异高亮的实�
 
 ## 8. 待定
 
-- 工具正式名称（目前工作名 `design-loop`）。
+- ~~工具正式名称~~：已定 Specfit；npm 包名与域名待 captain 自行注册。
 - 是否开源、放哪个 GitHub 帐号下。
