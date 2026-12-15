@@ -138,6 +138,14 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 - `openapi.yaml`、`schema.dbml`、每张图的 `.svg` / `.png`
 - 一份自包含的互动 HTML（五个视图都在，离线可开）
 - 一份适合贴进 Confluence 的 HTML（inline style、图片内嵌为 PNG），以及给只想看差异的人的「本次改动摘要」Markdown
+- **派工 prompt（`handoff.md`）**：设计确定后交给其他 agent（Claude Code、Codex……）或 Crew Studio 派工的一份自包含 prompt，页面上一键复制。内容：
+  - 要做什么、为什么（取自设计稿开头）与范围外的事；
+  - 设计本体：干净版正文，加上 OpenAPI、DBML、sequence、用户流程区块原文（agent 照这些实作，不必看图）；
+  - 验收条件：由设计稿确定性地列出——每个 API operation 要存在且 request/response 合乎 schema、每张表与关系要有对应 migration、每条 sequence 的步骤要有对应实作、每个用户流程节点要能走通；
+  - 已知限制与仍未解决的评论（若还有，标明「设计未完全确定」）；
+  - 设计稿路径（`design/<name>/`）与版本号，agent 在同一个 repo 里可以直接读原文；
+  - **增量模式**：之前导出过 handoff 时，可选只导出「自上次 handoff 以来的改动」，prompt 只描述差异与受影响的验收条件，供已经开工的实作跟上；
+  - 不含任何工具专属指令：同一份 prompt 贴进任何 agent 或 Studio 的派工框都能用；Studio 之后可以直接读 `handoff.md` 当作派工内容。
 
 ### 5.9 Agent 与 skills
 
