@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DesignStore } from '../src/store.ts';
+import { DesignStore, StaleError } from '../src/store.ts';
 
 const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
 let dir: string;
@@ -52,7 +52,7 @@ describe('DesignStore', () => {
     s.undo();
     s.writeMd(orig + 'C\n', 'c');
     expect(s.redo()).toBeNull();
-    expect(s.history().map(h => h.v)).toEqual([1, 2]);
+    expect(s.history().map(h => h.v)).toEqual([1, 3]);
     expect(file()).toBe(orig + 'C\n');
   });
 
@@ -101,6 +101,69 @@ describe('DesignStore', () => {
     s.addComment([], 'second');
     s.deleteComment('c1');
     expect(s.addComment([], 'again').id).toBe('c3');
+  });
+
+  test('I1: deleting the highest comment never lets its id come back', () => {
+    const s = mk();
+    s.addComment([], 'one');
+    s.addComment([], 'two');
+    s.deleteComment('c2');
+    expect(s.addComment([], 'three').id).toBe('c3');
+    // survives a restart and an undo of the delete
+    s.deleteComment('c3');
+    expect(mk().addComment([], 'four').id).toBe('c4');
+  });
+
+  test('I1: the counter is seeded from the file and old snapshots', () => {
+    const s = mk();
+    s.addComment([], 'x');
+    s.addComment([], 'y');
+    s.deleteComment('c2');
+    s.deleteComment('c1');
+    rmSync(join(dir, 'history.json'));
+    const fresh = mk(); // new history; seeds from design.md only here, snapshots were just made
+    expect(fresh.addComment([], 'z').id).toBe('c3');
+  });
+
+  test('I2: writeMd with a stale expectHash records the hand edit and throws', () => {
+    const s = mk();
+    const orig = file();
+    const { hash } = s.read();
+    writeFileSync(join(dir, 'design.md'), orig + 'captain\n');
+    expect(() => s.writeMd(orig + 'agent\n', 'agent', { expectHash: hash })).toThrow(StaleError);
+    expect(file()).toBe(orig + 'captain\n');
+    expect(s.history().at(-1)!.note).toBe('manual edit');
+    // with the fresh hash it goes through
+    s.writeMd(orig + 'agent\n', 'agent', { expectHash: s.read().hash });
+    expect(file()).toBe(orig + 'agent\n');
+  });
+
+  test('I3: version numbers are never reissued after undo plus a write', () => {
+    const s = mk();
+    const orig = file();
+    s.writeMd(orig + 'A\n', 'a');
+    s.markHandoff(2);
+    s.undo();
+    const v = s.writeMd(orig + 'C\n', 'c');
+    expect(v).toBe(3);
+    expect(s.readVersion(2)).toBe(orig + 'A\n');
+    expect(s.history().map(h => h.v)).toEqual([1, 3]);
+    expect(s.undo()).toBe(1);
+    expect(s.redo()).toBe(3);
+  });
+
+  test('I4: a comment on the last block of a file with no final newline keeps the fence closed', () => {
+    const noNl = readFileSync(fixture, 'utf8').replace(/\n+$/, '');
+    // make the last node a block
+    const md = noNl + '\n\n```flow id=tail\nflowchart LR\n  a[A]\n  b[B]\n  a --> b\n```';
+    writeFileSync(join(dir, 'design.md'), md);
+    const s = mk();
+    s.ensureIds();
+    s.addComment(['flow:tail#a'], 'hi');
+    const doc = s.read().doc;
+    expect(doc.comments.map(c => c.text)).toEqual(['hi']);
+    const tail = doc.nodes.find(n => 'kind' in n && n.id === 'tail')!;
+    expect((tail as { error?: unknown }).error).toBeUndefined();
   });
 
   test('deleting a comment removes only its marker', () => {

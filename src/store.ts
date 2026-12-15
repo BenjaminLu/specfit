@@ -3,7 +3,7 @@
 // the cursor), so the captain can undo any of them.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
@@ -19,7 +19,24 @@ export interface VersionEntry {
 interface HistoryFile {
   versions: VersionEntry[];
   cursor: number;
+  /** Next version number to issue; never goes back, even after a redo tail is dropped. */
+  nextV?: number;
+  /** Next comment number; never goes back, even when the highest comment is deleted. */
+  nextCommentN?: number;
 }
+
+export class StaleError extends Error {
+  constructor() {
+    super('design.md changed since it was read');
+    this.name = 'StaleError';
+  }
+}
+
+const maxCommentN = (text: string) => {
+  let n = 0;
+  for (const m of text.matchAll(/@sf-comment[^>]*?\bid=c(\d+)\b/g)) n = Math.max(n, Number(m[1]));
+  return n;
+};
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -64,7 +81,9 @@ export class DesignStore {
         mkdirSync(this.histDir, { recursive: true });
         const md = readFileSync(this.mdPath, 'utf8');
         atomicWrite(join(this.histDir, '1.md'), md);
-        this.saveHist({ versions: [{ v: 1, at: this.now().toISOString(), note: 'initial' }], cursor: 0 });
+        let n = maxCommentN(md);
+        for (const f of readdirSync(this.histDir)) if (f.endsWith('.md')) n = Math.max(n, maxCommentN(readFileSync(join(this.histDir, f), 'utf8')));
+        this.saveHist({ versions: [{ v: 1, at: this.now().toISOString(), note: 'initial' }], cursor: 0, nextV: 2, nextCommentN: n + 1 });
       }
     });
   }
@@ -88,14 +107,17 @@ export class DesignStore {
   }
 
   private commit(h: HistoryFile, md: string, note: string): HistoryFile {
-    for (const old of h.versions.slice(h.cursor + 1)) rmSync(this.snap(old.v), { force: true });
+    // Crash order: snapshot first, then history.json, then design.md. history.json
+    // never lists a missing snapshot, and a crash before design.md is written is
+    // healed by the next sync() as a manual edit. Dropped redo entries leave the
+    // list but keep their snapshot files, and their numbers are never reissued.
     const versions = h.versions.slice(0, h.cursor + 1);
-    const v = versions[versions.length - 1]!.v + 1;
+    const v = Math.max(h.nextV ?? 0, ...h.versions.map(x => x.v + 1));
     atomicWrite(this.snap(v), md);
-    atomicWrite(this.mdPath, md);
     versions.push({ v, at: this.now().toISOString(), note });
-    const next = { versions, cursor: versions.length - 1 };
+    const next = { ...h, versions, cursor: versions.length - 1, nextV: v + 1, nextCommentN: Math.max(h.nextCommentN ?? 1, maxCommentN(md) + 1) };
     this.saveHist(next);
+    atomicWrite(this.mdPath, md);
     return next;
   }
 
@@ -107,12 +129,15 @@ export class DesignStore {
     });
   }
 
-  writeMd(md: string, note: string): number {
-    return withLock(this.dir, () => this.write(md, note));
-  }
-  private write(md: string, note: string): number {
-    const h = this.commit(this.sync(this.loadHist()), md, note);
-    return h.versions[h.cursor]!.v;
+  /** With `expectHash`, a design.md that changed since that read is recorded as a manual edit and StaleError is thrown. */
+  writeMd(md: string, note: string, opts?: { expectHash?: string }): number {
+    return withLock(this.dir, () => {
+      const onDisk = sha(readFileSync(this.mdPath, 'utf8'));
+      const synced = this.sync(this.loadHist());
+      if (opts?.expectHash !== undefined && opts.expectHash !== onDisk) throw new StaleError();
+      const h = this.commit(synced, md, note);
+      return h.versions[h.cursor]!.v;
+    });
   }
 
   /** Reads the current doc inside the lock, applies `edit`, and writes it as one version. */
@@ -168,7 +193,8 @@ export class DesignStore {
   addComment(target: string[], text: string): Comment {
     let made!: Comment;
     this.mutate(() => `comment ${made.id}`, doc => {
-      let n = 0;
+      const hist = this.loadHist();
+      let n = (hist.nextCommentN ?? 1) - 1;
       for (const c of doc.comments) {
         const m = /^c(\d+)$/.exec(c.id);
         if (m) n = Math.max(n, Number(m[1]));
@@ -183,7 +209,8 @@ export class DesignStore {
         parts.push({ type: 'text', text: tail.endsWith('\n') || !last ? '' : '\n' }, part, { type: 'text', text: '\n' });
       } else {
         const prev = parts[at - 1]!;
-        const lead = prev.type === 'text' || sourceEnd(prev).endsWith('\n') ? '' : '\n';
+        const src = sourceEnd(prev);
+        const lead = src === '' || src.endsWith('\n') ? '' : '\n';
         parts.splice(at, 0, ...(lead ? [{ type: 'text', text: lead } as Part] : []), part, { type: 'text', text: '\n' });
       }
       return { ...doc, parts };
