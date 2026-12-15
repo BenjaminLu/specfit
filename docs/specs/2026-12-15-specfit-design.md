@@ -1,6 +1,6 @@
 # Specfit：边圈边讲改设计，改到对
 
-> 状态：草稿，待 captain 批准。名称 Specfit（captain 2026-12-16 定）。
+> 状态：captain 2026-12-16 批准（prototype 见 prototype/design-loop.html）。名称 Specfit（captain 2026-12-16 定）。
 
 ## 1. 意图与为什么
 
@@ -50,7 +50,7 @@ open-slide（github.com/open-slide/open-slide）证明了这种体验：按 `C` 
 
 | 方案 | 做法 | 取舍 |
 |---|---|---|
-| **A 独立通用工具（选定）** | 像 open-slide：npm 包，`npx design-loop` 起本地页面；附带 agent skills（导入、套用评论） | 任何 repo / agent 都能用，内圈最短；Studio 之后另外接 |
+| **A 独立通用工具（选定）** | 像 open-slide：npm 包，`npx specfit` 起本地页面；附带 agent skills（导入、套用评论） | 任何 repo / agent 都能用，内圈最短；Studio 之后另外接 |
 | B 做进 Crew Studio 审查室（「设计室」） | 沿用 Studio 的 agent、Mission、问到懂 | 只有 Studio 用户能用；每次套用要走 Studio 的执行确认，内圈变慢 |
 | C 扩充 baton packet 本身 | packet 加圈选与套用 | baton 是事后总结，塞不进从零设计与「定了才做」的流程 |
 
@@ -91,7 +91,7 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 
 ### 5.2 导入（一次性，可以慢）
 
-- `design-loop import <file>` 或把文件拖进页面：支持 `.md`、Confluence 导出的 `.html` / `.doc`、粘贴的富文本、`.docx`。
+- `specfit import <file>` 或把文件拖进页面：支持 `.md`、Confluence 导出的 `.html` / `.doc`、粘贴的富文本、`.docx`。
 - 先确定性地转成 Markdown（保留标题、表格、图片引用），原文另存 `design/source/`，永不改写。
 - 再由 agent（skill `/design-import`）读 Markdown，补出四类结构化区块；它推不出来的地方写成「待确认」评论挂在对应位置，而不是猜。
 - 已有 code 的 repo：导入时 agent 可以读 repo（schema、migration、路由、现有 OpenAPI）来反推 ER 与 API，反推得到的元素标注来源（`from: db/schema.sql`），和设计新增的元素在图上区分颜色。
@@ -133,7 +133,7 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 
 ### 5.8 导出
 
-`design-loop export` 或页面按钮，输出到 `design/export/`：
+`specfit export` 或页面按钮，输出到 `design/export/`：
 - `design.md`（含结构化区块、去掉评论标记的干净版，另可选保留评论版）
 - `openapi.yaml`、`schema.dbml`、每张图的 `.svg` / `.png`
 - 一份自包含的互动 HTML（五个视图都在，离线可开）
@@ -149,13 +149,13 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 
 ### 5.9 Agent 与 skills
 
-- 设定档 `design/design-loop.json`：agent 指令（`claude -p` / `codex exec` / 自订）、语言。agent 以只能写 `design/` 的权限调用（例如 Claude 的 acceptEdits 加限定目录、Codex 的 workspace-write 指向 `design/`），不跑 shell。
+- 设定档 `design/specfit.json`：agent 指令（`claude -p` / `codex exec` / 自订）、语言。agent 以只能写 `design/` 的权限调用（例如 Claude 的 acceptEdits 加限定目录、Codex 的 workspace-write 指向 `design/`），不跑 shell。
 - 随包附带 skills：`/design-import`、`/design-apply`。可安装到 Claude Code / Codex 的 skills 目录，也可以直接在 agent 里手动调用（和 open-slide 一样，页面只是其中一个入口）。
 - 工具从不保存凭证；agent 没登录时显示该 CLI 的登录指令，由 captain 自己执行。
 
 ### 5.10 与 Crew Studio 的关系（之后，不在 v1）
 
-- Crew Studio：Mission 的素材可以是一个 `design/` 文件夹，点开就是 design-loop 页面；设计确定后，由 Studio 派工写 code、跑 AI review 与 baton（问到懂），review 中发现的设计问题再回到 design-loop 以评论形式处理。design-loop 本身不知道 Studio 或 baton。
+- Crew Studio：Mission 的素材可以是一个 `design/` 文件夹，点开就是 Specfit 页面；设计确定后，由 Studio 派工写 code、跑 AI review 与 baton（问到懂），review 中发现的设计问题再回到 design-loop 以评论形式处理。Specfit 本身不知道 Studio 或 baton。
 
 ## 6. 第一个测试案例（我的提议）
 
@@ -164,10 +164,10 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 
 ## 6.5 设计者的决定（builder check 后补上，captain 可推翻）
 
-- **多份设计稿**：一个 repo 可以有多份，`design/<name>/design.md`（每个 feature 一份，各自的 `.history/`、`export/`、`design-loop.json` 继承上层设定）。设计稿留作 living doc，不归档。CLI 用 `design-loop <name>`。
+- **多份设计稿**：一个 repo 可以有多份，`design/<name>/design.md`（每个 feature 一份，各自的 `.history/`、`export/`、`specfit.json` 继承上层设定）。设计稿留作 living doc，不归档。CLI 用 `specfit <name>`。
 - **稳定元素 ID**：评论与差异都靠显式 ID。Mermaid 用 `%% @id verify-stock` 行注解、DBML 用表名/字段名（本身就稳定）、OpenAPI 用 `operationId`（缺了由工具补）、正文段落用标题路径加 `<!-- @id … -->`。agent 新增元素必须给 ID、不得改动既有 ID。导出的干净版（5.8）去掉所有 `@id` 注解，所以贴回 Confluence 没有杂讯。
 - **撤销**：v1 只做整轮撤销（恢复快照）与「撤销到任一版本」；右侧仍按评论列出本轮改动，方便判断要不要整轮撤。逐条撤销留到之后。
-- **外部反馈进来的入口**：任何文字反馈（例如 Studio 外圈的 review 结果）可以贴进页面或用 `design-loop comment --from <file>` 导入，逐条变成未挂载的评论，captain 再拖到对应元素上。
+- **外部反馈进来的入口**：任何文字反馈（例如 Studio 外圈的 review 结果）可以贴进页面或用 `specfit comment --from <file>` 导入，逐条变成未挂载的评论，captain 再拖到对应元素上。
 
 ## 7. 留给 builder 决定
 
