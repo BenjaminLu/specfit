@@ -200,20 +200,7 @@ export class DesignStore {
         if (m) n = Math.max(n, Number(m[1]));
       }
       made = { id: `c${n + 1}`, target: [...target], text, at: localMinute(this.now()), status: 'open' };
-      const part: Part = { type: 'comment', comment: made };
-      const parts = [...doc.parts];
-      const at = target.length ? insertionIndex(parts, target[0]!) : -1;
-      if (at < 0) {
-        const last = parts[parts.length - 1];
-        const tail = last ? sourceEnd(last) : '\n';
-        parts.push({ type: 'text', text: tail.endsWith('\n') || !last ? '' : '\n' }, part, { type: 'text', text: '\n' });
-      } else {
-        const prev = parts[at - 1]!;
-        const src = sourceEnd(prev);
-        const lead = src === '' || src.endsWith('\n') ? '' : '\n';
-        parts.splice(at, 0, ...(lead ? [{ type: 'text', text: lead } as Part] : []), part, { type: 'text', text: '\n' });
-      }
-      return { ...doc, parts };
+      return insertComment(doc, made);
     });
     return made;
   }
@@ -225,18 +212,7 @@ export class DesignStore {
   }
 
   deleteComment(id: string): void {
-    this.mutate(`delete comment ${id}`, doc => {
-      const i = doc.parts.findIndex(p => p.type === 'comment' && p.comment.id === id);
-      if (i < 0) return;
-      const parts = [...doc.parts];
-      parts.splice(i, 1);
-      // The marker owned its own line: drop that line's newline with it.
-      const next = parts[i];
-      const prev = parts[i - 1];
-      const prevEnds = !prev || sourceEnd(prev) === '' || sourceEnd(prev).endsWith('\n');
-      if (next?.type === 'text' && next.text.startsWith('\n') && prevEnds) parts[i] = { type: 'text', text: next.text.slice(1) };
-      return { ...doc, parts };
-    });
+    this.mutate(`delete comment ${id}`, doc => removeComment(doc, id));
   }
 
   setStatus(ids: string[], status: CommentStatus): void {
@@ -262,6 +238,41 @@ export class DesignStore {
     });
   }
 }
+
+/** `doc` with `c`'s marker on its own line after its first target (or at the end when that target is gone). */
+export function insertComment(doc: DesignDoc, c: Comment): DesignDoc {
+  const part: Part = { type: 'comment', comment: c };
+  const parts = [...doc.parts];
+  const at = c.target.length ? insertionIndex(parts, c.target[0]!) : -1;
+  if (at < 0) {
+    const last = parts[parts.length - 1];
+    const tail = last ? sourceEnd(last) : '\n';
+    parts.push({ type: 'text', text: tail.endsWith('\n') || !last ? '' : '\n' }, part, { type: 'text', text: '\n' });
+  } else {
+    const prev = parts[at - 1]!;
+    const src = sourceEnd(prev);
+    const lead = src === '' || src.endsWith('\n') ? '' : '\n';
+    parts.splice(at, 0, ...(lead ? [{ type: 'text', text: lead } as Part] : []), part, { type: 'text', text: '\n' });
+  }
+  return reparse({ ...doc, parts });
+}
+
+/** `doc` without comment `id`'s marker, and without the line it owned. */
+export function removeComment(doc: DesignDoc, id: string): DesignDoc {
+  const i = doc.parts.findIndex(p => p.type === 'comment' && p.comment.id === id);
+  if (i < 0) return doc;
+  const parts = [...doc.parts];
+  parts.splice(i, 1);
+  // The marker owned its own line: drop that line's newline with it.
+  const next = parts[i];
+  const prev = parts[i - 1];
+  const prevEnds = !prev || sourceEnd(prev) === '' || sourceEnd(prev).endsWith('\n');
+  if (next?.type === 'text' && next.text.startsWith('\n') && prevEnds) parts[i] = { type: 'text', text: next.text.slice(1) };
+  return reparse({ ...doc, parts });
+}
+
+/** Re-derives nodes/comments/questions from edited parts. */
+const reparse = (doc: DesignDoc): DesignDoc => parseDoc(serializeDoc(doc));
 
 function sourceEnd(p: Part): string {
   return serializeDoc({ title: '', nodes: [], comments: [], questions: [], parts: [p] });

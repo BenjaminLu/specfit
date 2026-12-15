@@ -1,0 +1,284 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { applyRound, defaultConfig, loadConfig, type AgentConfig } from '../src/agent.ts';
+import { DesignStore } from '../src/store.ts';
+
+const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
+const fake = join(import.meta.dir, 'fake-agent.ts');
+const skill = readFileSync(join(import.meta.dir, '../skills/design-apply/SKILL.md'), 'utf8');
+
+let root: string;
+let dir: string;
+const md = () => readFileSync(join(dir, 'design.md'), 'utf8');
+const cfg = (): AgentConfig => ({ agent: { command: [process.execPath, fake], loginHint: 'fake login' }, lang: 'zh-TW' });
+const run = (mode: string, store: DesignStore, extra: Record<string, string> = {}, timeoutMs = 10_000) => {
+  process.env.FAKE_AGENT = mode;
+  for (const [k, v] of Object.entries(extra)) process.env[k] = v;
+  return applyRound(store, cfg(), { timeoutMs });
+};
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'specfit-agent-'));
+  dir = join(root, 'design', 'coffee');
+  mkdirSync(dir, { recursive: true });
+  cpSync(fixture, join(dir, 'design.md'));
+});
+afterEach(() => {
+  for (const k of ['FAKE_AGENT', 'FAKE_RECORD', 'FAKE_PIDS', 'FAKE_WAIT']) delete process.env[k];
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe('applyRound', () => {
+  test('happy path: m4 edited, marker removed → ok, version + 1, diff mod on m4, comment applied', async () => {
+    const s = new DesignStore(dir);
+    const c = s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const v0 = s.read().version;
+    const r = await run('happy', s);
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(r.version).toBe(v0 + 1);
+    expect(r.diff.get('sequence:booking#m4')).toBe('mod');
+    expect(r.resolved).toEqual([c.id]);
+    expect(r.collateral).toEqual(['openapi:api#postBookings']);
+    const after = s.read();
+    expect(after.version).toBe(v0 + 1);
+    expect(after.doc.comments.find(x => x.id === c.id)?.status).toBe('applied');
+    expect(after.md).toContain('POST /bookings (seats checked)');
+    expect(existsSync(join(dir, 'design.working.md'))).toBe(false);
+  });
+
+  test('question path: marker replaced by @sf-question → ok, one question, comment open', async () => {
+    const s = new DesignStore(dir);
+    const c = s.addComment(['sequence:booking#m4'], '滿了要回什麼？');
+    const r = await run('question', s);
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(r.questions.length).toBe(1);
+    expect(r.questions[0]!.for).toBe(c.id);
+    expect(r.questions[0]!.id).not.toBe('');
+    expect(r.questions[0]!.target).toEqual(['sequence:booking#m4']);
+    expect(r.resolved).toEqual([]);
+    const after = s.read().doc;
+    expect(after.comments.find(x => x.id === c.id)?.status).toBe('open');
+    expect(after.questions.length).toBe(1);
+  });
+
+  test('renamed id → contract, snapshot restored', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const before = s.read();
+    const r = await run('rename', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('contract');
+    expect(r.detail).toContain('sequence:booking#m4');
+    const after = s.read();
+    expect(after.md).toBe(before.md);
+    expect(after.version).toBe(before.version);
+    expect(after.doc.comments.every(c => c.status === 'open')).toBe(true);
+  });
+
+  test('marker silently dropped without resolving → contract', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const before = s.read();
+    const r = await run('drop', s);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe('contract');
+    expect(s.read().md).toBe(before.md);
+  });
+
+  test('a delete-intent comment may remove the element it targets', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['erd:core#bookings'], '這張表不要了，刪掉');
+    const r = await run('delete', s);
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(r.diff.get('erd:core#bookings')).toBe('del');
+  });
+
+  test('removing an element without delete intent → contract', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['erd:core#bookings'], '這張表要加狀態欄位');
+    const r = await run('delete', s);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe('contract');
+  });
+
+  test("captain edits during run → stale; captain's edit kept; comments open", async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const r = await run('captain', s);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe('stale');
+    const after = s.read();
+    expect(after.md).toContain('付款與候補名單不在這一版。');
+    expect(after.md).not.toContain('(seats checked)');
+    expect(after.doc.comments.every(c => c.status === 'open')).toBe(true);
+    expect(s.history().at(-1)!.note).toBe('manual edit');
+  });
+
+  test('a comment added during the run is kept, open, for the next round', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    process.env.FAKE_WAIT = '400';
+    const p = run('comment-meanwhile', s);
+    await Bun.sleep(150);
+    const late = s.addComment(['erd:core#classes'], '這張表要加 updated_at 欄位');
+    const r = await p;
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    const after = s.read().doc;
+    expect(after.comments.find(c => c.id === late.id)?.status).toBe('open');
+    expect(r.resolved).not.toContain(late.id);
+  });
+
+  test('timeout → killed (whole process group), restored', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const before = s.read();
+    const pids = join(root, 'pids');
+    const r = await run('sleep', s, { FAKE_PIDS: pids }, 1500);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe('timeout');
+    const [agent, child] = readFileSync(pids, 'utf8').split(' ').map(Number);
+    await Bun.sleep(100);
+    expect(alive(agent!)).toBe(false);
+    expect(alive(child!)).toBe(false);
+    expect(s.read().md).toBe(before.md);
+    expect(s.read().version).toBe(before.version);
+  });
+
+  test('missing CLI → missingCli with loginHint', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const r = await applyRound(s, { agent: { command: ['specfit-no-such-agent-cli'], loginHint: 'nope login' }, lang: 'zh-TW' });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('missingCli');
+    expect(r.detail).toContain('specfit-no-such-agent-cli');
+    expect(r.detail).toContain('nope login');
+  });
+
+  test('not logged in → notLoggedIn', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const r = await run('not-logged-in', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('notLoggedIn');
+    expect(r.detail).toContain('fake login');
+  });
+
+  test('agent exits non-zero without editing → agent', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const r = await run('crash', s);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe('agent');
+  });
+
+  test('40 open comments → 20 applying in the prompt; 20 stay open', async () => {
+    const s = new DesignStore(dir);
+    const targets = ['sequence:booking#m4', 'erd:core#bookings', 'flow:user-booking#submit', 'openapi:api#getClasses'];
+    const made = Array.from({ length: 40 }, (_, i) => s.addComment([targets[i % 4]!], `第 ${i + 1} 則`));
+    const rec = join(root, 'prompt.txt');
+    const r = await run('question', s, { FAKE_RECORD: rec });
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    const prompt = readFileSync(rec, 'utf8');
+    const num = (id: string) => Number(id.slice(1));
+    const order = [...made].sort((a, b) => (a.target[0]! < b.target[0]! ? -1 : a.target[0]! > b.target[0]! ? 1 : num(a.id) - num(b.id)));
+    const chosen = order.slice(0, 20).map(c => c.id);
+    const inPrompt = [...prompt.matchAll(/^- (c\d+) /gm)].map(m => m[1]);
+    expect(inPrompt).toEqual(chosen);
+    expect(r.questions.length).toBe(20);
+    const after = s.read().doc;
+    expect(after.comments.length).toBe(40);
+    expect(after.comments.every(c => c.status === 'open')).toBe(true);
+    expect(new Set(after.questions.map(q => q.for))).toEqual(new Set(chosen));
+  });
+
+  test('prompt contains the skill text, the comment texts and targets, and no other repo content', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    s.addComment(['erd:core#bookings'], '要記錄預約狀態：pending / confirmed / cancelled');
+    const rec = join(root, 'prompt.txt');
+    await run('happy', s, { FAKE_RECORD: rec });
+    const prompt = readFileSync(rec, 'utf8');
+    const body = skill.replace(/^---\n[\s\S]*?\n---\n/, '').trim();
+    expect(prompt).toContain(body);
+    expect(prompt).toContain('送出前要先確認還有名額，滿了回 409');
+    expect(prompt).toContain('要記錄預約狀態：pending / confirmed / cancelled');
+    expect(prompt).toContain('sequence:booking#m4');
+    expect(prompt).toContain('erd:core#bookings');
+    expect(prompt).toContain('File to edit: design.working.md');
+    // Specfit's own red marks, so the agent can fix the ones on its comments' path.
+    expect(prompt).toContain('sequence:booking#m2: API view has no GET /classes/{id}/seats');
+    // Nothing of the design itself or the rest of the repo: the agent reads the file.
+    expect(prompt).not.toContain('咖啡手沖課程預約');
+    expect(prompt).not.toContain('POST /bookings');
+    expect(prompt).not.toContain('"name": "specfit"');
+  });
+
+  test('stream-json output is turned into readable lines and collateral is read from it', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    process.env.FAKE_AGENT = 'stream-json';
+    const lines: string[] = [];
+    const r = await applyRound(s, cfg(), { onLine: l => lines.push(l) });
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(r.collateral).toEqual(['openapi:api#postBookings']);
+    expect(lines).toContain('Edit design.working.md');
+    expect(lines).toContain('Done.');
+    expect(lines.some(l => l.startsWith('{'))).toBe(false);
+  });
+
+  test('a write outside the design dir in a git repo → contract', async () => {
+    spawnSync('git', ['init', '-q', root]);
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const r = await run('outside', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('contract');
+    expect(r.detail).toContain('stray.txt');
+  });
+
+  test('no open comments → ok, nothing run, version unchanged', async () => {
+    const s = new DesignStore(dir);
+    const v = s.read().version;
+    const r = await applyRound(s, { agent: { command: ['specfit-no-such-agent-cli'], loginHint: '' }, lang: 'en' });
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.version).toBe(v);
+    expect(r.diff.size).toBe(0);
+  });
+});
+
+describe('defaultConfig', () => {
+  test('claude default keeps writes in the design dir and has no shell; the prompt comes last', () => {
+    const c = defaultConfig('claude').agent.command;
+    expect(c[0]).toBe('claude');
+    expect(c).toContain('-p');
+    expect(c).toContain('--restricted');
+    expect(c[c.indexOf('--tools') + 1]).toBe('Read,Edit');
+    expect(c.slice(-2)).toEqual(['--permission-mode', 'acceptEdits']);
+  });
+  test('codex default runs in the design dir with workspace-write', () => {
+    const c = defaultConfig('codex');
+    expect(c.agent.command.slice(0, 4)).toEqual(['codex', 'exec', '--sandbox', 'workspace-write']);
+    expect(c.agent.loginHint).toBe('codex login');
+  });
+  test('loadConfig: design/specfit.json, then design/<name>/specfit.json, over the Claude default', () => {
+    expect(loadConfig(dir)).toEqual(defaultConfig('claude'));
+    writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify(defaultConfig('codex', 'en')));
+    writeFileSync(join(dir, 'specfit.json'), JSON.stringify({ lang: 'zh-CN' }));
+    expect(loadConfig(dir)).toEqual({ ...defaultConfig('codex'), lang: 'zh-CN' });
+  });
+});

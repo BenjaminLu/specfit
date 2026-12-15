@@ -1,0 +1,458 @@
+// Applies the captain's open comments through the captain's own agent CLI.
+//
+// A round never lets the agent touch design.md: the agent edits a working copy
+// (`design.working.md`, same dir), Specfit validates it against the skill's contract
+// and then commits it through DesignStore.writeMd with the hash it started from, or
+// throws it away. So the live file is only ever written by the store, a failed
+// round leaves no version behind, and a captain's hand edit during the run is caught
+// as stale instead of being overwritten.
+
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join, relative } from 'node:path';
+import { checkDoc, relatedOf, type Issue } from './check.ts';
+import { diffDocs } from './diff.ts';
+import { assignIds, targetsOf } from './ids.ts';
+import { isBlock, type Comment, type DesignDoc, type Part, type Question } from './model.ts';
+import { parseDoc, serializeDoc } from './parse/doc.ts';
+import { DesignStore, insertComment, removeComment, StaleError } from './store.ts';
+
+export type Lang = 'zh-TW' | 'zh-CN' | 'en';
+export interface AgentConfig {
+  /** The prompt is passed as the last argument; the command runs with the design dir as cwd. */
+  agent: { command: string[]; loginHint: string };
+  lang: Lang;
+}
+
+export const WORKING_FILE = 'design.working.md';
+const MAX_COMMENTS = 20;
+const MAX_PROMPT_BYTES = 200 * 1024;
+const DEFAULT_TIMEOUT_MS = 300_000;
+const DELETE_INTENT = /刪|删|delete|remove|不要|拿掉/i;
+// The brief's three phrases, plus what `claude -p` prints when its login is gone.
+const NOT_LOGGED_IN = /not logged in|login required|unauthori[sz]ed|please run \/login|invalid api key/i;
+
+/**
+ * Claude: `--restricted` removes the shell tools, ignores user/project settings and
+ * confines the file tools to the cwd (the design dir); `--tools Read,Edit` is the
+ * whole toolset; acceptEdits lets those edits through without a prompt. The last
+ * option before the prompt takes exactly one value, so the variadic `--tools`
+ * cannot swallow the prompt. stream-json gives progress lines while it works.
+ */
+export function defaultConfig(agent: 'claude' | 'codex' = 'claude', lang: Lang = 'zh-TW'): AgentConfig {
+  if (agent === 'codex') return { agent: { command: ['codex', 'exec', '--sandbox', 'workspace-write', '-C', '.'], loginHint: 'codex login' }, lang };
+  return {
+    agent: {
+      command: [
+        'claude', '-p', '--restricted', '--strict-mcp-config', '--tools', 'Read,Edit',
+        '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
+      ],
+      loginHint: 'claude, then /login',
+    },
+    lang,
+  };
+}
+
+/** `design/specfit.json`, overridden by `design/<name>/specfit.json`, over the Claude default. */
+export function loadConfig(designDir: string): AgentConfig {
+  let cfg = defaultConfig();
+  for (const p of [join(designDir, '..', 'specfit.json'), join(designDir, 'specfit.json')]) {
+    if (!existsSync(p)) continue;
+    const j = JSON.parse(readFileSync(p, 'utf8')) as Partial<AgentConfig>;
+    cfg = { agent: { ...cfg.agent, ...j.agent }, lang: j.lang ?? cfg.lang };
+  }
+  return cfg;
+}
+
+export function skillText(skill: 'design-apply' | 'design-import'): string {
+  const md = readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8');
+  return md.replace(/^---\n[\s\S]*?\n---\n/, '').trim();
+}
+
+export interface RunResult {
+  ok: boolean;
+  exitCode: number;
+  stderrTail: string;
+  timedOut: boolean;
+  /** The command was not found (ENOENT). */
+  missing: boolean;
+  /** Readable stdout lines (stream-json events turned into text). */
+  lines: string[];
+  firstByteMs: number | null;
+  /** First readable line (for Claude, its first words or tool call, not a startup event). */
+  firstLineMs: number | null;
+  totalMs: number;
+}
+
+/** Runs the agent with the skill text and `prompt` as its last argument, in its own process group. */
+export function runAgent(opts: {
+  dir: string;
+  skill: 'design-apply' | 'design-import';
+  prompt: string;
+  config: AgentConfig;
+  timeoutMs?: number;
+  onLine?(l: string): void;
+}): Promise<RunResult> {
+  const full = `${skillText(opts.skill)}\n\n${opts.prompt}`;
+  const [cmd, ...args] = opts.config.agent.command;
+  const t0 = performance.now();
+  const lines: string[] = [];
+  let stderr = '';
+  let firstByteMs: number | null = null;
+  let firstLineMs: number | null = null;
+  let timedOut = false;
+  let missing = false;
+
+  return new Promise(resolve => {
+    let child: ChildProcess;
+    const done = (exitCode: number) => {
+      clearTimeout(timer);
+      clearTimeout(killTimer);
+      resolve({ ok: exitCode === 0 && !timedOut && !missing, exitCode, stderrTail: stderr.slice(-4000), timedOut, missing, lines, firstByteMs, firstLineMs, totalMs: performance.now() - t0 });
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      child = spawn(cmd!, [...args, full], { cwd: opts.dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      missing = (e as NodeJS.ErrnoException).code === 'ENOENT';
+      stderr = String(e);
+      return done(-1);
+    }
+    const killGroup = (sig: NodeJS.Signals) => {
+      try {
+        process.kill(-child.pid!, sig);
+      } catch {
+        // already gone
+      }
+    };
+    timer = setTimeout(() => {
+      timedOut = true;
+      killGroup('SIGTERM');
+      killTimer = setTimeout(() => killGroup('SIGKILL'), 1000);
+    }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+
+    const emit = (l: string) => {
+      firstLineMs ??= performance.now() - t0;
+      lines.push(l);
+      opts.onLine?.(l);
+    };
+    let outBuf = '';
+    child.stdout!.setEncoding('utf8');
+    child.stdout!.on('data', (chunk: string) => {
+      firstByteMs ??= performance.now() - t0;
+      outBuf += chunk;
+      let nl: number;
+      while ((nl = outBuf.indexOf('\n')) >= 0) {
+        readable(outBuf.slice(0, nl)).forEach(emit);
+        outBuf = outBuf.slice(nl + 1);
+      }
+    });
+    let errBuf = '';
+    child.stderr!.setEncoding('utf8');
+    child.stderr!.on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(-16_000);
+      errBuf += chunk;
+      let nl: number;
+      while ((nl = errBuf.indexOf('\n')) >= 0) {
+        const l = errBuf.slice(0, nl);
+        if (l.trim()) opts.onLine?.(l);
+        errBuf = errBuf.slice(nl + 1);
+      }
+    });
+    child.on('error', e => {
+      missing = (e as NodeJS.ErrnoException).code === 'ENOENT';
+      stderr += String(e);
+      done(-1);
+    });
+    child.on('close', code => {
+      if (outBuf) readable(outBuf).forEach(emit);
+      if (timedOut) killGroup('SIGKILL');
+      done(code ?? -1);
+    });
+  });
+}
+
+/** One stdout line as text: Claude stream-json events become what they say or do; other lines pass through. */
+function readable(line: string): string[] {
+  if (!line.startsWith('{')) return line.trim() ? [line] : [];
+  let ev: { type?: unknown; is_error?: boolean; result?: unknown; message?: { content?: { type: string; text?: string; name?: string; input?: { file_path?: string } }[] } };
+  try {
+    ev = JSON.parse(line);
+  } catch {
+    return [line];
+  }
+  if (typeof ev.type !== 'string') return [line];
+  if (ev.type === 'assistant') {
+    return (ev.message?.content ?? []).flatMap(c => {
+      if (c.type === 'text') return (c.text ?? '').split('\n').filter(s => s.trim());
+      if (c.type === 'tool_use') return [`${c.name}${c.input?.file_path ? ` ${basename(c.input.file_path)}` : ''}`];
+      return [];
+    });
+  }
+  if (ev.type === 'result' && ev.is_error) return String(ev.result ?? 'agent error').split('\n');
+  return [];
+}
+
+export type ApplyResult = (
+  | {
+      ok: true;
+      version: number;
+      diff: Map<string, 'new' | 'mod' | 'del'>;
+      resolved: string[];
+      questions: Question[];
+      collateral: string[];
+      /** Blocks the agent left unparseable: kept, and reported here. */
+      errors: string[];
+    }
+  | { ok: false; reason: 'stale' | 'contract' | 'agent' | 'timeout' | 'notLoggedIn' | 'missingCli'; detail: string }
+) & { timing: { firstByteMs: number | null; firstLineMs: number | null; totalMs: number } };
+
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+const blockOf = (t: string) => (t.includes('#') ? t.slice(0, t.indexOf('#')) : t);
+const num = (id: string) => Number(/\d+/.exec(id)?.[0] ?? 0);
+const byTarget = (a: Comment, b: Comment) => {
+  const [x, y] = [a.target[0] ?? '', b.target[0] ?? ''];
+  return x < y ? -1 : x > y ? 1 : num(a.id) - num(b.id);
+};
+
+const LANG_NAME: Record<Lang, string> = { 'zh-TW': 'Traditional Chinese (zh-TW)', 'zh-CN': 'Simplified Chinese (zh-CN)', en: 'English' };
+
+function roundPrompt(round: Comment[], lang: Lang, issues: Issue[]): string {
+  const items = round.map(c => `- ${c.id} on ${c.target.length ? c.target.join(', ') : '(no element)'}: ${c.text.replace(/\n/g, '\n  ')}`);
+  const flagged = issues.filter(i => !i.placeholderFor).map(i => `- ${i.target}: ${i.message.en}`);
+  return [
+    `File to edit: ${WORKING_FILE}`,
+    '',
+    `Apply these ${round.length} comments; each has status=applying in that file:`,
+    ...items,
+    ...(flagged.length
+      ? ['', 'Specfit flags these elements as inconsistent between views. Fix the ones on the path of a comment you apply (the same flow, sequence or API call it changes); leave the rest:', ...flagged]
+      : []),
+    '',
+    `Write any question in ${LANG_NAME[lang]}.`,
+  ].join('\n');
+}
+
+const running = new Set<string>();
+
+/** Applies up to 20 open comments in one agent run; see the file comment. */
+export async function applyRound(
+  store: DesignStore,
+  config: AgentConfig,
+  opts: { timeoutMs?: number; onLine?(l: string): void } = {},
+): Promise<ApplyResult> {
+  const t0 = performance.now();
+  let firstByteMs: number | null = null;
+  let firstLineMs: number | null = null;
+  const timing = () => ({ firstByteMs, firstLineMs, totalMs: performance.now() - t0 });
+  const fail = (reason: Extract<ApplyResult, { ok: false }>['reason'], detail: string): ApplyResult => ({ ok: false, reason, detail, timing: timing() });
+
+  if (running.has(store.dir)) throw new Error(`an apply round is already running in ${store.dir}`);
+  running.add(store.dir);
+  const work = join(store.dir, WORKING_FILE);
+  try {
+    const start = store.read();
+    const open = start.doc.comments.filter(c => c.status === 'open').sort(byTarget);
+    let round = open.slice(0, MAX_COMMENTS);
+    const issues = checkDoc(start.doc);
+    const skillBytes = Buffer.byteLength(skillText('design-apply'));
+    while (round.length && skillBytes + Buffer.byteLength(roundPrompt(round, config.lang, issues)) > MAX_PROMPT_BYTES) round = round.slice(0, -1);
+    if (!open.length) return { ok: true, version: start.version, diff: new Map(), resolved: [], questions: [], collateral: [], errors: [], timing: timing() };
+    if (!round.length) return fail('contract', `comment ${open[0]!.id} is too long for one prompt (${MAX_PROMPT_BYTES / 1024} KB)`);
+    const ids = new Set(round.map(c => c.id));
+
+    // The working copy: this round's comments marked applying, their old questions gone.
+    const workParts = start.doc.parts
+      .filter(p => !(p.type === 'question' && ids.has(p.question.for)))
+      .map((p): Part => (p.type === 'comment' && ids.has(p.comment.id) ? { type: 'comment', comment: { ...p.comment, status: 'applying' } } : p));
+    const workMd = serializeDoc({ ...start.doc, parts: workParts });
+    const workDoc = parseDoc(workMd);
+    writeFileSync(work, workMd);
+    const gitBefore = gitState(store.dir);
+
+    const run = await runAgent({ dir: store.dir, skill: 'design-apply', prompt: roundPrompt(round, config.lang, issues), config, timeoutMs: opts.timeoutMs, onLine: opts.onLine });
+    ({ firstByteMs, firstLineMs } = run);
+    const cmd = config.agent.command[0] ?? '';
+    if (run.missing) return fail('missingCli', `${cmd} was not found. Install it, then log in: ${config.agent.loginHint}`);
+    if (run.timedOut) return fail('timeout', `the agent ran past ${Math.round((opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000)} s and was stopped; design.md is unchanged`);
+    const endMd = existsSync(work) ? readFileSync(work, 'utf8') : null;
+    if (run.exitCode !== 0) {
+      if (NOT_LOGGED_IN.test(`${run.stderrTail}\n${run.lines.slice(-20).join('\n')}`)) return fail('notLoggedIn', `${cmd} is not logged in. Log in yourself: ${config.agent.loginHint}`);
+      if (endMd === workMd) return fail('agent', `${cmd} exited with code ${run.exitCode}: ${lastLines(run.stderrTail || run.lines.join('\n'))}`);
+    }
+    if (endMd === null) return fail('contract', `the agent deleted ${WORKING_FILE}`);
+
+    const end = parseDoc(endMd);
+    const { problems, resolved } = validate(workDoc, end, round);
+    for (const p of gitChanges(gitBefore, gitState(store.dir))) problems.push(`the agent wrote outside the design dir: ${p}`);
+    if (problems.length) return fail('contract', problems.join('; '));
+
+    let doc = finish(end, round, resolved);
+    // Comments the captain added through Specfit during the run go into the result as they are.
+    const liveMd = readFileSync(join(store.dir, 'design.md'), 'utf8');
+    let expectHash = start.hash;
+    if (sha(liveMd) !== start.hash) {
+      const liveDoc = parseDoc(liveMd);
+      const known = new Set(start.doc.comments.map(c => c.id));
+      const added = liveDoc.comments.filter(c => !known.has(c.id));
+      const stripped = added.reduce((d, c) => removeComment(d, c.id), liveDoc);
+      if (added.length && serializeDoc(stripped) === start.md) {
+        for (const c of added) doc = insertComment(doc, c);
+        expectHash = sha(liveMd);
+      }
+    }
+    const finalMd = serializeDoc(doc);
+    let version: number;
+    try {
+      version = store.writeMd(finalMd, `apply ${round.map(c => c.id).join(',')}`, { expectHash });
+    } catch (e) {
+      if (e instanceof StaleError) return fail('stale', "design.md was edited during the round; the captain's edit is kept and the agent's changes were discarded");
+      throw e;
+    }
+    const final = parseDoc(finalMd);
+    const before = new Set(start.doc.questions.map(q => q.id));
+    const errored = new Set(workDoc.nodes.filter(isBlock).filter(b => b.error).map(b => `${b.kind}:${b.id}`));
+    return {
+      ok: true,
+      version,
+      diff: diffDocs(start.doc, final),
+      resolved,
+      questions: final.questions.filter(q => ids.has(q.for) && !before.has(q.id)),
+      collateral: collateralOf(run.lines),
+      errors: final.nodes
+        .filter(isBlock)
+        .filter(b => b.error && !errored.has(`${b.kind}:${b.id}`))
+        .map(b => `${b.kind}:${b.id} line ${b.error!.line}: ${b.error!.message}`),
+      timing: timing(),
+    };
+  } finally {
+    rmSync(work, { force: true });
+    running.delete(store.dir);
+  }
+}
+
+/** The contract checks (b) and (c) of the design-apply skill. */
+function validate(work: DesignDoc, end: DesignDoc, round: Comment[]): { problems: string[]; resolved: string[] } {
+  const problems: string[] = [];
+  const resolved: string[] = [];
+  const ids = new Set(round.map(c => c.id));
+  const endComments = new Map(end.comments.map(c => [c.id, c]));
+  const asked = new Set(end.questions.map(q => q.for));
+
+  // (c) every applying comment lost its marker or got a question.
+  for (const c of round) {
+    if (asked.has(c.id)) continue;
+    if (endComments.has(c.id)) problems.push(`${c.id} was neither applied nor answered with a question`);
+    else resolved.push(c.id);
+  }
+  // Markers outside the round stay as they were.
+  for (const c of work.comments) {
+    if (ids.has(c.id)) continue;
+    const e = endComments.get(c.id);
+    if (!e || e.text !== c.text || e.status !== c.status || e.target.join(' ') !== c.target.join(' ')) problems.push(`comment ${c.id} is not in this round but was changed`);
+  }
+  for (const q of work.questions) if (!end.questions.some(e => e.id === q.id)) problems.push(`question ${q.id} was removed`);
+
+  // (b) no existing id is missing, unless a resolved comment asked for its element to go.
+  // Edge and relation ids are derived from their endpoints, so rewiring changes them.
+  const after = targetsOf(end);
+  const broken = new Set(end.nodes.filter(isBlock).filter(b => b.error).map(b => `${b.kind}:${b.id}`));
+  const deletable = round.filter(c => resolved.includes(c.id) && DELETE_INTENT.test(c.text)).flatMap(c => c.target);
+  for (const t of targetsOf(work).keys()) {
+    if (after.has(t) || broken.has(blockOf(t))) continue;
+    const el = t.slice(t.indexOf('#') + 1);
+    if (el.startsWith('e:') || el.startsWith('rel:')) continue;
+    if (deletable.some(d => t === d || t.startsWith(`${d}.`) || t.startsWith(`${d}@`))) continue;
+    problems.push(`${t} was removed or renamed`);
+  }
+
+  // A removed marker must come with a change where the comment points (or in a view linked to it).
+  const diff = diffDocs(work, end);
+  const changed = new Set([...diff.keys()].map(blockOf));
+  for (const id of resolved) {
+    const c = round.find(x => x.id === id)!;
+    const scope = c.target.flatMap(t => [t, ...relatedOf(work, t)]).map(blockOf);
+    if (c.target.length ? !scope.some(b => changed.has(b)) : diff.size === 0) problems.push(`${id}'s marker was removed but nothing it points at changed`);
+  }
+  return { problems, resolved };
+}
+
+/** The validated working copy, made ready to commit: comments with a question back to open, resolved ones kept as applied, new elements given ids. */
+function finish(end: DesignDoc, round: Comment[], resolved: string[]): DesignDoc {
+  const byId = new Map(round.map(c => [c.id, c]));
+  const present = new Set(end.comments.map(c => c.id));
+  let q = Math.max(0, ...end.questions.map(x => (/^q\d+$/.test(x.id) ? num(x.id) : 0)));
+  const parts: Part[] = [];
+  for (const p of end.parts) {
+    if (p.type === 'comment' && byId.has(p.comment.id)) {
+      parts.push({ type: 'comment', comment: { ...p.comment, status: 'open' } });
+      continue;
+    }
+    if (p.type === 'question' && byId.has(p.question.for)) {
+      const c = byId.get(p.question.for)!;
+      if (!present.has(c.id)) {
+        // The question replaced the marker: the comment goes back above it, open.
+        present.add(c.id);
+        parts.push({ type: 'comment', comment: { ...c, status: 'open', raw: undefined } }, { type: 'text', text: '\n' });
+      }
+      const question = { ...p.question, id: p.question.id || `q${++q}`, target: p.question.target.length ? p.question.target : [...c.target], raw: undefined };
+      parts.push({ type: 'question', question });
+      continue;
+    }
+    parts.push(p);
+  }
+  let doc = parseDoc(serializeDoc({ ...end, parts }));
+  for (const id of resolved) doc = insertComment(doc, { ...byId.get(id)!, status: 'applied', raw: undefined });
+  return assignIds(doc).doc;
+}
+
+function collateralOf(lines: string[]): string[] {
+  const out = new Set<string>();
+  for (const l of lines) {
+    const m = /^\s*(?:[-*]\s*)?`?collateral:\s*`?([^\s`]+)/i.exec(l);
+    if (m) out.add(m[1]!);
+  }
+  return [...out];
+}
+
+const lastLines = (s: string) => s.trim().split('\n').slice(-3).join(' / ');
+
+interface GitState {
+  root: string;
+  designRel: string;
+  files: Map<string, string>;
+}
+
+/** Status and mtime of every changed or untracked file in the repo around `dir`; null outside git. */
+function gitState(dir: string): GitState | null {
+  const top = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  if (top.status !== 0) return null;
+  const root = realpathSync(top.stdout.trim());
+  const st = spawnSync('git', ['-C', root, 'status', '--porcelain', '-z', '-uall'], { encoding: 'utf8' });
+  if (st.status !== 0) return null;
+  const files = new Map<string, string>();
+  const tokens = st.stdout.split('\0');
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (t.length < 4) continue;
+    const xy = t.slice(0, 2);
+    const path = t.slice(3);
+    if (xy[0] === 'R' || xy[0] === 'C') i++; // the original path follows
+    let mtime = 'gone';
+    try {
+      mtime = String(statSync(join(root, path)).mtimeMs);
+    } catch {
+      // deleted
+    }
+    files.set(path, `${xy} ${mtime}`);
+  }
+  return { root, designRel: relative(root, realpathSync(dir)), files };
+}
+
+function gitChanges(before: GitState | null, after: GitState | null): string[] {
+  if (!before || !after) return [];
+  const paths = new Set([...before.files.keys(), ...after.files.keys()]);
+  return [...paths].filter(p => before.files.get(p) !== after.files.get(p) && !p.startsWith(`${before.designRel}/`)).sort();
+}
