@@ -1,0 +1,172 @@
+# design-loop：边圈边讲改设计，改到对
+
+> 状态：草稿，待 captain 批准。工作名 `design-loop`，可改。
+
+## 1. 意图与为什么
+
+写 code 之前，人应该把更多时间花在设计上：把一份设计（design.md，或公司常用的 Confluence PRD）翻译成工程师熟悉的技术文件——
+agentic sequence diagram、数据库 ER diagram、用户操作流程图、API 文档（Swagger/OpenAPI）——然后像 open-slide 改投影片那样，
+**在图上边圈边讲、边看边改**，直到设计是对的。本工具只做这一段（内圈）；设计确定后的实作与 review（外圈）是 Crew Studio 的工作。
+
+open-slide（github.com/open-slide/open-slide）证明了这种体验：按 `C` 圈一个元素或拖一块区域、留一句话，评论存成源文件里的标记，
+一键「Apply comments」让 agent 一次改完，马上重新渲染。人愿意一直改到对，靠的是两件事：**反馈够快、画面够简单易懂**。
+这两条是本工具成败的唯一标准。
+
+术语：
+- **内圈（设计）**：圈 → 讲 → 套用 → 重画，秒级，不碰 code。
+- **外圈（实作）**：设计确定后写 code、review、修到对。**不在本工具范围**，由 Crew Studio 负责；本工具交出的是设计稿与导出产出。
+
+## 2. 目标、非目标、反目标
+
+**目标**
+- G1 任何格式的设计输入（design.md、Confluence 粘贴或导出的 HTML、Word/Google Docs 导出）都能导入成同一份设计稿。
+- G2 设计稿渲染成五个视图：原文、sequence、ER、用户操作流程、API 文档；文件一改，视图一秒内重画，不经过 LLM。
+- G3 在任何视图上圈选（点元素或拖区域）留评论，打字或口述；评论存进设计稿；一键套用，agent 只改被圈到的部分。
+- G4 每次套用后，新旧版本差异在图上高亮（新增 / 修改 / 删除的节点），可撤销到任一版本。
+- G5 视图之间互相对得上，由确定性检查保证（见 5.5），不一致处直接标在图上。
+- G7 全部本地处理；最后可以导出产出（见 5.8）。
+- G8 通用：任何 repo、任何 coding agent CLI（Claude Code、Codex 等）都能用，像 open-slide 一样以 npm 包 + agent skills 发布。
+
+**非目标**
+- 不做多人协作、权限、审批流（不管谁是 PRD owner；不做 PM 同意流程）。
+- 不直接读写 Confluence 或任何需要登录的服务；Confluence 内容由 captain 粘贴或导出文件后丢进来，导出结果由 captain 自己贴回。
+- 不写 code、不跑 review、不包含 baton：外圈（实作、AI review、baton 问到懂）都是 Crew Studio 的工作。本工具的 agent 只能改 `design/` 里的文件。
+- v1 不做设计稿的实时多人编辑、不做云端托管。
+
+**反目标**（技术上能用但算失败）
+- 每改一次就要等 LLM 重画整套图（反馈变慢，人就不改了）。
+- 画面信息密度过高、需要读说明才看得懂。
+- 导入后原文被悄悄改写、丢段落，或四种图之间互相矛盾却不提示。
+
+## 3. 约束
+
+- C1 本地运行：一个本地 server + 浏览器页面；文件都在使用者的 repo（或任意文件夹）里的 `design/`。
+- C2 不处理凭证：工具不存任何 API key；agent 调用走使用者自己已登录的 CLI。
+- C3 渲染确定性：同一份设计稿永远画出同一组图；LLM 只负责改文字和结构化区块。
+- C4 视觉：沿用 open-slide 的克制风格——一次一个焦点、颜色只用来表示状态（新增 / 修改 / 不一致 / 有评论），light/dark 都要。
+- C5 语言：介面中英（繁中/简中由 OpenCC 转换），设计稿内容是什么语言就保留什么语言。
+
+## 4. 方案（captain 已选 A）
+
+| 方案 | 做法 | 取舍 |
+|---|---|---|
+| **A 独立通用工具（选定）** | 像 open-slide：npm 包，`npx design-loop` 起本地页面；附带 agent skills（导入、套用评论） | 任何 repo / agent 都能用，内圈最短；Studio 之后另外接 |
+| B 做进 Crew Studio 审查室（「设计室」） | 沿用 Studio 的 agent、Mission、问到懂 | 只有 Studio 用户能用；每次套用要走 Studio 的执行确认，内圈变慢 |
+| C 扩充 baton packet 本身 | packet 加圈选与套用 | baton 是事后总结，塞不进从零设计与「定了才做」的流程 |
+
+captain 的话：「跟 open slide 一样是通用工具」「都是本地处理 最终可以汇出产出」「Code 等我们设计全部确定再下令跑」「不用管外圈的事 那是 crew studio 的工作」。
+
+## 5. 设计
+
+### 5.1 设计稿：`design/design.md`
+
+一份 Markdown，是唯一事实来源。正文是人写的说明；技术结构放在带 id 的围栏区块里：
+
+````markdown
+## 下单流程
+用户提交订单后……
+
+```sequence id=checkout
+%% Mermaid sequenceDiagram
+```
+
+```flow id=user-checkout
+%% Mermaid flowchart：用户操作
+```
+
+```erd id=core
+// DBML
+```
+
+```openapi id=api
+# OpenAPI 3.1 YAML（可只写这份设计涉及的 path）
+```
+````
+
+- 一份设计稿可以有多个同类区块（例如两个 sequence），各有 id。
+- 评论以标记形式存在被评论区块的旁边（类似 open-slide 的 `@slide-comment`），格式：
+  `<!-- @dl-comment id=c7 target="sequence:checkout#msg-3" at=2026-12-15T10:02 -->这一步应该先验证库存<!-- /@dl-comment -->`
+  `target` 指向区块 id 加元素（消息、参与者、表、字段、关系、path、operation、流程节点、正文段落）。
+- 历史：每次套用前把整份设计稿快照到 `design/.history/<n>.md`；撤销 = 恢复某个快照。
+
+### 5.2 导入（一次性，可以慢）
+
+- `design-loop import <file>` 或把文件拖进页面：支持 `.md`、Confluence 导出的 `.html` / `.doc`、粘贴的富文本、`.docx`。
+- 先确定性地转成 Markdown（保留标题、表格、图片引用），原文另存 `design/source/`，永不改写。
+- 再由 agent（skill `/design-import`）读 Markdown，补出四类结构化区块；它推不出来的地方写成「待确认」评论挂在对应位置，而不是猜。
+- 已有 code 的 repo：导入时 agent 可以读 repo（schema、migration、路由、现有 OpenAPI）来反推 ER 与 API，反推得到的元素标注来源（`from: db/schema.sql`），和设计新增的元素在图上区分颜色。
+
+### 5.3 五个视图
+
+页面左侧一列视图切换：原文 · 流程 · Sequence · ER · API。每个视图：
+- **原文**：渲染后的 Markdown，评论以气泡显示在段落旁。
+- **流程**（用户操作）、**Sequence**：Mermaid 渲染成 SVG；每个节点 / 消息可点。
+- **ER**：DBML 渲染成 SVG（表、字段、关系），可拖动布局（布局只存在 `design/.layout.json`，不进设计稿）。
+- **API**：OpenAPI 渲染成精简的文档视图（path 列表 → 展开看 request / response / 例子），不是完整的 Swagger UI。
+- **跨视图联动**：hover 一个 API operation，sequence 里调用它的消息、ER 里它读写的表一起高亮（关联靠 5.5 的检查结果）。
+- 文件监听：`design.md` 一存档，当前视图一秒内重画，滚动位置与选中元素保留。
+
+### 5.4 圈选、评论、套用（内圈）
+
+- 按 `C` 进入评论模式：点一个元素，或拖出一块区域（区域内的元素都算 target）；输入框可打字，也可以用系统听写或 Here 口述。
+- 评论列在右侧面板，可编辑、删除；也能在原文视图直接改字（小改不必叫 agent）。
+- 「套用评论」一键：把未处理的评论交给使用者设定的 agent CLI（例如 `claude -p`、`codex exec`），用 skill `/design-apply`：
+  - 只改评论 target 所在的区块和相关正文；为了保持一致而连带修改的其他区块，必须在回覆里列出。
+  - 做不到或有疑问的评论不改，回写成一条「agent 的问题」挂在原处。
+- 套用中页面显示进度；完成后自动重画，**差异高亮**：新增绿、修改黄、删除以虚线残影显示几秒再淡出；右侧列出本轮改了什么，可逐条撤销或整轮撤销。
+- 目标速度：渲染 < 1 秒；一轮套用（几条评论）以 agent 速度为准，目标 < 30 秒，期间可以继续看、继续圈（新评论排进下一轮）。
+
+### 5.5 一致性检查（确定性，不用 LLM）
+
+每次重画都跑，结果直接标在图上（红点 + 一句话）：
+- sequence 里调用的 API（`POST /orders`）必须在 OpenAPI 里存在，method 与 path 一致。
+- OpenAPI 里引用的资料实体，若写了 `x-table`，对应的表必须在 ER 里存在。
+- 用户操作流程里引用的画面动作若写了 `api:` 标注，对应 operation 必须存在。
+- ER 的关系两端字段都存在、型别一致。
+- 解析失败（Mermaid / DBML / YAML 写坏）时：保留上一版渲染、标出错误行，不白屏。
+
+### 5.7 视觉
+
+- 一次一个焦点：中间是当前视图，右侧是评论 / 本轮改动，顶部一行状态（版本、未处理评论、不一致数）。
+- 颜色只表达状态：有评论（蓝点）、新增（绿）、修改（黄）、不一致（红）、来自现有 code（灰底）。
+- 动画只用于差异出现（淡入、残影淡出），不做无限循环。
+
+### 5.8 导出
+
+`design-loop export` 或页面按钮，输出到 `design/export/`：
+- `design.md`（含结构化区块、去掉评论标记的干净版，另可选保留评论版）
+- `openapi.yaml`、`schema.dbml`、每张图的 `.svg` / `.png`
+- 一份自包含的互动 HTML（五个视图都在，离线可开）
+- 一份适合贴进 Confluence 的 HTML（inline style、图片内嵌为 PNG），以及给只想看差异的人的「本次改动摘要」Markdown
+
+### 5.9 Agent 与 skills
+
+- 设定档 `design/design-loop.json`：agent 指令（`claude -p` / `codex exec` / 自订）、语言。agent 以只能写 `design/` 的权限调用（例如 Claude 的 acceptEdits 加限定目录、Codex 的 workspace-write 指向 `design/`），不跑 shell。
+- 随包附带 skills：`/design-import`、`/design-apply`。可安装到 Claude Code / Codex 的 skills 目录，也可以直接在 agent 里手动调用（和 open-slide 一样，页面只是其中一个入口）。
+- 工具从不保存凭证；agent 没登录时显示该 CLI 的登录指令，由 captain 自己执行。
+
+### 5.10 与 Crew Studio 的关系（之后，不在 v1）
+
+- Crew Studio：Mission 的素材可以是一个 `design/` 文件夹，点开就是 design-loop 页面；设计确定后，由 Studio 派工写 code、跑 AI review 与 baton（问到懂），review 中发现的设计问题再回到 design-loop 以评论形式处理。design-loop 本身不知道 Studio 或 baton。
+
+## 6. 第一个测试案例（我的提议）
+
+用 Crew Studio 自己的下一阶段设计（例如「每个 Mission 有自己的 Firstmate」）跑一遍：导入 → 圈改到对 → 导出；之后交给 Studio 做外圈。
+理由：新功能盖在已有 code 上，导入时「从 code 反推」与「新设计」两种元素都测得到；captain 最熟；不碰公司内容。公司 Confluence PRD 由 captain 私下在本机试，不进任何 repo。
+
+## 6.5 设计者的决定（builder check 后补上，captain 可推翻）
+
+- **多份设计稿**：一个 repo 可以有多份，`design/<name>/design.md`（每个 feature 一份，各自的 `.history/`、`export/`、`design-loop.json` 继承上层设定）。设计稿留作 living doc，不归档。CLI 用 `design-loop <name>`。
+- **稳定元素 ID**：评论与差异都靠显式 ID。Mermaid 用 `%% @id verify-stock` 行注解、DBML 用表名/字段名（本身就稳定）、OpenAPI 用 `operationId`（缺了由工具补）、正文段落用标题路径加 `<!-- @id … -->`。agent 新增元素必须给 ID、不得改动既有 ID。导出的干净版（5.8）去掉所有 `@id` 注解，所以贴回 Confluence 没有杂讯。
+- **撤销**：v1 只做整轮撤销（恢复快照）与「撤销到任一版本」；右侧仍按评论列出本轮改动，方便判断要不要整轮撤。逐条撤销留到之后。
+- **外部反馈进来的入口**：任何文字反馈（例如 Studio 外圈的 review 结果）可以贴进页面或用 `design-loop comment --from <file>` 导入，逐条变成未挂载的评论，captain 再拖到对应元素上。
+
+## 7. 留给 builder 决定
+
+技术栈（我的建议：Bun + TypeScript 本地 server，页面用轻量 React；Mermaid、DBML 渲染器、YAML parser 锁定版本）、
+DBML → SVG 与 OpenAPI 精简视图的具体库或自写、差异高亮的实现、文件监听方式、快照保留数量、包名与 CLI 名称。
+
+## 8. 待定
+
+- 工具正式名称（目前工作名 `design-loop`）。
+- 是否开源、放哪个 GitHub 帐号下。
