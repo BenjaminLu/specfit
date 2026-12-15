@@ -130,18 +130,36 @@ describe('applyRound', () => {
     expect(s.history().at(-1)!.note).toBe('raw edit');
   });
 
-  test('the agent edits the live design.md → contract; design.md byte-identical; no version', async () => {
+  test("the captain hand-edits design.md during the run → stale; edit kept live as a manual edit; comments open", async () => {
     const s = new DesignStore(dir);
     s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
-    const before = s.read();
+    process.env.FAKE_WAIT = '400';
+    const p = run('comment-meanwhile', s);
+    await Bun.sleep(150);
+    writeFileSync(join(dir, 'design.md'), md().replace('付款、候補名單與取消預約不在這一版。', '付款與候補名單不在這一版。'));
+    const r = await p;
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe('stale');
+    expect(md()).toContain('付款與候補名單不在這一版。');
+    expect(md()).not.toContain('(seats checked)');
+    expect(existsSync(join(dir, 'design.md.rejected'))).toBe(false);
+    const after = s.read();
+    expect(after.doc.comments.every(c => c.status === 'open')).toBe(true);
+    expect(s.history().at(-1)!.note).toBe('manual edit');
+  });
+
+  test('a design.md write from the agent process is treated as the captain\'s → stale, kept', async () => {
+    // In real runs the agent cannot reach design.md: its cwd is .apply/ and --restricted confines
+    // Claude's file tools to it. So any change to design.md during a round is taken as the captain's.
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
     const r = await run('edit-live', s);
     expect(r.ok).toBe(false);
     if (r.ok) return;
-    expect(r.reason).toBe('contract');
-    expect(r.detail).toContain('design.md');
-    expect(md()).toBe(before.md);
-    expect(s.read().version).toBe(before.version);
-    expect(s.history().length).toBe(before.version);
+    expect(r.reason).toBe('stale');
+    expect(md()).toContain('agent was here');
+    expect(md()).not.toContain('(seats checked)');
+    expect(s.history().at(-1)!.note).toBe('manual edit');
   });
 
   test('the agent edits history.json → contract; history restored', async () => {

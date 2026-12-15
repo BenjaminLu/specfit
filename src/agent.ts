@@ -4,11 +4,12 @@
 // fresh dir inside the design dir that holds only a working copy
 // (`.apply/design.working.md`), so its sandbox (cwd) reaches nothing else. Specfit
 // validates the copy against the skill's contract and then commits it through
-// DesignStore.writeMd with the hash it started from, or throws it away. Every
-// other file in the design dir is hashed before and after the run; a change the
-// store did not make is the agent's, and is undone. So the live files are only
-// ever written by the store, a failed round leaves no version behind, and a
-// captain's edit through Specfit during the run is caught as stale.
+// DesignStore.writeMd with the hash it started from, or throws it away. A change
+// to design.md during the run is the captain's (by hand or through Specfit): the
+// commit sees it through that hash, keeps it, and reports the round as stale.
+// Every other file in the design dir is compared before and after the run; a
+// change the store did not make is the agent's, and is undone. So a failed round
+// leaves no version behind and never overwrites the captain's work.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -545,7 +546,8 @@ function designFiles(dir: string, rel = ''): Map<string, Buffer> {
 /**
  * Puts back every design-dir file that changed during the run and was not last
  * written by the store (the store's writes are the captain's, through Specfit).
- * A foreign design.md is kept as `design.md.rejected` so a hand edit is never lost.
+ * design.md is left alone: the agent cannot reach it from `.apply/`, so a change
+ * there is the captain's hand edit, and the commit's expectHash reports it as stale.
  * Returns the paths it put back.
  */
 function undoForeignChanges(dir: string, before: Map<string, Buffer>): string[] {
@@ -553,9 +555,8 @@ function undoForeignChanges(dir: string, before: Map<string, Buffer>): string[] 
   const undone: string[] = [];
   for (const p of new Set([...before.keys(), ...after.keys()])) {
     const [a, b] = [before.get(p), after.get(p)];
-    if (a && b && a.equals(b)) continue;
+    if (p === 'design.md' || (a && b && a.equals(b))) continue;
     if (b && storeWrote(join(dir, p), createHash('sha256').update(b).digest('hex'))) continue;
-    if (p === 'design.md' && b) writeFileSync(join(dir, 'design.md.rejected'), b);
     if (a) writeFileSync(join(dir, p), a);
     else rmSync(join(dir, p), { force: true });
     undone.push(p);
