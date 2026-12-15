@@ -1,0 +1,2304 @@
+<title>design-loop</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{
+  --bg:#f4f4f1; --surface:#ffffff; --surface-2:#f3f3ef; --surface-3:#ebebe6;
+  --line:#e4e4de; --line-strong:#c6c6bd;
+  --fg:#1c1c1f; --fg-2:#4b4b52; --muted:#7c7c84;
+  --accent:#3a63f3; --accent-ink:#ffffff; --accent-bg:rgba(58,99,243,.09); --accent-line:rgba(58,99,243,.45);
+  --green:#169c5b; --green-bg:#e5f6ec; --green-ink:#0d7a44; --on-green:#ffffff;
+  --amber:#d08900; --amber-bg:#fdf2d8; --amber-ink:#946000; --on-amber:#1c1c1f;
+  --red:#e0443a; --red-bg:#fdebe9; --on-red:#ffffff;
+  --ghost:#8d8d95; --ghost-bg:rgba(120,120,130,.08);
+  --scrim:rgba(10,10,14,.38); --dot-shadow:rgba(30,50,140,.3); --knob-shadow:rgba(0,0,0,.25);
+  --shadow:0 1px 2px rgba(20,20,30,.04),0 6px 22px rgba(20,20,30,.06);
+  --shadow-lg:0 18px 50px rgba(20,20,30,.18),0 2px 6px rgba(20,20,30,.06);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111113; --surface:#1a1a1e; --surface-2:#222227; --surface-3:#2a2a30;
+    --line:#2d2d33; --line-strong:#4a4a52;
+    --fg:#ececf0; --fg-2:#b9b9c2; --muted:#8d8d97;
+    --accent:#7393ff; --accent-ink:#0d1024; --accent-bg:rgba(115,147,255,.13); --accent-line:rgba(115,147,255,.5);
+    --green:#3fcf87; --green-bg:rgba(63,207,135,.13); --green-ink:#6fe0a6; --on-green:#07190f;
+    --amber:#f0b43a; --amber-bg:rgba(240,180,58,.14); --amber-ink:#f5c766; --on-amber:#1c1c1f;
+    --red:#ff6b5f; --red-bg:rgba(255,107,95,.14); --on-red:#1a0705;
+    --ghost:#8a8a94; --ghost-bg:rgba(160,160,175,.08);
+    --scrim:rgba(0,0,0,.55); --dot-shadow:rgba(0,0,0,.5); --knob-shadow:rgba(0,0,0,.5);
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 22px rgba(0,0,0,.25);
+    --shadow-lg:0 18px 50px rgba(0,0,0,.55);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111113; --surface:#1a1a1e; --surface-2:#222227; --surface-3:#2a2a30;
+  --line:#2d2d33; --line-strong:#4a4a52;
+  --fg:#ececf0; --fg-2:#b9b9c2; --muted:#8d8d97;
+  --accent:#7393ff; --accent-ink:#0d1024; --accent-bg:rgba(115,147,255,.13); --accent-line:rgba(115,147,255,.5);
+  --green:#3fcf87; --green-bg:rgba(63,207,135,.13); --green-ink:#6fe0a6; --on-green:#07190f;
+  --amber:#f0b43a; --amber-bg:rgba(240,180,58,.14); --amber-ink:#f5c766; --on-amber:#1c1c1f;
+  --red:#ff6b5f; --red-bg:rgba(255,107,95,.14); --on-red:#1a0705;
+  --ghost:#8a8a94; --ghost-bg:rgba(160,160,175,.08);
+  --scrim:rgba(0,0,0,.55); --dot-shadow:rgba(0,0,0,.5); --knob-shadow:rgba(0,0,0,.5);
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 22px rgba(0,0,0,.25);
+  --shadow-lg:0 18px 50px rgba(0,0,0,.55);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit}
+kbd{font:600 10.5px/1 var(--mono);padding:2px 5px;border-radius:5px;border:1px solid var(--line);background:var(--surface-2);color:var(--muted)}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+
+/* ---------- shell ---------- */
+#app{display:grid;grid-template-columns:176px minmax(0,1fr) 336px;grid-template-rows:auto minmax(0,1fr);column-gap:14px;row-gap:8px;height:100%;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));padding-block:8px 14px}
+.top{grid-column:1/-1;display:flex;align-items:center;gap:18px;min-height:52px;min-width:0}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.brand>div{min-width:0}
+.logo{width:26px;height:26px;border-radius:8px;background:var(--fg);position:relative;flex:none}
+.logo:after{content:"";position:absolute;inset:7px;border-radius:50%;border:2px solid var(--bg);border-right-color:transparent;transform:rotate(-35deg)}
+.title{font-weight:650;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.path{font:11.5px var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status{flex:1;min-width:0;display:flex;justify-content:center}
+.stat{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 14px;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-flex;gap:6px;align-items:center;max-width:100%;overflow:hidden}
+.stat:hover{border-color:var(--line-strong)}
+.stat .bad{color:var(--red);font-weight:600;display:inline-flex;align-items:center;gap:5px}
+.stat .bad:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--red)}
+.stat .ok{color:var(--green-ink);font-weight:600}
+.stat .ver{font-weight:650}
+.actions{display:flex;gap:8px;align-items:center;flex:none}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 13px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;transition:background .15s,border-color .15s,transform .1s}
+.btn:hover{border-color:var(--line-strong);background:var(--surface-2)}
+.btn:active{transform:scale(.97)}
+.btn:focus-visible,.vbtn:focus-visible,.tab:focus-visible,.ch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.primary:hover{filter:brightness(1.07);background:var(--accent)}
+.btn.primary[disabled]{opacity:.65;cursor:default}
+.btn.primary kbd{background:transparent;border-color:currentColor;color:inherit;opacity:.7}
+.btn.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+.btn.icon{padding:7px 10px;min-width:36px;justify-content:center}
+.btn.sm{padding:4px 10px;font-size:12.5px;border-radius:9px}
+.btn .count{background:var(--accent-ink);color:var(--accent);border-radius:999px;padding:0 7px;font-size:12px;min-width:20px;text-align:center;line-height:18px}
+.btn .count:empty{display:none}
+
+/* agent progress strip */
+.agent{width:min(520px,100%);display:flex;flex-direction:column;gap:5px;min-width:0}
+.agent-top{display:flex;gap:10px;align-items:baseline;font-size:13px;min-width:0}
+.agent-top b{font-weight:600;white-space:nowrap}
+.agent-q{font-size:12px;color:var(--accent);font-weight:600;white-space:nowrap}
+.agent-line{font:12px var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1;animation:linein .25s ease both}
+.bar{height:4px;border-radius:4px;background:var(--surface-3);overflow:hidden}
+.bar i{display:block;height:100%;width:100%;background:var(--accent);border-radius:4px;transform-origin:left;animation:barfill linear forwards}
+@keyframes barfill{from{transform:scaleX(.02)}to{transform:scaleX(1)}}
+@keyframes linein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* rail */
+.rail{padding:4px 0;display:flex;flex-direction:column;gap:3px;min-width:0}
+.vbtn{display:flex;align-items:center;gap:10px;border:0;background:none;padding:9px 10px;border-radius:10px;cursor:pointer;text-align:left;color:var(--fg-2);position:relative;min-width:0}
+.vbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;flex:none}
+.vbtn:hover{background:var(--surface-2)}
+.vbtn.active{background:var(--surface);color:var(--fg);box-shadow:var(--shadow);font-weight:600}
+.vbtn .vname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vbtn .vname.short{display:none}
+.vbtn kbd{opacity:.8}
+.vbtn .rb{background:var(--accent);color:var(--accent-ink);font:600 11px/18px var(--font);border-radius:999px;padding:0 6px;animation:dotin .25s both}
+.vbtn .ib{width:7px;height:7px;border-radius:50%;background:var(--red);position:absolute;left:24px;top:8px}
+.rail-sep{flex:1}
+.rail-foot{position:relative}
+.verpill{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:9px 12px;display:flex;align-items:center;gap:8px;cursor:pointer;text-align:left}
+.verpill:hover{border-color:var(--line-strong)}
+.verpill b{font-size:15px}
+.verpill .vsub{font-size:11.5px;color:var(--muted);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.verpill.flip b{animation:flip .5s ease both}
+@keyframes flip{0%{transform:translateY(8px);opacity:0}100%{transform:none;opacity:1}}
+.popmenu{position:absolute;left:0;bottom:calc(100% + 8px);width:290px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-lg);padding:6px;z-index:40;animation:popup .16s ease both}
+@keyframes popup{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+.vitem{display:flex;gap:10px;width:100%;border:0;background:none;padding:9px 10px;border-radius:10px;text-align:left;cursor:pointer;align-items:flex-start}
+.vitem:hover{background:var(--surface-2)}
+.vitem b{font-size:14px;min-width:26px}
+.vitem .vt{font-size:13px;line-height:1.4}
+.vitem .vw{font-size:11.5px;color:var(--muted)}
+.vitem.cur{background:var(--accent-bg)}
+.vitem.undone{opacity:.55}
+.vtag{font-size:11px;border-radius:6px;padding:0 6px;background:var(--surface-3);color:var(--muted);margin-left:4px}
+
+/* stage */
+.stage{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
+.view-head{display:flex;align-items:center;gap:12px;padding:2px 4px 8px;min-width:0;min-height:38px}
+.view-head h2{margin:0;font-size:15px;font-weight:650;white-space:nowrap}
+.view-head .blk{font:12px var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.legend{display:flex;gap:12px;font-size:12px;color:var(--muted);flex-wrap:wrap;justify-content:flex-end}
+.legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.legend i.lg-c{background:var(--accent)} .legend i.lg-n{background:var(--green)} .legend i.lg-m{background:var(--amber)} .legend i.lg-b{background:var(--red)}
+.legend i.lg-d{border:1.5px dashed var(--ghost)}
+.zoom{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--surface);flex:none;overflow:hidden}
+.zoom button{border:0;background:none;cursor:pointer;padding:4px 9px;font-size:13px;color:var(--fg-2);line-height:1.2}
+.zoom button:hover{background:var(--surface-2);color:var(--fg)}
+.zoom .zl{font:12px var(--mono);min-width:64px;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.zoom .zl.fit{color:var(--accent)}
+.panes{flex:1;min-height:0;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);position:relative;overscroll-behavior:contain;transition:box-shadow .2s}
+.pane{display:none}
+.pane.show{display:block;animation:panein .22s ease both}
+@keyframes panein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.pane-inner{position:relative;padding:22px 22px 40px;min-height:100%}
+.pane.dia .pane-inner{width:max-content;min-width:100%}
+.overlay{position:absolute;inset:0;pointer-events:none;z-index:5}
+.strip{display:flex;align-items:center;gap:10px;border-radius:12px;padding:8px 8px 8px 12px;margin:0 0 8px;font-size:13px;animation:popup .2s both;min-width:0}
+.strip>span{min-width:0}
+.strip .btn{margin-left:auto;flex:none}
+.preview-banner{background:var(--surface-3);border:1px dashed var(--line-strong)}
+.preview-banner b{font-weight:650}
+.coach{background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
+.coach .step{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.coach .arr{color:var(--muted)}
+.coach .lead{font-weight:650}
+.modebar{background:var(--accent);color:var(--accent-ink);font-weight:500}
+.modebar b{font-weight:700}
+.modebar kbd{background:transparent;border-color:currentColor;color:inherit;opacity:.85}
+.modebar .btn{background:var(--accent-ink);color:var(--accent);border-color:transparent;font-weight:600}
+.modebar .q{opacity:.85;font-weight:400}
+.only-touch{display:none}
+@media (hover: none), (max-width: 860px){ .only-touch{display:inline} .only-key{display:none} }
+.related-hint{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-lg);border-radius:999px;padding:5px 6px 5px 14px;font-size:12.5px;display:flex;gap:6px;align-items:center;z-index:20;white-space:nowrap;max-width:calc(100% - 32px);overflow:hidden}
+.related-hint.in{animation:hintin .15s both}
+@keyframes hintin{from{opacity:0;transform:translate(-50%,6px)}to{opacity:1;transform:translate(-50%,0)}}
+.related-hint.pinned{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg),var(--shadow-lg)}
+.related-hint .pl{min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.related-hint .rc{border:0;background:var(--accent-bg);color:var(--accent);border-radius:999px;padding:2px 10px;cursor:pointer;font-weight:600;font-size:12px}
+.related-hint .rc:hover{background:var(--accent);color:var(--accent-ink)}
+.related-hint .x{border:1px solid var(--line);background:var(--surface-2);cursor:pointer;color:var(--fg-2);padding:2px 9px;border-radius:999px;font-size:12px}
+.related-hint .x:hover{border-color:var(--line-strong);color:var(--fg)}
+
+/* comment mode */
+body.commenting .panes{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cpath d='M3 3h17a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-9l-5 5v-5H6a3 3 0 0 1-3-3z' fill='%233a63f3' stroke='white' stroke-width='1.5'/%3E%3Cpath d='M8 9h10M8 13h6' stroke='white' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 3 3, crosshair;user-select:none;-webkit-user-select:none;touch-action:none}
+body.commenting .panes{box-shadow:0 0 0 2px var(--accent),var(--shadow)}
+.hoverbox{position:absolute;border:1.5px dashed var(--accent);background:var(--accent-bg);border-radius:10px;transition:left .1s,top .1s,width .1s,height .1s;pointer-events:none}
+.hoverbox.soft{border-style:solid;border-color:var(--accent-line);background:transparent}
+.selbox{position:absolute;border:1.5px solid var(--accent);background:var(--accent-bg);border-radius:8px;pointer-events:none}
+.cdot{position:absolute;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font:650 12px/18px var(--font);text-align:center;box-shadow:0 2px 8px var(--dot-shadow);pointer-events:auto;cursor:pointer;border:2px solid var(--surface);transition:transform .12s}
+.cdot:hover{transform:scale(1.15)}
+.cdot.q{background:var(--amber);color:var(--on-amber)}
+.cdot.queued{opacity:.75;background:var(--surface);color:var(--accent);border-color:var(--accent);border-style:dashed}
+.cdot.applying{opacity:.45}
+.cdot.editing{box-shadow:0 0 0 4px var(--accent-bg),0 2px 8px var(--dot-shadow)}
+.cdot.fresh{animation:dotin .35s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes dotin{from{transform:scale(0)}to{transform:scale(1)}}
+.fx-pulse{position:absolute;border:2px solid var(--accent);border-radius:12px;pointer-events:none;animation:pulse 1s ease-out 2 both}
+@keyframes pulse{0%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.18)}}
+.fx-bad{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--red);animation:badout 1.4s ease .3s both}
+@keyframes badout{0%{opacity:1;transform:scale(1)}40%{opacity:1;transform:scale(1.4)}100%{opacity:0;transform:scale(0)}}
+.fx-ok{position:absolute;background:var(--green);color:var(--on-green);font:600 12px/1 var(--font);padding:6px 10px;border-radius:999px;white-space:nowrap;box-shadow:var(--shadow);animation:okchip 2.8s ease .6s both}
+@keyframes okchip{0%{opacity:0;transform:translateY(6px) scale(.9)}12%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0;transform:translateY(-4px)}}
+
+/* deletion ghosts */
+.ghost-svg{position:absolute;pointer-events:none;overflow:visible;animation:ghostout 4.2s ease forwards}
+.ghost-svg .hit,.ghost-svg .hitp,.ghost-svg title{display:none}
+.ghost-svg *{stroke:var(--ghost) !important;fill:none !important;stroke-dasharray:5 4}
+.ghost-svg text{fill:var(--ghost) !important;stroke:none !important;text-decoration:line-through}
+.ghost-svg .shape,.ghost-svg .frow,.ghost-svg .fr{fill:var(--ghost-bg) !important}
+.ghost-tag{position:absolute;font:600 11px/1 var(--font);color:var(--ghost);background:var(--surface);border:1px dashed var(--ghost);border-radius:999px;padding:4px 8px;white-space:nowrap;animation:ghostout 4.2s ease forwards}
+.ghost-html{border:1.5px dashed var(--ghost) !important;background:var(--ghost-bg) !important;box-shadow:none !important;color:var(--ghost) !important;text-decoration:line-through;overflow:hidden;animation:ghostout 4.2s ease forwards,ghostcollapse .5s ease 4.2s forwards;pointer-events:none}
+.ghost-html *{color:var(--ghost) !important;background:none !important;border-color:var(--ghost) !important}
+@keyframes ghostout{0%{opacity:0}8%{opacity:1}70%{opacity:1}100%{opacity:0}}
+@keyframes ghostcollapse{to{max-height:0;margin:0;padding:0;border-width:0}}
+
+/* popover */
+.popover{position:fixed;z-index:70;width:min(340px,calc(100vw - 24px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-lg);padding:12px;animation:popup .16s ease both}
+.popover.shake{animation:shake .32s ease}
+@keyframes shake{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+.pop-target{font:12px var(--mono);color:var(--accent);margin-bottom:8px;line-height:1.4;word-break:break-word;display:flex;gap:8px;align-items:baseline}
+.pop-target .pt-k{font:600 11px var(--font);color:var(--muted);white-space:nowrap}
+.popover textarea{width:100%;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--fg);font:14px/1.5 var(--font);padding:9px 11px;resize:none;outline:none;min-height:64px}
+.popover textarea:focus{border-color:var(--accent-line);background:var(--surface)}
+.popover textarea.need{border-color:var(--red)}
+.pop-row{display:flex;align-items:center;gap:8px;margin-top:9px}
+.pop-row .hint{font-size:11.5px;color:var(--muted);flex:1;min-width:0}
+.pop-row .btn{padding:6px 12px}
+.mic{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:15px;display:grid;place-items:center;flex:none}
+.mic.rec{background:var(--red);border-color:var(--red);color:var(--on-red);animation:micp 1s ease infinite alternate}
+@keyframes micp{to{box-shadow:0 0 0 6px var(--red-bg)}}
+.lnk-del{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px;padding:4px}
+.lnk-del:hover{color:var(--red)}
+
+/* help */
+.help{position:fixed;z-index:75;right:max(16px, env(safe-area-inset-right, 0px));top:calc(64px + env(safe-area-inset-top, 0px));width:min(330px,calc(100vw - 32px));background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-lg);padding:14px 16px;animation:popup .16s both;font-size:13px}
+.help h4{margin:0 0 4px;font-size:14px}
+.help .how{color:var(--fg-2);margin:0 0 10px;line-height:1.6}
+.help dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0;align-items:baseline}
+.help dt{white-space:nowrap;text-align:right}
+.help dd{margin:0;color:var(--fg-2)}
+.help .foot{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.6}
+
+/* side */
+.side{border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);background:var(--surface);display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
+.tabs{display:flex;gap:4px;padding:10px 12px 0;border-bottom:1px solid var(--line)}
+.tab{border:0;background:none;padding:8px 12px 10px;cursor:pointer;color:var(--muted);font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px;display:flex;gap:6px;align-items:center}
+.tab.active{color:var(--fg);border-bottom-color:var(--fg)}
+.tab .tc{font-size:11.5px;background:var(--surface-3);border-radius:999px;padding:0 7px;color:var(--fg-2)}
+.side-body{flex:1;overflow:auto;padding:14px 14px 24px;min-width:0}
+.empty-note{color:var(--muted);font-size:13px;text-align:center;padding:30px 16px;line-height:1.7}
+.card{border:1px solid var(--line);border-radius:14px;padding:11px 12px;margin-bottom:10px;background:var(--surface);transition:border-color .15s,box-shadow .15s;cursor:pointer;animation:popup .2s both;min-width:0}
+.card:hover{border-color:var(--accent-line);box-shadow:var(--shadow)}
+.card.focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
+.card.is-queued{border-style:dashed}
+.card-h{display:flex;align-items:center;gap:8px;margin-bottom:5px;min-width:0}
+.num{width:20px;height:20px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font:650 11px/20px var(--font);text-align:center;flex:none}
+.num.q{background:var(--amber);color:var(--on-amber)}
+.num.done{background:var(--surface-3);color:var(--muted)}
+.num.qd{background:var(--surface);color:var(--accent);border:1.5px dashed var(--accent);line-height:17px}
+.tgt{font:11.5px var(--mono);color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-t{font-size:14px;line-height:1.5;word-break:break-word}
+.card-f{display:flex;gap:8px;align-items:center;margin-top:7px;font-size:11.5px;color:var(--muted)}
+.card-f .sp{flex:1}
+.lnk{border:0;background:none;color:var(--muted);cursor:pointer;padding:0;font-size:11.5px}
+.lnk:hover{color:var(--fg)}
+.pill{font-size:11px;border-radius:999px;padding:1px 8px;background:var(--surface-3);color:var(--fg-2);white-space:nowrap}
+.pill.open{background:var(--accent-bg);color:var(--accent)}
+.pill.queued{background:var(--surface);color:var(--accent);border:1px dashed var(--accent-line)}
+.sec-h{font-size:12px;font-weight:650;color:var(--muted);margin:4px 2px 8px;display:flex;gap:6px;align-items:center}
+.qcard{border-color:var(--amber);background:var(--amber-bg)}
+.qcard .qh{font-size:12px;font-weight:650;color:var(--amber-ink);margin-bottom:4px}
+.qcard input{width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:7px 9px;background:var(--surface);color:var(--fg);font:13px var(--font)}
+.edit-in{width:100%;border:1px solid var(--accent-line);border-radius:8px;padding:6px 8px;font:14px var(--font);background:var(--surface);color:var(--fg)}
+details.applied summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:6px 2px;list-style:none}
+details.applied summary::-webkit-details-marker{display:none}
+details.applied .card{opacity:.7}
+.ch-head{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.ch-head b{font-size:15px}
+.ch-head .sp{flex:1}
+.ch-group{margin-bottom:16px}
+.ch-src{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--fg-2);margin-bottom:6px;min-width:0}
+.ch-src .num{margin-top:1px}
+.ch-src span:last-child{min-width:0;word-break:break-word}
+.ch{display:flex;gap:10px;align-items:center;width:100%;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--surface);cursor:pointer;text-align:left;margin-bottom:6px;animation:popup .25s both;min-width:0}
+.ch:hover{border-color:var(--line-strong);box-shadow:var(--shadow)}
+.ch.hit{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
+.ch .bar2{width:4px;align-self:stretch;border-radius:4px;flex:none}
+.ch.new .bar2{background:var(--green)}
+.ch.mod .bar2{background:var(--amber)}
+.ch.del .bar2{background:none;border:1.5px dashed var(--ghost);width:5px}
+.ch.question .bar2{background:var(--amber);opacity:.5}
+.ch .k{font-size:11.5px;font-weight:650;white-space:nowrap}
+.ch.new .k{color:var(--green-ink)}
+.ch.mod .k{color:var(--amber-ink)}
+.ch.del .k{color:var(--ghost)}
+.ch.del .w{text-decoration:line-through;color:var(--muted)}
+.ch .w{font:12px var(--mono);min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch .co{font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:0 5px;white-space:nowrap}
+.ch-cleared{font-size:12px;color:var(--muted);margin:-4px 2px 12px}
+
+/* ---------- diagrams ---------- */
+svg.diagram{display:block;margin:0 auto;overflow:visible}
+.diagram text{font-family:var(--font);font-size:13.5px;fill:var(--fg);paint-order:stroke;stroke:var(--surface);stroke-width:5px;stroke-linejoin:round}
+.diagram text.mono{font-family:var(--mono);font-size:12.5px}
+.diagram.nw text{font-size:16px}
+.diagram.nw text.mono{font-size:14.5px}
+.diagram.nw .sub-txt,.diagram.nw .note-txt,.diagram.nw .bad-txt,.diagram.nw .fr-c,.diagram.nw .fr-k{font-size:14px}
+.diagram .strong{font-weight:650}
+.diagram .hit{fill:transparent;stroke:none}
+.diagram .hitp{fill:none;stroke:transparent;stroke-width:16px}
+.diagram .life{stroke:var(--line-strong);stroke-dasharray:4 5;stroke-width:1.3;pointer-events:none}
+.diagram .ln{stroke:var(--fg-2);stroke-width:1.5;fill:none}
+.diagram .ln.ret,.diagram .ln.back{stroke-dasharray:5 4}
+.diagram .shape{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.3}
+.diagram .shape2{fill:none;stroke:var(--line-strong);stroke-width:1}
+.diagram .thead{fill:var(--surface-2);stroke:none}
+.diagram .tmeta{font-size:11.5px;fill:var(--muted)}
+.diagram .frow{fill:transparent}
+.diagram .fname{font-family:var(--mono);font-size:12.5px}
+.diagram .ftype{font-family:var(--mono);font-size:11.5px;fill:var(--muted)}
+.diagram .key{font-family:var(--mono);font-size:9.5px;font-weight:700;fill:var(--muted)}
+.diagram .api-ann{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+.diagram .rel-lbl{font-family:var(--mono);font-size:11.5px;fill:var(--muted)}
+.diagram .tname{font-family:var(--mono);font-size:14px}
+.diagram .edge-lbl{font-size:12.5px}
+.diagram .sub-txt{font-size:12px;fill:var(--muted)}
+.diagram .note-txt{font-size:12px;fill:var(--amber-ink)}
+.diagram .bad-txt{font-size:12px;fill:var(--red)}
+.diagram .bad-dot{fill:var(--red);stroke:var(--surface);stroke-width:2}
+.diagram .fr{fill:transparent;stroke:var(--line-strong);stroke-width:1.2}
+.diagram .fr-tab{fill:var(--surface-2);stroke:var(--line-strong);stroke-width:1.2}
+.diagram .fr-k{font-size:12px;font-weight:700}
+.diagram .fr-c{font-size:12.5px;fill:var(--fg-2)}
+.diagram .fr-sep{stroke:var(--line-strong);stroke-dasharray:5 4}
+.diagram .card-n{font-family:var(--mono);font-size:11.5px;font-weight:700;fill:var(--muted)}
+.diagram .end-dot{fill:var(--fg-2)}
+.diagram .el{cursor:pointer}
+.ah-n{fill:var(--fg-2)} .ah-new{fill:var(--green)} .ah-mod{fill:var(--amber)} .ah-bad{fill:var(--red)}
+
+.el.st-new .shape{fill:var(--green-bg);stroke:var(--green);stroke-width:1.6}
+.el.st-new .lbl{fill:var(--green-ink)}
+.el.st-new .ln{stroke:var(--green);stroke-width:1.8}
+.el.st-new .end-dot{fill:var(--green)}
+.el.st-mod .shape{fill:var(--amber-bg);stroke:var(--amber);stroke-width:1.6}
+.el.st-mod .lbl{fill:var(--amber-ink)}
+.el.st-mod .ln{stroke:var(--amber);stroke-width:1.8}
+.el.st-mod .end-dot{fill:var(--amber)}
+.el.st-bad .ln{stroke:var(--red)}
+.el.st-bad .lbl{fill:var(--red)}
+.el.st-bad .shape{stroke:var(--red)}
+.el.table.st-mod>.shape{fill:var(--surface)}
+.el.field.st-new .frow{fill:var(--green-bg)}
+.el.field.st-new .fname,.el.field.st-new .ftype,.el.field.st-new .key{fill:var(--green-ink)}
+.el.field.st-mod .frow{fill:var(--amber-bg)}
+.el.frame.st-new .fr{stroke:var(--green);fill:var(--green-bg);fill-opacity:.5;stroke-width:1.5}
+.el.frame.st-new .fr-tab{fill:var(--green-bg);stroke:var(--green)}
+.el.frame.st-new .fr-sep{stroke:var(--green)}
+.el.frame.st-new .fr-k,.el.frame.st-new .fr-c{fill:var(--green-ink)}
+.el.rel .shape{stroke:var(--accent);stroke-width:2.2}
+.el.rel .ln{stroke:var(--accent);stroke-width:2}
+.el.rel .hit{fill:var(--accent-bg)}
+.el.rel>.fr{stroke:var(--accent)}
+.el.pinsrc .shape{stroke:var(--accent);stroke-width:2.6;fill:var(--accent-bg)}
+.el.pinsrc .ln{stroke:var(--accent);stroke-width:2.6}
+.el.pinsrc .hit{fill:var(--accent-bg);stroke:var(--accent);stroke-width:1.5;stroke-dasharray:4 3}
+.el.pinsrc .lbl{fill:var(--accent)}
+
+.anim .el.st-new{animation:popin .5s cubic-bezier(.2,.9,.25,1.15) both;animation-delay:calc(var(--i,0) * 70ms);transform-box:fill-box;transform-origin:center}
+.anim .el.st-mod{animation:modin .7s ease both;animation-delay:calc(var(--i,0) * 70ms)}
+@keyframes popin{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+@keyframes modin{0%{opacity:.25}100%{opacity:1}}
+
+.empty-view{max-width:420px;margin:80px auto;text-align:center;color:var(--muted);line-height:1.7}
+.empty-view b{display:block;color:var(--fg);font-size:16px;margin-bottom:4px}
+
+/* prose */
+.doc{max-width:700px;margin:0 auto;font-size:15px;line-height:1.75;min-width:0}
+.doc-kicker{font-size:12px;color:var(--muted);margin-bottom:6px;word-break:break-all}
+.doc h1{font-size:26px;line-height:1.3;margin:0 0 18px;letter-spacing:-.01em}
+.doc h3{font-size:16px;margin:26px 0 6px;padding:2px 8px;margin-left:-8px;border-radius:8px}
+.doc p{margin:0 0 10px;padding:6px 10px;margin-left:-10px;border-radius:10px;transition:background .2s}
+.chip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin:8px 0 12px;background:var(--surface-2);font-size:13px;cursor:pointer}
+.chip .mono{font-size:12px}
+.chip .goto{margin-left:auto;color:var(--accent);font-size:12.5px;white-space:nowrap}
+.chip .cbad{color:var(--red);font-size:12px;display:inline-flex;align-items:center;gap:5px}
+.chip .cbad:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--red)}
+.inline-note{display:block;font-size:13px;color:var(--amber-ink);margin-top:3px}
+.el.st-new.pp,.el.st-new.ph{background:var(--green-bg);box-shadow:inset 3px 0 0 var(--green)}
+.el.st-mod.pp,.el.st-mod.ph,.el.st-mod.chip{background:var(--amber-bg);box-shadow:inset 3px 0 0 var(--amber)}
+.el.rel.pp,.el.rel.chip,.el.pinsrc.pp,.el.pinsrc.ph{box-shadow:0 0 0 2px var(--accent)}
+.anim .el.st-new.pp{animation:htmlin .5s ease both}
+@keyframes htmlin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* api */
+.api-doc{max-width:760px;margin:0 auto;min-width:0}
+.api-head{display:flex;align-items:flex-end;gap:12px;margin-bottom:16px}
+.api-title{font-size:20px;font-weight:700}
+.op{border:1px solid var(--line);border-radius:14px;margin-bottom:12px;background:var(--surface);overflow:hidden;transition:box-shadow .15s,border-color .15s}
+.op-row{display:flex;align-items:center;gap:8px 12px;padding:12px 14px;cursor:pointer;flex-wrap:wrap;min-width:0}
+.method{font:700 11.5px/1 var(--mono);padding:5px 8px;border-radius:7px;background:var(--surface-3);color:var(--fg);min-width:48px;text-align:center}
+.opath{font:600 14px var(--mono);word-break:break-all;min-width:0}
+.osum{color:var(--muted);font-size:13px;min-width:0}
+.chev{margin-left:auto;color:var(--muted);transition:transform .2s}
+.op.collapsed .chev{transform:rotate(-90deg)}
+.op.collapsed .op-body{display:none}
+.op-body{border-top:1px solid var(--line);padding:10px 14px 12px;display:grid;gap:10px;min-width:0}
+.sec-t{font-size:11.5px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+.kv{font:12.5px var(--mono);color:var(--fg-2);word-break:break-word}
+.resp{display:flex;gap:10px;align-items:baseline;padding:5px 8px;margin:0 -8px;border-radius:8px;min-width:0}
+.resp code{font:650 12.5px var(--mono);min-width:34px}
+.resp .rd{font-size:13.5px;min-width:0}
+.tchips{display:flex;gap:6px;flex-wrap:wrap}
+.tchip{font:12px var(--mono);border:1px solid var(--line);border-radius:6px;padding:1px 7px;color:var(--fg-2)}
+.op.st-mod{border-color:var(--amber);box-shadow:inset 3px 0 0 var(--amber)}
+.op.st-new{border-color:var(--green);background:var(--green-bg)}
+.op.st-new .op-body{border-color:var(--green)}
+.resp.st-new{background:var(--green-bg);box-shadow:inset 3px 0 0 var(--green)}
+.resp.st-mod{background:var(--amber-bg);box-shadow:inset 3px 0 0 var(--amber)}
+.op.rel,.op.pinsrc{box-shadow:0 0 0 2px var(--accent)}
+.op.pinsrc{background:var(--accent-bg)}
+.op-missing{border:1.5px dashed var(--red);background:var(--red-bg)}
+.op-missing .op-row{cursor:default}
+.mtxt{color:var(--red);font-size:13px;display:inline-flex;gap:6px;align-items:center}
+.mtxt:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--red)}
+.op-note{font-size:13px;color:var(--amber-ink)}
+.anim .op.st-new,.anim .resp.st-new{animation:htmlin .5s ease both;animation-delay:calc(var(--i,0) * 70ms)}
+
+/* modal */
+.scrim{position:fixed;inset:0;background:var(--scrim);z-index:80;display:grid;place-items:center;padding:max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));animation:fadein .15s both}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+.modal{width:min(1000px,100%);height:min(680px,100%);background:var(--surface);border-radius:20px;box-shadow:var(--shadow-lg);display:grid;grid-template-columns:270px minmax(0,1fr);overflow:hidden;animation:popup .2s both;min-width:0}
+.mlist{border-right:1px solid var(--line);padding:16px 10px;overflow:auto;background:var(--surface-2)}
+.mlist h3{margin:2px 8px 4px;font-size:16px}
+.mlist .msub{margin:0 8px 12px;font:11.5px var(--mono);color:var(--muted)}
+.mitem{display:flex;gap:10px;width:100%;border:0;background:none;padding:9px 10px;border-radius:10px;text-align:left;cursor:pointer;align-items:center;min-width:0}
+.mitem>span:last-child{min-width:0}
+.mitem:hover{background:var(--surface-3)}
+.mitem.active{background:var(--surface);box-shadow:var(--shadow)}
+.mitem .fi{width:28px;height:28px;border-radius:8px;background:var(--surface-3);display:grid;place-items:center;font:700 9.5px var(--mono);color:var(--fg-2);flex:none}
+.mitem.star .fi{background:var(--accent);color:var(--accent-ink)}
+.mitem .fn{font:12.5px var(--mono);font-weight:600}
+.mitem .fd{font-size:11.5px;color:var(--muted)}
+.expall-note{margin:8px 8px 0;font-size:11.5px;color:var(--muted);line-height:1.5}
+.mview{display:flex;flex-direction:column;min-width:0;min-height:0}
+.mhead{display:flex;align-items:center;gap:10px;padding:12px 14px 12px 16px;border-bottom:1px solid var(--line);min-width:0}
+.mhead .muted.small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mhead .btn,.mhead .toggle{flex:none;white-space:nowrap}
+.mhead .fn{font:600 14px var(--mono);white-space:nowrap}
+.mhead .sp{flex:1}
+.mbody{flex:1;overflow:auto;padding:16px;min-height:0;display:flex;flex-direction:column;gap:10px}
+.exptext{flex:1;min-height:240px;width:100%;margin:0;font:12.5px/1.6 var(--mono);white-space:pre-wrap;word-break:break-word;color:var(--fg);background:transparent;border:1px solid transparent;border-radius:10px;padding:4px;resize:none;outline:none}
+.exptext.sel{border-color:var(--accent-line);background:var(--accent-bg)}
+.copy-hint{font-size:12.5px;color:var(--accent);background:var(--accent-bg);border-radius:10px;padding:7px 10px;animation:popup .16s both}
+.toggle{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;user-select:none}
+.toggle input{position:absolute;opacity:0;width:1px;height:1px}
+.toggle .sw{width:32px;height:18px;border-radius:999px;background:var(--surface-3);position:relative;transition:background .2s;border:1px solid var(--line);flex:none}
+.toggle .sw:after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--surface);box-shadow:0 1px 2px var(--knob-shadow);transition:transform .2s}
+.toggle input:checked + .sw{background:var(--accent);border-color:var(--accent)}
+.toggle input:checked + .sw:after{transform:translateX(14px)}
+.toggle input:focus-visible + .sw{outline:2px solid var(--accent);outline-offset:2px}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.thumb{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--surface);min-width:0}
+.thumb svg{width:100%;height:150px}
+.thumb .fn{font:12px var(--mono);margin-top:6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mclose{border:0;background:none;cursor:pointer;font-size:18px;color:var(--muted);padding:2px 6px}
+.infobox{border:1px solid var(--line);border-radius:14px;padding:16px;line-height:1.7;font-size:14px}
+.infobox ul{margin:8px 0 0;padding-left:20px}
+
+/* toasts */
+.toasts{position:fixed;right:max(18px, env(safe-area-inset-right, 0px));bottom:calc(18px + env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;gap:8px;z-index:90;align-items:flex-end;max-width:calc(100vw - 36px);pointer-events:none}
+.toast{background:var(--fg);color:var(--surface);border-radius:12px;padding:9px 14px;font-size:13px;box-shadow:var(--shadow-lg);animation:toastin .25s cubic-bezier(.2,1,.3,1) both}
+.toast.ok{background:var(--green);color:var(--on-green)}
+.toast.out{animation:toastout .25s ease both}
+@keyframes toastin{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes toastout{to{opacity:0;transform:translateY(6px)}}
+
+@media (prefers-reduced-motion: reduce){
+  *,*:before,*:after{animation-duration:.001ms !important;animation-delay:0s !important;animation-iteration-count:1 !important;transition:none !important}
+  .ghost-svg,.ghost-html,.ghost-tag{animation:none !important;opacity:.8}
+}
+
+/* ---------- narrow ---------- */
+@media (max-width: 1100px){
+  #app{grid-template-columns:150px minmax(0,1fr) 300px}
+  .legend{display:none}
+  .actions .btn kbd{display:none}
+}
+@media (max-width: 860px){
+  body{overflow:auto}
+  #app{display:flex;flex-direction:column;height:auto;min-height:100%;gap:10px;padding-block:10px 24px}
+  .top{flex-wrap:wrap;gap:10px;min-height:0}
+  .brand{flex:1 1 100%}
+  .status{flex:1 1 100%;justify-content:flex-start}
+  .agent{width:100%}
+  .actions{flex:1 1 100%;flex-wrap:wrap}
+  .actions #btnApply{flex:1;justify-content:center}
+  .rail{flex-direction:row;padding:0;gap:4px;align-items:stretch}
+  .vbtn{flex:1 1 0;flex-direction:column;gap:3px;padding:7px 2px;font-size:11px;text-align:center;align-items:center}
+  .vbtn kbd{display:none}
+  .vbtn .vname{width:100%}
+  .vbtn .rb{position:absolute;right:2px;top:2px;font-size:10px;line-height:15px;padding:0 4px}
+  .vbtn .ib{left:auto;right:6px;top:6px}
+  .rail-sep{display:none}
+  .rail-foot{flex:0 0 52px}
+  .verpill{height:100%;padding:6px;justify-content:center;flex-direction:column;gap:0}
+  .verpill .vsub{display:none}
+  .popmenu{left:auto;right:0;bottom:auto;top:calc(100% + 8px);width:min(290px,calc(100vw - 32px))}
+  .view-head{padding:0 2px 6px}
+  .view-head .blk{display:none}
+  .view-head h2{flex:1}
+  .panes{flex:none;overflow:visible}
+  .panes.zoomed{overflow:auto;max-height:560px}
+  .pane-inner{padding:14px 12px 22px}
+  .coach{flex-wrap:wrap}
+  .modebar{font-size:12.5px;padding:7px 7px 7px 11px}
+  .vbtn .vname.long{display:none}
+  .vbtn .vname.short{display:block}
+  .modebar{position:sticky;top:env(safe-area-inset-top, 0px);z-index:30}
+  .coach .arr{display:none}
+  .side{flex:none}
+  .side-body{overflow:visible}
+  .modal{grid-template-columns:1fr;grid-template-rows:minmax(0,36%) minmax(0,1fr);height:100%}
+  .mlist{border-right:0;border-bottom:1px solid var(--line);padding:12px 8px}
+  .mhead{padding:10px 12px}
+  .mbody{padding:10px 12px}
+  .exptext{min-height:120px}
+  .mhead{flex-wrap:wrap}
+  .mhead .muted.small{display:none}
+  .related-hint{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom, 0px));max-width:calc(100vw - 32px)}
+  .help{top:auto;bottom:calc(16px + env(safe-area-inset-bottom, 0px))}
+}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="ah-n" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-n" d="M0 0L10 5L0 10z"/></marker>
+    <marker id="ah-new" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-new" d="M0 0L10 5L0 10z"/></marker>
+    <marker id="ah-mod" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-mod" d="M0 0L10 5L0 10z"/></marker>
+    <marker id="ah-bad" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-bad" d="M0 0L10 5L0 10z"/></marker>
+  </defs>
+</svg>
+
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <div class="title">咖啡手沖課程預約</div>
+        <div class="path">design/coffee-class-booking/design.md</div>
+      </div>
+    </div>
+    <div class="status" id="status"></div>
+    <div class="actions">
+      <button class="btn" id="btnComment" title="評論模式（C）">✎ 評論 <kbd>C</kbd></button>
+      <button class="btn primary" id="btnApply" title="把待套用的評論交給 agent（A）"><span class="bl">套用評論</span> <span class="count" id="applyCount"></span> <kbd>A</kbd></button>
+      <button class="btn" id="btnExport" title="匯出產出（E）">匯出 <kbd>E</kbd></button>
+      <button class="btn icon" id="btnHelp" aria-label="快捷鍵與用法" title="快捷鍵與用法（?）">?</button>
+      <button class="btn icon" id="btnTheme" aria-label="切換深淺色" title="切換深淺色">◐</button>
+    </div>
+  </header>
+
+  <nav class="rail" id="rail" aria-label="視圖"></nav>
+
+  <main class="stage" id="stage">
+    <div id="previewBanner" class="strip preview-banner" hidden></div>
+    <div id="coach" class="strip coach" hidden></div>
+    <div id="modeBar" class="strip modebar" hidden role="status"></div>
+    <div class="view-head">
+      <h2 id="viewTitle"></h2>
+      <span class="blk" id="viewBlock"></span>
+      <div class="legend" id="legend">
+        <span><i class="lg-c"></i>評論</span>
+        <span><i class="lg-n"></i>新增</span>
+        <span><i class="lg-m"></i>修改</span>
+        <span><i class="lg-d"></i>刪除</span>
+        <span><i class="lg-b"></i>不一致</span>
+      </div>
+      <button class="btn sm" id="btnClearMarks" hidden title="拿掉圖上的綠 / 黃標示">清除標示</button>
+      <div class="zoom" id="zoom" hidden>
+        <button data-zoom="out" title="縮小（-）" aria-label="縮小">−</button>
+        <button data-zoom="fit" class="zl" id="zoomLabel" title="適合寬度（0）">適合</button>
+        <button data-zoom="in" title="放大（+）" aria-label="放大">+</button>
+      </div>
+    </div>
+    <div class="panes" id="panes">
+      <section class="pane" data-view="prose"><div class="pane-inner"><div class="content"></div><div class="overlay"></div></div></section>
+      <section class="pane dia" data-view="flow"><div class="pane-inner"><div class="content"></div><div class="overlay"></div></div></section>
+      <section class="pane dia" data-view="seq"><div class="pane-inner"><div class="content"></div><div class="overlay"></div></div></section>
+      <section class="pane dia" data-view="er"><div class="pane-inner"><div class="content"></div><div class="overlay"></div></div></section>
+      <section class="pane" data-view="api"><div class="pane-inner"><div class="content"></div><div class="overlay"></div></div></section>
+    </div>
+    <div class="related-hint" id="relHint" hidden></div>
+  </main>
+
+  <aside class="side" aria-label="評論與改動">
+    <div class="tabs">
+      <button class="tab" data-tab="comments">評論 <span class="tc" id="tcComments">0</span></button>
+      <button class="tab" data-tab="changes">本輪改動 <span class="tc" id="tcChanges">0</span></button>
+    </div>
+    <div class="side-body" id="sideBody"></div>
+  </aside>
+</div>
+
+<div class="popover" id="popover" hidden role="dialog" aria-label="評論">
+  <div class="pop-target"><span class="pt-k" id="popKind">新評論</span><span id="popTarget"></span></div>
+  <textarea id="popText" rows="2" placeholder="這裡要怎麼改？打字，或按 🎤 示範口述"></textarea>
+  <div class="pop-row">
+    <button class="mic" id="popMic" title="示範口述（模擬，不會開麥克風）" aria-label="示範口述">🎤</button>
+    <span class="hint" id="popHint">Enter 儲存 · Shift+Enter 換行 · Esc 取消</span>
+    <button class="lnk-del" id="popDel" hidden>刪除</button>
+    <button class="btn primary" id="popSave">儲存</button>
+  </div>
+</div>
+
+<div class="help" id="help" hidden role="dialog" aria-label="快捷鍵與用法">
+  <h4>怎麼用</h4>
+  <p class="how">按 <kbd>C</kbd> → 點一個元素或拖一塊區域，寫一句話按 <kbd>Enter</kbd> → 可以接著圈下一個 → 按 <kbd>A</kbd> 讓 agent 一次套用。</p>
+  <dl>
+    <dt><kbd>C</kbd></dt><dd>進入 / 離開評論模式</dd>
+    <dt><kbd>Enter</kbd></dt><dd>儲存評論（<kbd>⇧</kbd><kbd>Enter</kbd> 換行）</dd>
+    <dt><kbd>Esc</kbd></dt><dd>取消輸入；再按一次離開評論模式</dd>
+    <dt><kbd>A</kbd></dt><dd>套用評論（套用中新評論會排進下一輪）</dd>
+    <dt><kbd>Z</kbd> / <kbd>⇧</kbd><kbd>Z</kbd></dt><dd>撤銷 / 重做一輪</dd>
+    <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>原文 · 流程 · Sequence · ER · API</dd>
+    <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>放大 · 縮小 · 適合寬度（或 ⌘ / Ctrl + 滾輪）</dd>
+    <dt><kbd>E</kbd></dt><dd>匯出（handoff、OpenAPI、DBML…）</dd>
+    <dt><kbd>?</kbd></dt><dd>打開這張說明</dd>
+  </dl>
+  <div class="foot">點圖上的編號圓點可以改評論。評論裡寫「刪掉」或「不要」，agent 會把那個元素刪掉。<br>不圈選時，點元素會釘選它在其他視圖的相關元素。</div>
+</div>
+
+<div id="modalRoot"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+'use strict';
+/* ================= helpers ================= */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tw(s, size, mono) { let w = 0; for (const ch of String(s)) { const cp = ch.codePointAt(0); w += cp > 0x2e80 ? size : size * (mono ? 0.6 : 0.56); } return w; }
+function trunc(s, n) { const a = [...String(s)]; return a.length > n ? a.slice(0, n).join('') + '…' : String(s); }
+function nowHM() { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+const opKey = o => o.method + ' ' + o.path;
+function walkSeq(items, fn) { items.forEach(it => { fn(it); if (it.type === 'alt') it.branches.forEach(b => walkSeq(b.items, fn)); }); }
+
+/* ================= views ================= */
+const VIEWS = [
+  { id: 'prose', name: '原文', key: '1', hash: 'prose', block: 'design.md' },
+  { id: 'flow', name: '流程', key: '2', hash: 'flow', block: 'flow id=user-booking' },
+  { id: 'seq', name: 'Sequence', short: 'Seq', key: '3', hash: 'sequence', block: 'sequence id=booking' },
+  { id: 'er', name: 'ER', key: '4', hash: 'er', block: 'erd id=core · DBML' },
+  { id: 'api', name: 'API', key: '5', hash: 'api', block: 'openapi id=api · OpenAPI 3.1' },
+];
+const VNAME = { prose: '原文', flow: '流程', seq: 'Sequence', er: 'ER', api: 'API' };
+const DIAGRAM = { flow: 1, seq: 1, er: 1 };
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+};
+const ICONS = {
+  prose: '<svg viewBox="0 0 20 20"><path d="M4 5h12M4 9h12M4 13h8"/></svg>',
+  flow: '<svg viewBox="0 0 20 20"><rect x="1.8" y="7" width="5.5" height="6" rx="1.8"/><rect x="12.7" y="7" width="5.5" height="6" rx="1.8"/><path d="M7.3 10h5.4"/></svg>',
+  seq: '<svg viewBox="0 0 20 20"><path d="M5 3v14M15 3v14" stroke-dasharray="2 2.2"/><path d="M5 7.5h9M15 12.5H6"/></svg>',
+  er: '<svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2.5"/><path d="M3 7.5h14M3 12h14"/></svg>',
+  api: '<svg viewBox="0 0 20 20"><path d="M7 4c-2 0-2 1.5-2 3s-1 3-2 3c1 0 2 1.5 2 3s0 3 2 3M13 4c2 0 2 1.5 2 3s1 3 2 3c-1 0-2 1.5-2 3s0 3-2 3"/></svg>',
+};
+const BLOCK_OF = { prose: '原文', flow: 'flow:user-booking', seq: 'sequence:booking', er: 'erd:core', api: 'openapi:api' };
+const blockOf = eid => BLOCK_OF[eid.split(':')[0]] || eid;
+const viewOfEid = eid => eid.split(':')[0];
+
+/* ================= sample design (versions) ================= */
+const ACTORS = [{ id: 'user', label: '使用者' }, { id: 'app', label: 'App' }, { id: 'api', label: 'Booking API' }, { id: 'db', label: 'DB' }];
+function modelV3() {
+  return {
+    prose: [
+      { id: 'h-goal', kind: 'h', text: '目標' },
+      { id: 'p-goal', kind: 'p', text: '讓想學手沖咖啡的人，在 App 上看到近期課程、挑一個時段、留下聯絡資料就完成預約，不必再傳訊息來回確認。' },
+      { id: 'h-flow', kind: 'h', text: '使用者流程' },
+      { id: 'p-flow', kind: 'p', text: '使用者瀏覽課程列表，選一個時段，填寫姓名與 Email 後送出；送出成功後在畫面上看到預約確認。' },
+      { id: 'b-flow', kind: 'block', block: 'flow', ref: 'user-booking' },
+      { id: 'h-sys', kind: 'h', text: '系統行為' },
+      { id: 'p-sys', kind: 'p', text: 'App 送出前先查詢該時段的剩餘名額，再呼叫 Booking API 建立預約，資料寫入 bookings 表。' },
+      { id: 'b-seq', kind: 'block', block: 'sequence', ref: 'booking' },
+      { id: 'h-data', kind: 'h', text: '資料與介面' },
+      { id: 'p-data', kind: 'p', text: '每堂課記錄標題、開課時間與名額；每筆預約記錄對應的課程、姓名、Email 與建立時間。' },
+      { id: 'b-erd', kind: 'block', block: 'erd', ref: 'core' },
+      { id: 'b-api', kind: 'block', block: 'openapi', ref: 'api' },
+      { id: 'h-out', kind: 'h', text: '範圍外' },
+      { id: 'p-out', kind: 'p', text: '付款、候補名單與取消預約不在這一版。' },
+    ],
+    flow: {
+      nodes: [
+        { id: 'browse', label: '瀏覽課程', kind: 'start', col: 0, row: 0, api: 'GET /classes' },
+        { id: 'pick', label: '選時段', kind: 'step', col: 1, row: 0 },
+        { id: 'fill', label: '填資料', kind: 'step', col: 2, row: 0 },
+        { id: 'submit', label: '送出預約', kind: 'step', col: 3, row: 0, api: 'POST /bookings' },
+        { id: 'done', label: '收到確認', kind: 'end', col: 4, row: 0 },
+      ],
+      edges: [{ from: 'browse', to: 'pick' }, { from: 'pick', to: 'fill' }, { from: 'fill', to: 'submit' }, { from: 'submit', to: 'done' }],
+    },
+    seq: {
+      actors: clone(ACTORS),
+      items: [
+        { id: 'm1', from: 'user', to: 'app', label: '選好時段，送出表單' },
+        { id: 'm2', from: 'app', to: 'api', label: 'GET /classes/{id}/seats', api: 'GET /classes/{id}/seats' },
+        { id: 'm3', from: 'api', to: 'app', label: '200 seats_left', ret: true },
+        { id: 'm4', from: 'app', to: 'api', label: 'POST /bookings', api: 'POST /bookings' },
+        { id: 'm5', from: 'api', to: 'db', label: 'insert bookings' },
+        { id: 'm6', from: 'db', to: 'api', label: 'ok', ret: true },
+        { id: 'm7', from: 'api', to: 'app', label: '201 Created', ret: true },
+        { id: 'm8', from: 'app', to: 'user', label: '顯示預約確認' },
+      ],
+    },
+    er: {
+      tables: [
+        { id: 'classes', x: 40, y: 40, w: 236, fields: [
+          { name: 'id', type: 'int', pk: true }, { name: 'title', type: 'varchar' }, { name: 'starts_at', type: 'timestamp' }, { name: 'seats', type: 'int' }] },
+        { id: 'bookings', x: 446, y: 40, w: 330, fields: [
+          { name: 'id', type: 'int', pk: true }, { name: 'class_id', type: 'int', fk: 'classes.id' }, { name: 'name', type: 'varchar' }, { name: 'email', type: 'varchar' }, { name: 'created_at', type: 'timestamp' }] },
+      ],
+      rels: [{ id: 'bookings-classes', from: 'bookings.class_id', to: 'classes.id' }],
+    },
+    api: {
+      ops: [
+        { id: 'getClasses', method: 'GET', path: '/classes', summary: '列出近期課程', tables: ['classes'], params: [], body: null,
+          responses: [{ code: 200, desc: '課程列表（id, title, starts_at, seats）' }] },
+        { id: 'postBookings', method: 'POST', path: '/bookings', summary: '建立預約', tables: ['bookings', 'classes'], params: [],
+          body: [{ name: 'class_id', type: 'integer' }, { name: 'name', type: 'string' }, { name: 'email', type: 'string' }],
+          responses: [{ code: 201, desc: '預約已建立' }, { code: 400, desc: '欄位缺漏或格式錯誤', when: '欄位缺漏或格式錯誤' }] },
+      ],
+    },
+  };
+}
+function modelV2() {
+  const m = modelV3(); m.api = null;
+  m.prose = m.prose.filter(p => p.id !== 'b-api');
+  m.prose.find(p => p.id === 'p-sys').text = 'App 呼叫 Booking API 建立預約，資料寫入 bookings 表。';
+  m.seq.items = m.seq.items.filter(i => i.id !== 'm2' && i.id !== 'm3');
+  return m;
+}
+function modelV1() {
+  const m = modelV2(); m.seq = null; m.er = null;
+  m.prose = m.prose.filter(p => !['b-seq', 'b-erd', 'h-sys', 'p-sys'].includes(p.id));
+  return m;
+}
+const STATIC_VERSIONS = [
+  { v: 1, when: '12/12 10:40', note: '匯入 PRD：原文與使用者流程', model: modelV1() },
+  { v: 2, when: '12/13 16:05', note: '補上 Sequence 與 ER', model: modelV2() },
+  { v: 3, when: '今天 14:20', note: '補上 API；Sequence 先查名額', model: modelV3() },
+];
+const HANDOFF_BASE = 3;
+
+/* ================= state ================= */
+let S = {
+  version: 3,
+  model: modelV3(),
+  comments: [
+    { id: 'c1', n: 1, targets: ['seq:m4'], label: 'Sequence · App → Booking API: POST /bookings', text: '送出前要先確認還有名額，滿了回 409', status: 'open', at: '14:31', seed: 'A' },
+    { id: 'c2', n: 2, targets: ['er:bookings'], label: 'ER · bookings', text: '要記錄預約狀態：pending / confirmed / cancelled', status: 'open', at: '14:33', seed: 'B' },
+  ],
+  diff: {}, changes: [], nextN: 3, roundNote: '',
+};
+let past = [], future = [];
+const UI = {
+  view: 'seq', side: 'comments', commenting: false, applying: null, preview: null,
+  pinned: null, hoverEid: null, animRound: 0, animSeen: {}, fx: [], fxSeen: {},
+  collapsed: new Set(), focusComment: null, fresh: null, pop: null, exportSel: 'handoff', delta: false,
+  zoom: {}, fit: {}, narrow: false, ghosts: [], ghostSeen: {}, hit: null,
+};
+let REG = {};
+let RC = null;
+
+/* ================= consistency + relations ================= */
+function checkIssues(m) {
+  const list = [];
+  if (!m.api) return list;
+  const keys = new Set(m.api.ops.map(opKey));
+  if (m.seq) walkSeq(m.seq.items, it => { if (it.type !== 'alt' && it.api && !keys.has(it.api)) list.push({ eid: 'seq:' + it.id, key: it.api, text: `API 檢視裡沒有 ${it.api}` }); });
+  if (m.flow) m.flow.nodes.forEach(n => { if (n.api && !keys.has(n.api)) list.push({ eid: 'flow:' + n.id, key: n.api, text: `API 檢視裡沒有 ${n.api}` }); });
+  const miss = [...new Set(list.map(i => i.key))];
+  miss.forEach(k => list.push({ eid: 'api:missing:' + k, key: k, text: `Sequence 呼叫了它，但 API 裡沒有定義`, placeholder: true }));
+  return list;
+}
+const issueCount = m => new Set(checkIssues(m).map(i => i.key)).size;
+function findSeq(m, id) { let r = null; if (m.seq) walkSeq(m.seq.items, it => { if (it.id === id) r = it; }); return r; }
+function relatedOf(eid, m) {
+  const keys = new Set(), tables = new Set();
+  const opByKey = k => m.api && m.api.ops.find(o => opKey(o) === k);
+  if (eid.startsWith('api:missing:')) keys.add(eid.slice(12));
+  else if (eid.startsWith('api:')) {
+    const o = m.api && m.api.ops.find(o => o.id === eid.slice(4).split('@')[0]);
+    if (o) { keys.add(opKey(o)); o.tables.forEach(t => tables.add(t)); }
+  } else if (eid.startsWith('seq:') && !eid.startsWith('seq:actor:') && !eid.startsWith('seq:alt:')) {
+    const it = findSeq(m, eid.slice(4));
+    if (it && it.api) { keys.add(it.api); const o = opByKey(it.api); if (o) o.tables.forEach(t => tables.add(t)); }
+  } else if (eid.startsWith('flow:') && !eid.startsWith('flow:e:')) {
+    const n = m.flow && m.flow.nodes.find(n => n.id === eid.slice(5));
+    if (n && n.api) { keys.add(n.api); const o = opByKey(n.api); if (o) o.tables.forEach(t => tables.add(t)); }
+  } else if (eid.startsWith('er:') && !eid.startsWith('er:rel:')) {
+    const t = eid.slice(3).split('.')[0]; tables.add(t);
+    if (m.api) m.api.ops.forEach(o => { if (o.tables.includes(t)) keys.add(opKey(o)); });
+  }
+  if (!keys.size && !tables.size) return [];
+  const out = new Set();
+  if (m.api) m.api.ops.forEach(o => { if (keys.has(opKey(o))) out.add('api:' + o.id); });
+  if (m.seq) walkSeq(m.seq.items, it => { if (it.api && keys.has(it.api)) out.add('seq:' + it.id); });
+  if (m.flow) m.flow.nodes.forEach(n => { if (n.api && keys.has(n.api)) out.add('flow:' + n.id); });
+  tables.forEach(t => { if (m.er && m.er.tables.find(x => x.id === t)) out.add('er:' + t); });
+  out.delete(eid); out.delete(eid.split('@')[0]);
+  return [...out];
+}
+
+/* ================= render: shared ================= */
+function reg(eid, view, label) { REG[eid] = { view, label }; }
+const fullLabel = eid => REG[eid] ? `${VNAME[REG[eid].view]} · ${REG[eid].label}` : eid;
+function stateOf(eid) { return RC.issues[eid] ? 'bad' : (RC.diff[eid] || ''); }
+function attrs(eid, extra) {
+  const s = RC.diff[eid];
+  let c = 'el ' + (extra || '');
+  if (s) c += ' st-' + s;
+  if (RC.issues[eid]) c += ' st-bad';
+  const st = s ? ` style="--i:${Math.min(RC.animIdx++, 9)}"` : '';
+  return `class="${c}" data-eid="${esc(eid)}"${st}`;
+}
+function emptyView(v) {
+  const ver = RC.version;
+  return `<div class="empty-view"><b>v${ver} 還沒有 ${VNAME[v]} 區塊</b>這一版的設計稿裡沒有 <span class="mono">${esc(BLOCK_OF[v])}</span>。<br>之後的版本由匯入 agent 補上。</div>`;
+}
+
+/* ---------- Sequence ---------- */
+function renderSeq() {
+  const m = RC.m; if (!m.seq) return emptyView('seq');
+  const AX = {}, AL = {};
+  const N = RC.narrow, GAP = N ? 150 : 200, X0 = N ? 70 : 100, HW = N ? 60 : 66;
+  m.seq.actors.forEach((a, i) => { AX[a.id] = X0 + i * GAP; AL[a.id] = a.label; });
+  const W = X0 * 2 + (m.seq.actors.length - 1) * GAP; let y = 116; const out = [], frames = [];
+  const walk = it => it.type === 'alt' ? alt(it) : msg(it);
+  function msg(it) {
+    const eid = 'seq:' + it.id, x1 = AX[it.from], x2 = AX[it.to];
+    reg(eid, 'seq', `${AL[it.from]} → ${AL[it.to]}: ${it.label}`);
+    const bad = RC.issues[eid], st = stateOf(eid) || 'n';
+    const lines = [];
+    if (it.sub) lines.push(['sub', it.sub]);
+    if (it.note) lines.push(['note', '✎ ' + trunc(it.note, 20)]);
+    if (bad) lines.push(['bad', bad.text]);
+    const extra = lines.length * 17;
+    const lo = Math.min(x1, x2), hi = Math.max(x1, x2), lx = (x1 + x2) / 2, dir = x2 > x1 ? 1 : -1;
+    const mono = !!it.api || /^\d{3}\b/.test(it.label);
+    let s = `<g ${attrs(eid, 'msg')}><title>${esc(fullLabel(eid))}${it.note ? '\n✎ 已依評論調整：' + esc(it.note) : ''}</title>`;
+    s += `<rect class="hit" x="${lo - 10}" y="${y - 27}" width="${hi - lo + 20}" height="${35 + extra}" rx="9"/>`;
+    s += `<line class="ln${it.ret ? ' ret' : ''}" x1="${x1 + dir * 2}" y1="${y}" x2="${x2 - dir * 3}" y2="${y}" marker-end="url(#ah-${st})"/>`;
+    s += `<text class="lbl${mono ? ' mono' : ''}" x="${lx}" y="${y - 9}" text-anchor="middle">${esc(it.label)}</text>`;
+    if (bad) s += `<circle class="bad-dot" cx="${lx + tw(it.label, N ? (mono ? 14.5 : 16) : (mono ? 12.5 : 13.5), mono) / 2 + 11}" cy="${y - 13}" r="5"/>`;
+    lines.forEach((l, k) => { s += `<text class="${l[0]}-txt" x="${lx}" y="${y + 18 + k * 17}" text-anchor="middle">${esc(l[1])}</text>`; });
+    s += '</g>'; out.push(s); y += 46 + extra;
+  }
+  function actorsIn(items, set) { items.forEach(it => { if (it.type === 'alt') it.branches.forEach(b => actorsIn(b.items, set)); else { set.add(AX[it.from]); set.add(AX[it.to]); } }); return set; }
+  function alt(it) {
+    const eid = 'seq:alt:' + it.id; reg(eid, 'seq', `alt [${it.branches[0].cond}]`);
+    const xs = [...actorsIn([it], new Set())];
+    const fx = Math.max(8, Math.min(...xs) - 80), fx2 = Math.min(W - 8, Math.max(...xs) + 80);
+    const top = y - 34; y += 24; const seps = [];
+    it.branches.forEach((b, bi) => { if (bi > 0) { seps.push({ y: y - 30, cond: b.cond }); y += 22; } b.items.forEach(walk); });
+    const bottom = y - 28; y += 16;
+    let s = `<g ${attrs(eid, 'frame')}><title>${esc(fullLabel(eid))}</title>`;
+    s += `<rect class="fr" x="${fx}" y="${top}" width="${fx2 - fx}" height="${bottom - top}" rx="10"/>`;
+    s += `<path class="fr-tab" d="M${fx} ${top + 10}a10 10 0 0 1 10 -10h34v14l-8 8h-36z"/>`;
+    s += `<text class="fr-k" x="${fx + 12}" y="${top + 15}">alt</text><text class="fr-c" x="${fx + 58}" y="${top + 15}">[${esc(it.branches[0].cond)}]</text>`;
+    seps.forEach(p => { s += `<line class="fr-sep" x1="${fx}" y1="${p.y}" x2="${fx2}" y2="${p.y}"/><text class="fr-c" x="${fx + 12}" y="${p.y + 16}">[${esc(p.cond)}]</text>`; });
+    if (it.note) s += `<text class="note-txt" x="${fx2 - 12}" y="${top + 15}" text-anchor="end">✎ ${esc(trunc(it.note, 16))}</text>`;
+    s += '</g>'; frames.push(s);
+  }
+  m.seq.items.forEach(walk);
+  const H = y + 4;
+  const lifes = m.seq.actors.map(a => `<line class="life" x1="${AX[a.id]}" y1="64" x2="${AX[a.id]}" y2="${H - 6}"/>`).join('');
+  const acts = m.seq.actors.map(a => {
+    const eid = 'seq:actor:' + a.id; reg(eid, 'seq', a.label); const x = AX[a.id];
+    return `<g ${attrs(eid, 'actor')}><title>${esc(fullLabel(eid))}</title><rect class="shape" x="${x - HW}" y="24" width="${HW * 2}" height="40" rx="12"/><text class="lbl strong" x="${x}" y="49" text-anchor="middle">${esc(a.label)}</text>${a.note ? `<text class="note-txt" x="${x}" y="82" text-anchor="middle">✎ ${esc(trunc(a.note, 10))}</text>` : ''}</g>`;
+  }).join('');
+  return `<svg class="diagram${N ? ' nw' : ''}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-w="${W}" data-h="${H}" role="img" aria-label="Sequence 圖">${lifes}${frames.join('')}${out.join('')}${acts}</svg>`;
+}
+
+/* ---------- Flow ---------- */
+function renderFlow() {
+  const m = RC.m; if (!m.flow) return emptyView('flow');
+  // wide: columns run left → right; narrow (phone): the same graph runs top → bottom so it stays legible at fit
+  const V = RC.narrow, COLW = 200, NW = 132, NH = 52, X0 = 26, Y0 = V ? 24 : 44, ROWH = 128, VROWW = 236, VCOLH = 112;
+  const pos = {}, lab = {};
+  m.flow.nodes.forEach(n => {
+    const w = n.w || NW;
+    pos[n.id] = V ? { cx: X0 + n.row * VROWW + w / 2, cy: Y0 + NH / 2 + n.col * VCOLH, w }
+                  : { cx: X0 + n.col * COLW + NW / 2, cy: Y0 + NH / 2 + n.row * ROWH, w };
+    lab[n.id] = n.label;
+  });
+  const P = Object.values(pos);
+  const W = Math.max(...P.map(p => p.cx + p.w / 2)) + X0, H = Math.max(...P.map(p => p.cy)) + NH / 2 + 56;
+  const edges = m.flow.edges.map(e => {
+    const eid = `flow:e:${e.from}-${e.to}`; reg(eid, 'flow', `${lab[e.from]} → ${lab[e.to]}`);
+    const a = pos[e.from], b = pos[e.to]; const st = stateOf(eid) || 'n';
+    let d, lx, ly, anchor = 'middle';
+    if (a.cy === b.cy) {
+      const dir = b.cx > a.cx ? 1 : -1; const x1 = a.cx + dir * a.w / 2, x2 = b.cx - dir * b.w / 2;
+      d = `M${x1 + dir} ${a.cy}L${x2 - dir * 3} ${b.cy}`; lx = (x1 + x2) / 2; ly = a.cy - 9;
+    } else if (a.cx === b.cx) {
+      const dir = b.cy > a.cy ? 1 : -1; const y1 = a.cy + dir * NH / 2, y2 = b.cy - dir * NH / 2;
+      d = `M${a.cx} ${y1 + dir}L${b.cx} ${y2 - dir * 3}`; lx = a.cx + 10; ly = (y1 + y2) / 2 + 4; anchor = 'start';
+    } else if (V) {
+      const up = b.cy < a.cy ? -1 : 1, x1 = a.cx, y1 = a.cy + up * NH / 2, hd = b.cx < a.cx ? -1 : 1, tx = b.cx - hd * b.w / 2;
+      d = `M${x1} ${y1 + up}L${x1} ${b.cy - up * 16}Q${x1} ${b.cy} ${x1 + hd * 16} ${b.cy}L${tx - hd * 3} ${b.cy}`; lx = x1 + 8; ly = (y1 + b.cy) / 2 + 4; anchor = 'start';
+    } else {
+      const x1 = a.cx - a.w / 2, y1 = a.cy, tx = b.cx, ty = b.cy + NH / 2;
+      d = `M${x1 - 1} ${y1}L${tx + 16} ${y1}Q${tx} ${y1} ${tx} ${y1 - 16}L${tx} ${ty + 3}`; lx = (x1 + tx) / 2; ly = y1 - 9;
+    }
+    const label = [e.label, e.note ? '✎ ' + trunc(e.note, 12) : ''].filter(Boolean).join(' · ');
+    return `<g ${attrs(eid, 'edge')}><title>${esc(fullLabel(eid))}</title><path class="hitp" d="${d}"/><path class="ln${e.back ? ' back' : ''}" d="${d}" marker-end="url(#ah-${st})"/>${label ? `<text class="lbl edge-lbl" x="${lx}" y="${ly}" text-anchor="${anchor}">${esc(label)}</text>` : ''}</g>`;
+  }).join('');
+  const nodes = m.flow.nodes.map(n => {
+    const eid = 'flow:' + n.id; reg(eid, 'flow', n.label);
+    const p = pos[n.id], x = p.cx - p.w / 2, y = p.cy - NH / 2, rx = n.kind === 'start' || n.kind === 'end' ? NH / 2 : 12;
+    const bad = RC.issues[eid];
+    let s = `<g ${attrs(eid, 'node')}><title>${esc(fullLabel(eid))}${n.api ? '\napi: ' + esc(n.api) : ''}</title>`;
+    s += `<rect class="shape" x="${x}" y="${y}" width="${p.w}" height="${NH}" rx="${rx}"/>`;
+    if (n.kind === 'end') s += `<rect class="shape2" x="${x + 4}" y="${y + 4}" width="${p.w - 8}" height="${NH - 8}" rx="${rx - 4}"/>`;
+    if (n.api) {
+      s += `<text class="lbl strong" x="${p.cx}" y="${p.cy - 2}" text-anchor="middle">${esc(n.label)}</text>`;
+      s += `<text class="api-ann" x="${p.cx}" y="${p.cy + 14}" text-anchor="middle">${esc(n.api)}</text>`;
+    } else s += `<text class="lbl strong" x="${p.cx}" y="${p.cy + 5}" text-anchor="middle">${esc(n.label)}</text>`;
+    let yy = y + NH + 18;
+    if (n.note) { s += `<text class="note-txt" x="${p.cx}" y="${yy}" text-anchor="middle">✎ ${esc(trunc(n.note, 14))}</text>`; yy += 17; }
+    if (bad) s += `<circle class="bad-dot" cx="${x + p.w - 4}" cy="${y + 4}" r="5"/><text class="bad-txt" x="${p.cx}" y="${yy}" text-anchor="middle">${esc(bad.text)}</text>`;
+    return s + '</g>';
+  }).join('');
+  return `<svg class="diagram" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-w="${W}" data-h="${H}" role="img" aria-label="使用者流程圖">${edges}${nodes}</svg>`;
+}
+
+/* ---------- ER ---------- */
+function renderER() {
+  const m = RC.m; if (!m.er) return emptyView('er');
+  const HDR = 40, ROW = 30; const geo = {};
+  let maxX = 0, maxY = 0;
+  // narrow (phone): stack the tables so the diagram stays legible at fit width; relations bend round the left edge
+  let stackY = 30;
+  const tables = m.er.tables.map(t0 => {
+    const t = RC.narrow ? { ...t0, x: 64, y: stackY } : t0;
+    const teid = 'er:' + t.id; reg(teid, 'er', t.id);
+    const notes = [];
+    if (t.note) notes.push('✎ ' + t.note);
+    t.fields.forEach(f => { if (f.note) notes.push(`✎ ${f.name}：${f.note}`); });
+    const h = HDR + t.fields.length * ROW + 8 + notes.length * 22;
+    stackY += h + 54;
+    geo[t.id] = { x: t.x, y: t.y, w: t.w, rows: {} };
+    maxX = Math.max(maxX, t.x + t.w); maxY = Math.max(maxY, t.y + h);
+    let s = `<g ${attrs(teid, 'table')}><title>${esc(fullLabel(teid))}</title>`;
+    s += `<rect class="shape" x="${t.x}" y="${t.y}" width="${t.w}" height="${h}" rx="12"/>`;
+    s += `<path class="thead" d="M${t.x + 1} ${t.y + 12}a11 11 0 0 1 11 -11h${t.w - 24}a11 11 0 0 1 11 11v${HDR - 12}h-${t.w - 2}z"/>`;
+    s += `<text class="lbl strong tname" x="${t.x + 16}" y="${t.y + 26}">${esc(t.id)}</text>`;
+    s += `<text class="tmeta" x="${t.x + t.w - 14}" y="${t.y + 26}" text-anchor="end">${t.fields.length} 欄</text>`;
+    t.fields.forEach((f, i) => {
+      const feid = `er:${t.id}.${f.name}`; reg(feid, 'er', `${t.id}.${f.name}`);
+      const ry = t.y + HDR + i * ROW; geo[t.id].rows[f.name] = ry + ROW / 2;
+      const type = f.values ? f.values.join('|') : f.type;
+      s += `<g ${attrs(feid, 'field')}><title>${esc(t.id + '.' + f.name)} ${esc(f.values ? 'enum(' + f.values.join(', ') + ')' : f.type)}${f.fk ? ' → ' + esc(f.fk) : ''}</title>`;
+      s += `<rect class="frow" x="${t.x + 1}" y="${ry + 1}" width="${t.w - 2}" height="${ROW - 2}" rx="6"/>`;
+      if (f.pk || f.fk) s += `<text class="key" x="${t.x + 14}" y="${ry + 19}">${f.pk ? 'PK' : 'FK'}</text>`;
+      s += `<text class="fname" x="${t.x + 40}" y="${ry + 19}">${esc(f.name)}</text>`;
+      s += `<text class="ftype" x="${t.x + t.w - 14}" y="${ry + 19}" text-anchor="end">${esc(type)}</text></g>`;
+    });
+    notes.forEach((n, k) => { s += `<text class="note-txt" x="${t.x + 14}" y="${t.y + HDR + t.fields.length * ROW + 22 + k * 22}">${esc(trunc(n, Math.floor(t.w / 13)))}</text>`; });
+    return s + '</g>';
+  }).join('');
+  const rels = m.er.rels.map(r => {
+    const eid = 'er:rel:' + r.id; const [ft, ff] = r.from.split('.'), [tt, tf] = r.to.split('.');
+    reg(eid, 'er', `${r.from} → ${r.to}`);
+    const a = geo[ft], b = geo[tt]; if (!a || !b) return '';
+    const y1 = a.rows[ff], y2 = b.rows[tf];
+    const st = stateOf(eid) || 'n';
+    const stacked = a.x < b.x + b.w && b.x < a.x + a.w;
+    if (stacked) {
+      const x1 = a.x, x2 = b.x, bx = Math.min(x1, x2) - 50, my = (y1 + y2) / 2;
+      const d = `M${x1} ${y1}C${bx} ${y1} ${bx} ${y2} ${x2} ${y2}`;
+      return `<g ${attrs(eid, 'rel')}><title>${esc(fullLabel(eid))}</title><path class="hitp" d="${d}"/><path class="ln" d="${d}"/>
+      <circle cx="${x2 - 4}" cy="${y2}" r="3.5" class="end-dot"/>
+      <text class="card-n" x="${x1 - 14}" y="${y1 - 7}">N</text><text class="card-n" x="${x2 - 14}" y="${y2 - 7}">1</text>
+      <text class="lbl rel-lbl" x="${bx + 33}" y="${my}" text-anchor="middle" transform="rotate(-90 ${bx + 33} ${my})">${esc(ff)} → ${esc(tf)}</text>${r.note ? `<text class="note-txt" x="${x1 + 8}" y="${my}">✎ ${esc(trunc(r.note, 12))}</text>` : ''}</g>`;
+    }
+    const leftToRight = a.x > b.x; const x1 = leftToRight ? a.x : a.x + a.w, x2 = leftToRight ? b.x + b.w : b.x;
+    const mx = (x1 + x2) / 2; const d = `M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
+    return `<g ${attrs(eid, 'rel')}><title>${esc(fullLabel(eid))}</title><path class="hitp" d="${d}"/><path class="ln" d="${d}"/>
+      <circle cx="${x2 + (leftToRight ? 4 : -4)}" cy="${y2}" r="3.5" class="end-dot"/>
+      <text class="card-n" x="${x1 + (leftToRight ? -14 : 8)}" y="${y1 - 7}">N</text><text class="card-n" x="${x2 + (leftToRight ? 8 : -14)}" y="${y2 - 7}">1</text>
+      <text class="lbl rel-lbl" x="${mx}" y="${Math.min(y1, y2) - 12}" text-anchor="middle">${esc(ff)} → ${esc(tf)}</text>${r.note ? `<text class="note-txt" x="${mx}" y="${(y1 + y2) / 2 + 20}" text-anchor="middle">✎ ${esc(trunc(r.note, 12))}</text>` : ''}</g>`;
+  }).join('');
+  const W = maxX + (RC.narrow ? 20 : 40), H = maxY + (RC.narrow ? 20 : 40);
+  return `<svg class="diagram" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-w="${W}" data-h="${H}" role="img" aria-label="ER 圖">${tables}${rels}</svg>`;
+}
+
+/* ---------- API ---------- */
+function renderAPI() {
+  const m = RC.m; if (!m.api) return emptyView('api');
+  let s = `<div class="api-doc"><div class="api-head"><div><div class="api-title">Booking API</div><div class="muted small">OpenAPI 3.1 · <span class="mono">openapi:api</span> · ${m.api.ops.length} 個 operation</div></div></div>`;
+  const missing = RC.issueList.filter(i => i.placeholder);
+  missing.forEach(i => {
+    const eid = i.eid; reg(eid, 'api', `（缺）${i.key}`);
+    const [meth, path] = i.key.split(' ');
+    s += `<div ${attrs(eid, 'op op-missing')}><div class="op-row"><span class="method">${esc(meth)}</span><span class="opath">${esc(path)}</span><span class="mtxt">${esc(i.text)}</span></div></div>`;
+  });
+  m.api.ops.forEach(o => {
+    const eid = 'api:' + o.id; reg(eid, 'api', opKey(o));
+    const col = UI.collapsed.has(o.id) ? ' collapsed' : '';
+    s += `<div ${attrs(eid, 'op' + col)}><div class="op-row" data-toggle="${o.id}"><span class="method">${o.method}</span><span class="opath">${esc(o.path)}</span><span class="osum">${esc(o.summary)}</span><span class="chev">▾</span></div><div class="op-body">`;
+    if (o.note) s += `<div class="op-note">✎ 已依評論調整：${esc(o.note)}</div>`;
+    if (o.params && o.params.length) s += `<div><div class="sec-t">Parameters</div><div class="kv">${o.params.map(p => `${esc(p.name)} · in ${p.in} · ${p.type} · required`).join('<br>')}</div></div>`;
+    if (o.body) s += `<div><div class="sec-t">Request body · application/json</div><div class="kv">{ ${o.body.map(f => `${f.name}: ${f.type}`).join(', ')} }</div></div>`;
+    s += `<div><div class="sec-t">Responses</div>`;
+    o.responses.forEach(r => {
+      const reid = `api:${o.id}@${r.code}`; reg(reid, 'api', `${opKey(o)} → ${r.code}`);
+      s += `<div ${attrs(reid, 'resp')}><code>${r.code}</code><span class="rd">${esc(r.desc)}${r.note ? ` <span class="op-note">✎ ${esc(r.note)}</span>` : ''}</span></div>`;
+    });
+    s += `</div><div><div class="sec-t">讀寫的表</div><div class="tchips">${o.tables.map(t => `<span class="tchip">${esc(t)}</span>`).join('')}</div></div></div></div>`;
+  });
+  return s + '</div>';
+}
+
+/* ---------- Prose ---------- */
+function blockSummary(b) {
+  const m = RC.m;
+  if (b === 'flow') return m.flow ? ['flow', `${m.flow.nodes.length} 個步驟`] : null;
+  if (b === 'sequence') { if (!m.seq) return null; let n = 0; walkSeq(m.seq.items, i => { if (i.type !== 'alt') n++; }); return ['seq', `${n} 則訊息`]; }
+  if (b === 'erd') return m.er ? ['er', `${m.er.tables.length} 張表`] : null;
+  if (b === 'openapi') return m.api ? ['api', `${m.api.ops.length} 個 operation`] : null;
+}
+function renderProse() {
+  const m = RC.m;
+  let s = `<article class="doc"><div class="doc-kicker mono">design/coffee-class-booking/design.md · v${RC.version}</div><h1>咖啡手沖課程預約</h1>`;
+  m.prose.forEach(p => {
+    const eid = 'prose:' + p.id;
+    if (p.kind === 'h') { reg(eid, 'prose', '## ' + p.text); s += `<h3 ${attrs(eid, 'ph')}>${esc(p.text)}</h3>`; }
+    else if (p.kind === 'p') {
+      reg(eid, 'prose', '「' + trunc(p.text, 14) + '」');
+      s += `<p ${attrs(eid, 'pp')}>${esc(p.text)}${p.note ? `<span class="inline-note">✎ 已依評論調整：${esc(p.note)}</span>` : ''}</p>`;
+    } else {
+      const sm = blockSummary(p.block); if (!sm) return;
+      reg(eid, 'prose', `${p.block} id=${p.ref}`);
+      const bad = RC.issueList.some(i => !i.placeholder && viewOfEid(i.eid) === sm[0]);
+      s += `<div ${attrs(eid, 'chip')} data-goto="${sm[0]}"><span class="mono">\`\`\`${p.block} id=${p.ref}</span><span class="muted">${sm[1]}</span>${bad ? '<span class="cbad">1 處不一致</span>' : ''}<span class="goto">在 ${VNAME[sm[0]]} 檢視 →</span></div>`;
+    }
+  });
+  return s + '</article>';
+}
+
+const RENDER = { prose: renderProse, flow: renderFlow, seq: renderSeq, er: renderER, api: renderAPI };
+const panes = {}; VIEWS.forEach(v => panes[v.id] = $(`.pane[data-view="${v.id}"]`));
+const curPane = () => panes[UI.view];
+const findEl = (root, eid) => root.querySelector(`[data-eid="${CSS.escape(eid)}"]`);
+
+/* ================= render all ================= */
+function isNarrow() { const w = $('#panes').clientWidth; return w > 0 && w < 620; }
+const phoneLayout = () => matchMedia('(max-width: 860px)').matches;
+function renderAll() {
+  REG = {};
+  UI.narrow = isNarrow();
+  const pv = UI.preview;
+  const m = pv ? pv.model : S.model;
+  const issueList = checkIssues(m);
+  const issues = {}; issueList.forEach(i => issues[i.eid] = i);
+  for (const v of VIEWS) {
+    RC = { m, diff: pv ? {} : S.diff, issues, issueList, animIdx: 0, version: pv ? pv.v : S.version, narrow: UI.narrow };
+    const pane = panes[v.id];
+    const content = $('.content', pane);
+    content.innerHTML = RENDER[v.id]();
+    content.classList.remove('anim');
+    if (UI.animRound && UI.animSeen[v.id] !== UI.animRound && v.id === UI.view && !pv) { content.classList.add('anim'); UI.animSeen[v.id] = UI.animRound; }
+  }
+  UI.relKey = null;
+  applyRel();
+  renderTop(); renderRail(); renderSide(); renderBanner(); renderCoach(); renderModeBar(); renderMarks();
+  applyZoom(UI.view);
+  requestAnimationFrame(renderOverlay);
+}
+
+function switchView(v, fromHash) {
+  if (!panes[v]) return;
+  UI.view = v;
+  if (!fromHash) setHash(v);
+  for (const id in panes) panes[id].classList.toggle('show', id === v);
+  const info = VIEWS.find(x => x.id === v);
+  $('#viewTitle').textContent = info.name;
+  $('#viewBlock').textContent = info.block;
+  const content = $('.content', panes[v]);
+  if (UI.animRound && UI.animSeen[v] !== UI.animRound && !UI.preview) {
+    content.classList.remove('anim'); void content.offsetWidth; content.classList.add('anim'); UI.animSeen[v] = UI.animRound;
+  }
+  renderRail();
+  hideHover();
+  applyZoom(v);
+  requestAnimationFrame(renderOverlay);
+}
+
+/* ---------- hash routing: #prose #flow #sequence #er #api ---------- */
+function viewFromHash() { let h = ''; try { h = decodeURIComponent(location.hash.slice(1)); } catch (_) {} const x = VIEWS.find(x => x.hash === h); return x ? x.id : null; }
+function setHash(v) {
+  const h = '#' + VIEWS.find(x => x.id === v).hash;
+  if (location.hash === h) return;
+  try { history.replaceState(null, '', h); } catch (_) { try { location.hash = h; } catch (_) {} }
+}
+window.addEventListener('hashchange', () => { const v = viewFromHash(); if (v && v !== UI.view) switchView(v, true); });
+
+/* ---------- zoom: diagrams fit the width by default ---------- */
+const ZMIN = 0.25, ZMAX = 3;
+function fitScale(v) {
+  const svg = $('svg.diagram', panes[v]); if (!svg) return 1;
+  const cs = getComputedStyle(innerOf(panes[v]));
+  const avail = $('#panes').clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+  return Math.max(0.2, Math.min(1, avail / Number(svg.dataset.w)));
+}
+function applyZoom(v, anchor) {
+  if (DIAGRAM[v]) {
+    const svg = $('svg.diagram', panes[v]);
+    if (svg && panes[v].classList.contains('show')) {
+      const fit = UI.fit[v] = fitScale(v);
+      const z = UI.zoom[v] || fit;
+      const before = anchor ? svg.getBoundingClientRect() : null;
+      svg.style.width = Number(svg.dataset.w) * z + 'px';
+      svg.style.height = Number(svg.dataset.h) * z + 'px';
+      const pe = $('#panes');
+      pe.classList.toggle('zoomed', z > fit + 0.001);
+      if (before && before.width) {
+        const after = svg.getBoundingClientRect();
+        pe.scrollLeft += after.left + (anchor.x - before.left) / before.width * after.width - anchor.x;
+        pe.scrollTop += after.top + (anchor.y - before.top) / before.height * after.height - anchor.y;
+      }
+    }
+  }
+  if (v === UI.view) {
+    const zc = $('#zoom'), has = DIAGRAM[v] && $('svg.diagram', panes[v]);
+    zc.hidden = !has;
+    if (!has) $('#panes').classList.remove('zoomed');
+    else {
+      const fit = UI.fit[v] || 1, z = UI.zoom[v];
+      const zl = $('#zoomLabel');
+      zl.textContent = z ? Math.round(z * 100) + '%' : '適合 ' + Math.round(fit * 100) + '%';
+      zl.classList.toggle('fit', !z);
+      zl.title = z ? '回到適合寬度（0）' : '已經是適合寬度（0）';
+    }
+  }
+}
+let zoomRaf = 0;
+function zoomBy(f, anchor) {
+  const v = UI.view; if (!DIAGRAM[v] || !$('svg.diagram', panes[v])) return;
+  const fit = UI.fit[v] || fitScale(v), cur = UI.zoom[v] || fit;
+  let nz = Math.max(ZMIN, Math.min(ZMAX, cur * f));
+  if (Math.abs(nz - fit) < 0.03) nz = null;
+  UI.zoom[v] = nz;
+  hideHover();
+  applyZoom(v, anchor);
+  cancelAnimationFrame(zoomRaf); zoomRaf = requestAnimationFrame(() => { renderOverlay(); placePopover(); });
+}
+function zoomFit() { UI.zoom[UI.view] = null; hideHover(); applyZoom(UI.view); requestAnimationFrame(() => { renderOverlay(); placePopover(); }); }
+$('#zoom').addEventListener('click', e => {
+  const b = e.target.closest('[data-zoom]'); if (!b) return;
+  const z = b.dataset.zoom; if (z === 'in') zoomBy(1.25); else if (z === 'out') zoomBy(0.8); else zoomFit();
+});
+$('#panes').addEventListener('wheel', e => {
+  if (!(e.ctrlKey || e.metaKey) || !DIAGRAM[UI.view]) return;
+  e.preventDefault();
+  zoomBy(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.01), { x: e.clientX, y: e.clientY });
+}, { passive: false });
+
+/* ---------- top bar ---------- */
+function openComments() { return S.comments.filter(c => ['open', 'queued', 'question'].includes(c.status)); }
+function renderTop() {
+  const st = $('#status');
+  const openN = S.comments.filter(c => c.status === 'open').length;
+  $('#applyCount').textContent = openN ? String(openN) : '';
+  const ab = $('#btnApply');
+  ab.disabled = !!UI.applying;
+  $('.bl', ab).textContent = UI.applying ? '套用中…' : '套用評論';
+  if (UI.applying) {
+    if (!$('.agent', st)) {
+      st.innerHTML = `<div class="agent" role="status"><div class="agent-top"><b>agent 正在套用 ${UI.applying.batch.length} 則評論…</b><span class="agent-line" id="agentLine"></span><span class="agent-q" id="agentQ"></span></div><div class="bar"><i style="animation-duration:${UI.applying.dur}ms"></i></div></div>`;
+    }
+    const q = S.comments.filter(c => c.status === 'queued').length;
+    $('#agentQ').textContent = q ? `+${q} 排進下一輪` : '';
+    return;
+  }
+  const ni = issueCount(S.model);
+  const nc = openComments().length;
+  st.innerHTML = `<button class="stat" id="statBtn" title="跳到不一致處"><span class="ver">v${S.version}</span> · <span>${nc} 則評論</span> · ${ni ? `<span class="bad">${ni} 處不一致</span>` : '<span class="ok">✓ 全部一致</span>'}</button>`;
+  $('#statBtn').onclick = () => {
+    const i = checkIssues(S.model).find(i => !i.placeholder);
+    if (i) jumpTo(i.eid); else if (nc) { setSide('comments'); } else toast('沒有待處理的事');
+  };
+}
+
+/* ---------- rail ---------- */
+let relCounts = {};
+function renderRail() {
+  const m = UI.preview ? UI.preview.model : S.model;
+  const issueViews = new Set(checkIssues(m).map(i => viewOfEid(i.eid)));
+  const rail = $('#rail');
+  const foot = `<div class="rail-sep"></div><div class="rail-foot"><button class="verpill${UI.verFlip ? ' flip' : ''}" id="verPill" aria-haspopup="true"><b>v${UI.preview ? UI.preview.v : S.version}</b><span class="vsub">${UI.preview ? '預覽中' : '版本紀錄'}</span><span class="muted">▾</span></button>${UI.verOpen ? verMenu() : ''}</div>`;
+  rail.innerHTML = VIEWS.map(v => `<button class="vbtn${v.id === UI.view ? ' active' : ''}" data-view="${v.id}" title="${v.name} (${v.key})">${ICONS[v.id]}${issueViews.has(v.id) ? '<span class="ib" title="有不一致"></span>' : ''}<span class="vname long">${v.name}</span><span class="vname short">${v.short || v.name}</span>${relCounts[v.id] ? `<span class="rb" title="相關元素">${relCounts[v.id]}</span>` : `<kbd>${v.key}</kbd>`}</button>`).join('') + foot;
+  UI.verFlip = false;
+}
+function allVersions() {
+  const list = STATIC_VERSIONS.map(x => ({ ...x }));
+  past.forEach(r => list.push({ v: r.after.version, when: r.when, note: r.note, model: r.after.model }));
+  [...future].reverse().forEach(r => list.push({ v: r.after.version, when: r.when, note: r.note, model: r.after.model, undone: true }));
+  return list.reverse();
+}
+function verMenu() {
+  const cur = UI.preview ? UI.preview.v : S.version;
+  return `<div class="popmenu" id="verMenu" role="menu">${allVersions().map(x => `<button class="vitem${x.v === cur ? ' cur' : ''}${x.undone ? ' undone' : ''}" data-ver="${x.v}" role="menuitem"><b>v${x.v}</b><span><div class="vt">${esc(x.note)}${x.v === S.version && !x.undone ? '<span class="vtag">目前</span>' : ''}${x.undone ? '<span class="vtag">已撤銷</span>' : ''}${x.v === HANDOFF_BASE ? '<span class="vtag">上次 handoff</span>' : ''}</div><div class="vw">${esc(x.when)}</div></span></button>`).join('')}</div>`;
+}
+
+/* ---------- preview banner ---------- */
+function renderBanner() {
+  const b = $('#previewBanner');
+  if (!UI.preview) { b.hidden = true; return; }
+  b.hidden = false;
+  b.innerHTML = `<span>👁</span><span>正在預覽 <b>v${UI.preview.v}</b> · 唯讀 — ${esc(UI.preview.note)}（${esc(UI.preview.when)}）</span><button class="btn" id="exitPreview">回到 v${S.version}</button>`;
+  $('#exitPreview').onclick = exitPreview;
+}
+function previewVersion(v) {
+  UI.verOpen = false;
+  if (v === S.version && !future.some(r => r.after.version === v && false)) { exitPreview(); return; }
+  const x = allVersions().find(x => x.v === v); if (!x) return;
+  setCommenting(false);
+  UI.preview = { v: x.v, model: x.model, note: x.note, when: x.when };
+  clearRel(); renderAll();
+}
+function exitPreview() { if (!UI.preview) return; UI.preview = null; renderAll(); }
+
+/* ---------- strips: first-run coach, comment-mode bar, highlight clear ---------- */
+function renderCoach() {
+  const c = $('#coach'); const show = !UI.coachOff && !UI.commenting && !UI.preview;
+  c.hidden = !show; if (!show || c.dataset.on) return;
+  c.dataset.on = '1';
+  c.innerHTML = `<span><span class="lead">第一次用？</span> <span class="step"><span class="only-key">按 <kbd>C</kbd></span><span class="only-touch">點「✎ 評論」</span></span> <span class="arr">→</span> <span class="step">點一個元素或拖一塊區域，寫一句話</span> <span class="arr">→</span> <span class="step"><span class="only-key">按 <kbd>A</kbd></span><span class="only-touch">點「套用評論」</span>讓 agent 套用</span></span><button class="btn sm" data-coach-off title="之後按 ? 可以再看">知道了</button>`;
+}
+function dismissCoach() { UI.coachOff = true; store.set('dl-hint', 'off'); renderCoach(); }
+function renderModeBar() {
+  const b = $('#modeBar'); b.hidden = !UI.commenting;
+  if (!UI.commenting) return;
+  b.innerHTML = `<span><b>✎ 評論模式</b> — 點一個元素或拖一塊區域，寫一句話<span class="only-key">按 <kbd>Enter</kbd></span>，可以連續圈。${UI.applying ? ' <span class="q">agent 套用中，新評論會排進下一輪。</span>' : ''}</span><button class="btn sm" data-mode-exit>離開 <kbd class="only-key">Esc</kbd></button>`;
+}
+function renderMarks() { $('#btnClearMarks').hidden = UI.preview || !Object.keys(S.diff).length; }
+function clearMarks() {
+  S.diff = {}; UI.marksCleared = true;
+  UI.ghosts.forEach(g => { if (g.node) g.node.remove(); if (g.tag) g.tag.remove(); });
+  renderAll(); toast('已清除標示 · 本輪改動仍可點選跳過去');
+}
+
+/* ---------- side panel ---------- */
+function setSide(t) { UI.side = t; renderSide(); }
+function renderSide() {
+  $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === UI.side));
+  $('#tcComments').textContent = S.comments.filter(c => c.status !== 'applied').length;
+  $('#tcChanges').textContent = S.changes.filter(c => c.kind !== 'question').length;
+  const body = $('#sideBody');
+  body.innerHTML = UI.side === 'comments' ? commentsHTML() : changesHTML();
+}
+function cardHTML(c) {
+  const statusPill = { open: '<span class="pill open">待套用</span>', queued: '<span class="pill queued">下一輪</span>', applying: '<span class="pill">套用中…</span>', applied: `<span class="pill">已套用 · v${c.appliedIn || ''}</span>`, question: '<span class="pill">等你回覆</span>' }[c.status] || '';
+  if (c.status === 'question') {
+    return `<div class="card qcard${UI.focusComment === c.id ? ' focus' : ''}" data-cid="${c.id}"><div class="card-h"><span class="num q">?</span><span class="tgt" title="${esc(c.label)}">${esc(c.label)}</span></div>
+      <div class="qh">agent 的問題（沒有改動）</div><div class="card-t">${esc(c.question)}</div>
+      <div class="card-f">你的評論 #${c.n}：「${esc(trunc(c.text, 26))}」</div>
+      <input data-reply="${c.id}" placeholder="回覆後排進下一輪，Enter 送出"></div>`;
+  }
+  return `<div class="card${UI.focusComment === c.id ? ' focus' : ''}${c.status === 'queued' ? ' is-queued' : ''}" data-cid="${c.id}"><div class="card-h"><span class="num${c.status === 'applied' ? ' done' : c.status === 'queued' ? ' qd' : ''}">${c.n}</span><span class="tgt" title="${esc(c.label)}">${esc(c.label)}</span></div>
+    <div class="card-t" data-text="${c.id}">${esc(c.text)}</div>
+    <div class="card-f">${statusPill}<span>${esc(c.at)}</span><span class="sp"></span>${c.status === 'open' || c.status === 'queued' ? `<button class="lnk" data-edit="${c.id}">編輯</button><button class="lnk" data-del="${c.id}">刪除</button>` : ''}</div></div>`;
+}
+function commentsHTML() {
+  const live = S.comments.filter(c => c.status !== 'applied');
+  const done = S.comments.filter(c => c.status === 'applied');
+  let s = '';
+  if (!live.length) s += `<div class="empty-note">${done.length ? '這一輪的評論都套用了 ✓<br>' : ''}按 <kbd>C</kbd>，點一個元素或拖一塊區域，<br>留一句話。</div>`;
+  else {
+    const groups = [['applying', 'agent 套用中'], ['question', 'agent 的問題'], ['open', '待套用'], ['queued', '排進下一輪']].map(([st, h]) => [h, live.filter(c => c.status === st)]).filter(g => g[1].length);
+    groups.forEach(([h, list]) => { if (groups.length > 1) s += `<div class="sec-h">${h} · ${list.length}</div>`; s += list.map(cardHTML).join(''); });
+  }
+  if (done.length) s += `<details class="applied"><summary>已套用 ${done.length} 則 ▸</summary>${done.map(cardHTML).join('')}</details>`;
+  return s;
+}
+const KIND_WORD = { new: '新增', mod: '修改', del: '刪除', question: 'agent 有問題' };
+function changesHTML() {
+  if (!S.changes.length) {
+    if (future.length) return `<div class="empty-note">已撤銷 v${future[future.length - 1].after.version}，回到 v${S.version}。<br><br><button class="btn" data-act="redo">重做 v${future[future.length - 1].after.version} <kbd>⇧Z</kbd></button></div>`;
+    return `<div class="empty-note">還沒有套用過。<br>圈好評論後按「套用評論」，<br>改了什麼會列在這裡。</div>`;
+  }
+  const n = S.changes.filter(c => c.kind !== 'question').length;
+  const marks = Object.keys(S.diff).length;
+  let s = `<div class="ch-head"><b>v${S.roundFrom} → v${S.version}</b><span class="muted small">${n} 處改動</span><span class="sp"></span><button class="btn sm" data-act="undo">撤銷這一輪 <kbd>Z</kbd></button>${future.length ? `<button class="btn sm" data-act="redo">重做 <kbd>⇧Z</kbd></button>` : ''}</div>`;
+  if (!marks && UI.marksCleared) s += `<div class="ch-cleared">圖上的標示已清除；點下面的項目仍會跳過去並閃一下。</div>`;
+  const groups = {};
+  S.changes.forEach(c => (groups[c.src] = groups[c.src] || []).push(c));
+  for (const src in groups) {
+    const cm = S.comments.find(c => c.id === src);
+    s += `<div class="ch-group"><div class="ch-src"><span class="num${cm && cm.status === 'question' ? ' q' : ''}">${cm ? cm.n : '·'}</span><span>${cm ? esc(cm.text) : ''}</span></div>`;
+    groups[src].forEach((c, i) => {
+      const k = KIND_WORD[c.kind];
+      const lab = c.label || fullLabel(c.eid);
+      s += `<button class="ch ${c.kind}${UI.hit === c.eid ? ' hit' : ''}" data-jump="${esc(c.eid)}" data-kind="${c.kind}" style="animation-delay:${i * 40}ms"><span class="bar2"></span><span class="k">${k}</span><span class="w" title="${esc(lab)}">${esc(lab)}</span>${c.collateral ? '<span class="co" title="為了保持一致而連帶修改">連帶</span>' : ''}</button>`;
+    });
+    s += '</div>';
+  }
+  return s;
+}
+
+/* ================= overlay: dots, hover, fx ================= */
+function visibleComments() { return UI.preview ? [] : S.comments.filter(c => ['open', 'queued', 'question', 'applying'].includes(c.status)); }
+function innerOf(pane) { return $('.pane-inner', pane); }
+function relRect(el, inner) { const r = el.getBoundingClientRect(), b = inner.getBoundingClientRect(); return { x: r.left - b.left, y: r.top - b.top, w: r.width, h: r.height }; }
+// where a comment dot sits: beside an arrow's label (not its bounding-box corner), else the element's top-right corner
+function dotSpot(el, inner) {
+  const isLine = el.matches('.msg,.edge,.rel');
+  const lbl = isLine ? $('text.lbl', el) : null;
+  if (lbl) { const r = relRect(lbl, inner); return { x: r.x + r.w + 6, y: r.y + r.h / 2 - 11 }; }
+  const r = relRect(el, inner);
+  if (isLine) return { x: r.x + r.w / 2 - 11, y: r.y + r.h / 2 - 28 };
+  return { x: r.x + r.w - 10, y: r.y - 10 };
+}
+function renderOverlay() {
+  const pane = curPane(), inner = innerOf(pane), ov = $('.overlay', pane);
+  $$('.cdot', ov).forEach(n => n.remove());
+  const iw = inner.scrollWidth;
+  const counts = {};
+  visibleComments().forEach(c => {
+    const eid = c.targets.find(t => findEl(pane, t)); if (!eid) return;
+    const p = dotSpot(findEl(pane, eid), inner);
+    const k = counts[eid] = (counts[eid] || 0) + 1;
+    const d = document.createElement('button');
+    d.className = 'cdot' + (c.status === 'question' ? ' q' : '') + (c.status === 'queued' ? ' queued' : '') + (c.status === 'applying' ? ' applying' : '') + (UI.fresh === c.id ? ' fresh' : '') + (UI.pop && UI.pop.edit === c.id ? ' editing' : '');
+    d.textContent = c.status === 'question' ? '?' : c.n;
+    d.dataset.cid = c.id;
+    d.title = `#${c.n} ${c.text}` + (c.status === 'open' || c.status === 'queued' ? '（點一下編輯）' : '');
+    d.style.left = Math.max(2, Math.min(p.x + (k - 1) * 24, iw - 26)) + 'px';
+    d.style.top = Math.max(p.y, 2) + 'px';
+    ov.appendChild(d);
+  });
+  UI.fresh = null;
+  drawGhosts(pane, inner, ov);
+  // resolved inconsistency fx (once per pane per round)
+  UI.fx.forEach(f => {
+    const key = f.eid + '|' + UI.animRound;
+    if (UI.fxSeen[key]) return;
+    const el = findEl(pane, f.eid) || (f.alt && findEl(pane, f.alt)); if (!el) return;
+    UI.fxSeen[key] = true;
+    const r = relRect(el, inner);
+    const dot = document.createElement('div'); dot.className = 'fx-bad';
+    dot.style.left = (r.x + r.w - 6) + 'px'; dot.style.top = (r.y + 4) + 'px';
+    const ok = document.createElement('div'); ok.className = 'fx-ok'; ok.textContent = '✓ 已一致';
+    ok.style.left = Math.min(r.x + r.w + 8, iw - 90) + 'px'; ok.style.top = (r.y - 6) + 'px';
+    ov.append(dot, ok);
+    setTimeout(() => { dot.remove(); ok.remove(); }, 4000);
+  });
+}
+function hoverBox() { const ov = $('.overlay', curPane()); let h = $('.hoverbox', ov); if (!h) { h = document.createElement('div'); h.className = 'hoverbox'; ov.appendChild(h); } return h; }
+function showHoverOn(el, soft) {
+  const inner = innerOf(curPane()); const r = relRect(el, inner); const h = hoverBox();
+  h.classList.toggle('soft', !!soft);
+  Object.assign(h.style, { left: (r.x - 4) + 'px', top: (r.y - 4) + 'px', width: (r.w + 8) + 'px', height: (r.h + 8) + 'px', display: 'block' });
+}
+function hideHover() { $$('.hoverbox').forEach(h => h.style.display = 'none'); }
+
+/* deletion ghosts: the removed element shows as a dashed, struck-through ghost for a few seconds, then fades */
+function captureGhost(eid, round) {
+  const view = viewOfEid(eid), el = findEl(panes[view], eid); if (!el) return null;
+  const html = el.outerHTML.replace(/ data-eid=/g, ' data-geid=').replace(/ style="--i:\d+"/g, '');
+  const g = { eid, view, key: round + '|' + eid, label: fullLabel(eid) };
+  if (el instanceof SVGElement) {
+    const svg = el.ownerSVGElement;
+    return Object.assign(g, { kind: 'svg', html, w: Number(svg.dataset.w), h: Number(svg.dataset.h), narrow: UI.narrow });
+  }
+  let prev = el.previousElementSibling; while (prev && !prev.dataset.eid) prev = prev.previousElementSibling;
+  const parent = el.parentElement && el.parentElement.closest('[data-eid]');
+  return Object.assign(g, { kind: 'html', html, prev: prev && prev.dataset.eid, parent: parent && parent.dataset.eid });
+}
+function drawGhosts(pane, inner, ov) {
+  if (UI.preview) return;
+  UI.ghosts.forEach(g => {
+    if (g.view !== UI.view || UI.ghostSeen[g.key]) return;
+    if (g.kind === 'svg') {
+      const svg = $('svg.diagram', pane); if (!svg || g.narrow !== UI.narrow) return;
+      UI.ghostSeen[g.key] = true;
+      const r = relRect(svg, inner), sc = r.w / Number(svg.dataset.w);
+      const gs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      gs.setAttribute('class', 'diagram ghost-svg'); gs.setAttribute('viewBox', `0 0 ${g.w} ${g.h}`); gs.setAttribute('aria-hidden', 'true');
+      Object.assign(gs.style, { left: r.x + 'px', top: r.y + 'px', width: g.w * sc + 'px', height: g.h * sc + 'px' });
+      gs.innerHTML = g.html; ov.appendChild(gs);
+      g.node = gs; g.tag = null;
+      if (!g.collateral) {
+      const bb = gs.firstElementChild.getBBox();
+      const tag = document.createElement('div'); tag.className = 'ghost-tag'; tag.textContent = '已刪除';
+      ov.appendChild(tag);
+      const tw0 = tag.offsetWidth, th0 = tag.offsetHeight;
+      const lx = r.x + bb.x * sc - tw0 - 6;
+      Object.assign(tag.style, { left: (lx >= 2 ? lx : Math.min(r.x + (bb.x + bb.width) * sc + 6, inner.scrollWidth - tw0 - 2)) + 'px', top: Math.max(2, r.y + (bb.y + bb.height / 2) * sc - th0 / 2) + 'px' });
+      g.tag = tag;
+      }
+    } else {
+      const content = $('.content', pane);
+      const prev = g.prev && findEl(pane, g.prev), parent = g.parent && findEl(pane, g.parent);
+      if (!prev && !parent) return;
+      UI.ghostSeen[g.key] = true;
+      const t = document.createElement('template'); t.innerHTML = g.html.trim();
+      const node = t.content.firstElementChild; node.classList.add('ghost-html'); node.classList.remove('st-new', 'st-mod', 'rel', 'pinsrc');
+      node.style.maxHeight = '600px';
+      if (prev && content.contains(prev)) prev.after(node); else parent.prepend(node);
+      g.node = node; g.tag = null;
+    }
+    setTimeout(() => { if (g.node) g.node.remove(); if (g.tag) g.tag.remove(); }, 4800);
+  });
+}
+function jumpGhost(eid) {
+  const g = UI.ghosts.find(x => x.eid === eid);
+  const ch = S.changes.find(c => c.eid === eid && c.kind === 'del');
+  if (!g) { toast('已刪除：' + (ch ? ch.label : eid)); return; }
+  if (UI.view !== g.view) switchView(g.view);
+  if (g.node) g.node.remove(); if (g.tag) g.tag.remove();
+  delete UI.ghostSeen[g.key];
+  requestAnimationFrame(() => {
+    renderOverlay();
+    const n = g.tag || g.node;
+    if (n && n.isConnected) n.scrollIntoView({ block: 'center', inline: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+    else toast('已刪除：' + g.label);
+  });
+}
+function pulse(el) {
+  const pane = curPane(); const inner = innerOf(pane); const r = relRect(el, inner);
+  const p = document.createElement('div'); p.className = 'fx-pulse';
+  Object.assign(p.style, { left: (r.x - 6) + 'px', top: (r.y - 6) + 'px', width: (r.w + 12) + 'px', height: (r.h + 12) + 'px' });
+  $('.overlay', pane).appendChild(p); setTimeout(() => p.remove(), 2300);
+}
+function jumpTo(eid) {
+  if (UI.side === 'changes' && S.changes.some(c => c.eid === eid)) { UI.hit = eid; $$('.ch').forEach(b => b.classList.toggle('hit', b.dataset.jump === eid)); }
+  const info = REG[eid];
+  if (!info) { toast('這個元素在目前版本裡不存在'); return; }
+  if (UI.view !== info.view) switchView(info.view);
+  requestAnimationFrame(() => {
+    const el = findEl(curPane(), eid); if (!el) return;
+    const op = el.closest('.op'); if (op && op.classList.contains('collapsed')) { UI.collapsed.delete(op.dataset.eid.slice(4)); op.classList.remove('collapsed'); }
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+    setTimeout(() => { pulse(el); renderOverlay(); }, reduced() ? 0 : 320);
+  });
+}
+
+/* ================= related (cross-view) ================= */
+function applyRel(eid) {
+  const src = eid !== undefined ? eid : UI.pinned;
+  const key = (src || '') + '|' + (UI.pinned || '') + '|' + !!UI.preview;
+  if (key === UI.relKey) return;
+  UI.relKey = key;
+  $$('.el.rel,.el.pinsrc').forEach(e => e.classList.remove('rel', 'pinsrc'));
+  relCounts = {};
+  const hint = $('#relHint');
+  const hide = () => { hint.hidden = true; hint.dataset.html = ''; };
+  if (!src || UI.preview) { hide(); renderRailBadges(); return; }
+  if (UI.pinned) for (const v in panes) { const el = findEl(panes[v], UI.pinned); if (el) el.classList.add('pinsrc'); }
+  const rel = relatedOf(src, S.model);
+  rel.forEach(r => { for (const v in panes) { const el = findEl(panes[v], r); if (el) el.classList.add('rel'); } const v = viewOfEid(r); if (v !== viewOfEid(src)) relCounts[v] = (relCounts[v] || 0) + 1; });
+  renderRailBadges();
+  if (!Object.keys(relCounts).length) { hide(); return; }
+  const pinned = UI.pinned === src;
+  const btns = VIEWS.filter(v => relCounts[v.id]).map(v => `<button class="rc" data-relview="${v.id}">${v.name} ${relCounts[v.id]}</button>`).join('');
+  const html = pinned
+    ? `<span title="已釘選">📌</span><span class="pl" title="${esc(fullLabel(src))}">${esc(REG[src] ? REG[src].label : src)}</span><span class="muted">相關</span>${btns}<button class="x" data-relclose title="取消釘選（Esc）">✕ 取消釘選</button>`
+    : `<span class="muted">相關</span>${btns}<span class="muted small">點一下釘選</span>`;
+  hint.classList.toggle('pinned', pinned);
+  if (hint.hidden) { hint.hidden = false; hint.classList.remove('in'); void hint.offsetWidth; hint.classList.add('in'); }
+  if (hint.dataset.html !== html) { hint.innerHTML = html; hint.dataset.html = html; }
+}
+// hover hints wait a beat before showing and before hiding, so moving across the diagram does not make them blink
+let relT = 0;
+function scheduleRel(eid) {
+  if (UI.pinned || UI.commenting) return;
+  clearTimeout(relT);
+  const has = eid && !UI.preview && relatedOf(eid, S.model).length;
+  if (has) relT = setTimeout(() => applyRel(eid), $('#relHint').hidden ? 120 : 40);
+  else relT = setTimeout(() => applyRel(null), 280);
+}
+let railKey = '';
+function renderRailBadges() { const k = JSON.stringify(relCounts); if (k !== railKey) { railKey = k; renderRail(); } }
+function clearRel() { UI.pinned = null; clearTimeout(relT); applyRel(null); }
+
+/* ================= comment mode ================= */
+function setCommenting(on) {
+  if (on && UI.preview) { toast('預覽舊版本時不能留評論'); return; }
+  if (UI.commenting === on) return;
+  UI.commenting = on;
+  document.body.classList.toggle('commenting', on);
+  $('#btnComment').classList.toggle('on', on);
+  if (on) { clearTimeout(relT); if (!UI.pinned) applyRel(null); }
+  if (!on) { closePopover(); hideHover(); }
+  renderModeBar(); renderCoach();
+}
+const panesEl = $('#panes');
+let drag = null;
+panesEl.addEventListener('pointerdown', e => {
+  if (!UI.commenting || e.button !== 0) return;
+  if (e.target.closest('.cdot')) return;
+  const inner = innerOf(curPane());
+  drag = { x0: e.clientX, y0: e.clientY, moved: false, inner, box: null };
+  e.preventDefault();
+});
+window.addEventListener('pointermove', e => {
+  if (drag) {
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.moved && Math.hypot(dx, dy) > 6) { if (UI.pop) commitOrClose(); drag.moved = true; drag.box = document.createElement('div'); drag.box.className = 'selbox'; $('.overlay', curPane()).appendChild(drag.box); hideHover(); }
+    if (drag.moved) {
+      const b = drag.inner.getBoundingClientRect();
+      const l = Math.min(e.clientX, drag.x0) - b.left, t = Math.min(e.clientY, drag.y0) - b.top;
+      Object.assign(drag.box.style, { left: l + 'px', top: t + 'px', width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px' });
+    }
+    return;
+  }
+  if (e.target.closest && e.target.closest('#relHint')) { clearTimeout(relT); return; }
+  if (!panesEl.contains(e.target)) { if (UI.hoverEid) { UI.hoverEid = null; if (!UI.pop) hideHover(); scheduleRel(null); } return; }
+  const el = e.target.closest('[data-eid]');
+  const eid = el ? el.dataset.eid : null;
+  if (eid === UI.hoverEid) return;
+  UI.hoverEid = eid;
+  if (UI.commenting) { if (UI.pop) return; if (el) showHoverOn(el); else hideHover(); }
+  else scheduleRel(eid);
+});
+window.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (!d.moved) {
+    const el = e.target.closest && e.target.closest('[data-eid]');
+    if (UI.pop) commitOrClose();
+    if (el && curPane().contains(el)) openPopover([el.dataset.eid], el);
+    return;
+  }
+  const sel = { l: Math.min(e.clientX, d.x0), r: Math.max(e.clientX, d.x0), t: Math.min(e.clientY, d.y0), b: Math.max(e.clientY, d.y0) };
+  const hits = $$('[data-eid]', curPane()).filter(el => { const r = el.getBoundingClientRect(); const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2; return cx >= sel.l && cx <= sel.r && cy >= sel.t && cy <= sel.b; });
+  const top = hits.filter(el => !hits.some(o => o !== el && o.contains(el)));
+  if (!top.length) { d.box.remove(); toast('這塊區域裡沒有元素'); return; }
+  UI.selBox = d.box;
+  openPopover(top.map(el => el.dataset.eid), d.box);
+});
+panesEl.addEventListener('pointerleave', () => { if (UI.commenting && !drag) hideHover(); });
+
+function targetLabel(targets) {
+  if (targets.length === 1) return fullLabel(targets[0]);
+  const v = REG[targets[0]] ? VNAME[REG[targets[0]].view] : '';
+  const names = targets.slice(0, 2).map(t => REG[t] ? REG[t].label : t).join('、');
+  return `${v} · ${targets.length} 個元素（${names}${targets.length > 2 ? '…' : ''}）`;
+}
+// anchor = the clicked element (or the drag box); the popover goes below, above, or beside it — never on top of it
+function openPopover(targets, anchor, editId) {
+  const p = $('#popover');
+  const c = editId ? S.comments.find(x => x.id === editId) : null;
+  UI.pop = { targets, anchor, rect: anchor.getBoundingClientRect(), edit: c ? c.id : null };
+  $('#popKind').textContent = c ? `編輯 #${c.n}` : '新評論';
+  $('#popTarget').textContent = c ? c.label : targetLabel(targets);
+  const ta = $('#popText'); ta.value = c ? c.text : ''; ta.classList.remove('need');
+  ta.placeholder = '這裡要怎麼改？打字，或按 🎤 示範口述';
+  $('#popDel').hidden = !c;
+  $('#popSave').textContent = c ? '更新' : '儲存';
+  $('#popHint').innerHTML = UI.applying && !c ? '套用中 · 這則排進下一輪' : '<span class="only-key">Enter 儲存 · Esc 取消</span>';
+  stopDictation();
+  p.hidden = false; p.classList.remove('shake');
+  placePopover();
+  const el = targets.length === 1 && findEl(curPane(), targets[0]);
+  if (el) showHoverOn(el); else hideHover();
+  $$('.cdot').forEach(d => d.classList.toggle('editing', !!c && d.dataset.cid === c.id));
+  setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
+}
+function placePopover() {
+  const p = $('#popover'); if (p.hidden || !UI.pop) return;
+  const a = UI.pop.anchor;
+  const r = a && a.isConnected ? a.getBoundingClientRect() : UI.pop.rect;
+  const M = 12, G = 10, vw = document.documentElement.clientWidth, vh = innerHeight;
+  const pw = p.offsetWidth, ph = p.offsetHeight;
+  const clampX = x => Math.max(M, Math.min(x, vw - pw - M)), clampY = y => Math.max(M, Math.min(y, vh - ph - M));
+  let left, top;
+  if (vh - r.bottom - M >= ph + G) { top = r.bottom + G; left = clampX(r.left); }
+  else if (r.top - M >= ph + G) { top = r.top - ph - G; left = clampX(r.left); }
+  else if (vw - r.right - M >= pw + G) { left = r.right + G; top = clampY(r.top); }
+  else if (r.left - M >= pw + G) { left = r.left - pw - G; top = clampY(r.top); }
+  else { left = clampX(r.left); top = (vh - r.bottom) > r.top ? vh - ph - M : M; }
+  p.style.left = left + 'px'; p.style.top = top + 'px';
+}
+function closePopover(keepSel) {
+  $('#popover').hidden = true; UI.pop = null; stopDictation();
+  if (!keepSel && UI.selBox) { UI.selBox.remove(); UI.selBox = null; }
+  $$('.cdot.editing').forEach(d => d.classList.remove('editing'));
+  hideHover();
+}
+// clicking elsewhere keeps what you typed: a non-empty draft is saved, an empty one is dropped
+function commitOrClose() {
+  if (!UI.pop) return;
+  const text = $('#popText').value.trim();
+  const c = UI.pop.edit && S.comments.find(x => x.id === UI.pop.edit);
+  if (text && (!c || c.text !== text)) saveComment(); else closePopover();
+}
+function saveComment() {
+  if (!UI.pop) return;
+  const ta = $('#popText'), text = ta.value.trim();
+  if (!text) {
+    ta.classList.add('need'); ta.placeholder = '先寫一句話，或按 Esc 取消';
+    const p = $('#popover'); p.classList.remove('shake'); void p.offsetWidth; p.classList.add('shake');
+    ta.focus(); return;
+  }
+  if (UI.pop.edit) {
+    const c = S.comments.find(x => x.id === UI.pop.edit);
+    closePopover();
+    if (c) { c.text = text; UI.focusComment = c.id; toast(`已更新評論 #${c.n}`); }
+    renderTop(); renderSide(); renderOverlay();
+    return;
+  }
+  const c = { id: 'c' + Date.now(), n: S.nextN++, targets: UI.pop.targets, label: targetLabel(UI.pop.targets), text, status: UI.applying ? 'queued' : 'open', at: nowHM() };
+  S.comments.push(c);
+  UI.fresh = c.id; UI.focusComment = c.id;
+  closePopover();
+  UI.side = 'comments';
+  renderTop(); renderSide(); renderOverlay();
+  focusCard(c.id);
+  if (UI.applying) toast(`評論 #${c.n} 已排進下一輪`);
+}
+function focusCard(id) {
+  const card = $(`.card[data-cid="${id}"]`);
+  if (card && !phoneLayout()) card.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+}
+function deleteComment(id) {
+  const c = S.comments.find(x => x.id === id); if (!c) return;
+  S.comments = S.comments.filter(x => x.id !== id);
+  renderTop(); renderSide(); renderOverlay(); toast(`已刪除評論 #${c.n}`);
+}
+$('#popSave').onclick = saveComment;
+$('#popDel').onclick = () => { const id = UI.pop && UI.pop.edit; closePopover(); deleteComment(id); };
+$('#popText').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveComment(); }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePopover(); }
+});
+$('#popText').addEventListener('input', e => e.target.classList.remove('need'));
+$('#panes').addEventListener('scroll', () => placePopover(), { passive: true });
+window.addEventListener('scroll', () => placePopover(), { passive: true });
+
+/* dictation (simulated) */
+let dictTimer = null;
+function cannedFor(eid) {
+  if (eid.startsWith('seq:actor:')) return '這個角色要拆成前台與後台';
+  if (eid.startsWith('seq:')) return '這一步逾時超過 3 秒就回錯誤，App 要能重試';
+  if (eid.startsWith('flow:')) return '這一步之後要寄確認信給使用者';
+  if (/^er:[^.]+$/.test(eid)) return '這張表要加 updated_at 欄位';
+  if (eid.startsWith('er:')) return '這個欄位要加唯一索引';
+  if (eid.startsWith('api:')) return '查詢太頻繁時回 429';
+  return '這段要補充取消預約的規則';
+}
+function stopDictation() { clearInterval(dictTimer); dictTimer = null; $('#popMic').classList.remove('rec'); }
+$('#popMic').onclick = () => {
+  if (dictTimer) { stopDictation(); return; }
+  if (!UI.pop) return;
+  const target = [...cannedFor(UI.pop.targets[0])]; const ta = $('#popText');
+  ta.value = ''; let i = 0; $('#popMic').classList.add('rec');
+  dictTimer = setInterval(() => { ta.value += target[i++] || ''; if (i >= target.length) { stopDictation(); ta.focus(); } }, reduced() ? 1 : 55);
+};
+
+/* ================= apply (agent simulation) ================= */
+function isQuestion(c) { return !c.answered && (/[?？]\s*$/.test(c.text) || /嗎/.test(c.text)); }
+function planLines(batch) {
+  const L = [`讀取 design.md（v${S.version}）`];
+  batch.forEach(c => {
+    L.push(`讀取 ${blockOf(c.targets[0])}（評論 #${c.n}）`);
+    if (c.seed === 'A') L.push('修改 sequence:booking', '修改 openapi:api', '修改 flow:user-booking', '修改 原文');
+    else if (c.seed === 'B') L.push('修改 erd:core', '修改 sequence:booking');
+    else if (isQuestion(c)) L.push(`評論 #${c.n} 有疑問 → 回寫成問題`);
+    else if (wantsDelete(c)) [...new Set(c.targets.map(blockOf))].forEach(b => L.push(`刪除 ${b} 裡被圈到的元素`));
+    else [...new Set(c.targets.map(blockOf))].forEach(b => L.push(`修改 ${b}`));
+  });
+  L.push('一致性檢查…', `寫入快照 .history/${S.version}.md`);
+  return [...new Set(L)];
+}
+function startApply() {
+  if (UI.preview) { toast('預覽中不能套用，先回到目前版本'); return; }
+  if (UI.applying) return;
+  const batch = S.comments.filter(c => c.status === 'open');
+  if (!batch.length) { toast(S.comments.some(c => c.status === 'question') ? '還有 agent 的問題等你回覆' : '沒有待套用的評論 — 按 C 圈一個元素留言'); return; }
+  closePopover();
+  const before = clone(S);
+  const lines = planLines(batch);
+  const dur = reduced() ? 600 : 2600;
+  UI.applying = { batch: batch.map(c => c.id), before, dur };
+  batch.forEach(c => c.status = 'applying');
+  renderTop(); renderSide(); renderOverlay(); renderModeBar();
+  const step = dur / lines.length;
+  lines.forEach((l, i) => setTimeout(() => { const el = $('#agentLine'); if (el) { el.textContent = l; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; } }, i * step));
+  setTimeout(finishApply, dur + 120);
+}
+function findModelEl(m, eid) {
+  const [kind, rest] = [eid.split(':')[0], eid.slice(eid.indexOf(':') + 1)];
+  if (kind === 'prose') return m.prose.find(p => p.id === rest);
+  if (kind === 'flow') { if (rest.startsWith('e:')) { const [f, t] = rest.slice(2).split('-'); return m.flow.edges.find(e => e.from === f && e.to === t); } return m.flow.nodes.find(n => n.id === rest); }
+  if (kind === 'seq') { if (rest.startsWith('actor:')) return m.seq.actors.find(a => a.id === rest.slice(6)); if (rest.startsWith('alt:')) return findSeq(m, rest.slice(4)); return findSeq(m, rest); }
+  if (kind === 'er') { if (rest.startsWith('rel:')) return m.er.rels.find(r => r.id === rest.slice(4)); const [t, f] = rest.split('.'); const tb = m.er.tables.find(x => x.id === t); return f ? tb && tb.fields.find(x => x.name === f) : tb; }
+  if (kind === 'api') { if (rest.startsWith('missing:')) return null; const [o, code] = rest.split('@'); const op = m.api.ops.find(x => x.id === o); return code ? op && op.responses.find(r => String(r.code) === code) : op; }
+  return null;
+}
+function scriptA(m, c, ch) {
+  const src = c.id; const add = (eid, kind, collateral) => ch.push({ eid, kind, src, collateral: !!collateral });
+  const items = m.seq.items;
+  const i2 = items.findIndex(x => x.id === 'm2');
+  if (i2 >= 0 && !findSeq(m, 'm2a')) {
+    items.splice(i2 + 1, 0, { id: 'm2a', from: 'api', to: 'db', label: 'select seats' }, { id: 'm2b', from: 'db', to: 'api', label: 'seats, booked', ret: true });
+    add('seq:m2a', 'new'); add('seq:m2b', 'new');
+  }
+  const m4 = findSeq(m, 'm4'); if (m4) { m4.sub = '伺服器端再確認一次名額'; add('seq:m4', 'mod'); }
+  const i5 = items.findIndex(x => x.id === 'm5');
+  if (i5 >= 0) {
+    const tail = items.splice(i5);
+    items.push({ id: 'alt1', type: 'alt', branches: [
+      { cond: '名額已滿', items: [{ id: 'm9', from: 'api', to: 'app', label: '409 Conflict', ret: true }, { id: 'm10', from: 'app', to: 'user', label: '提示改選時段' }] },
+      { cond: 'else', items: tail }] });
+    add('seq:alt:alt1', 'new'); add('seq:m9', 'new'); add('seq:m10', 'new');
+  }
+  if (!m.api.ops.find(o => o.id === 'getSeats')) {
+    m.api.ops.splice(1, 0, { id: 'getSeats', method: 'GET', path: '/classes/{id}/seats', summary: '查詢某堂課的剩餘名額', tables: ['classes', 'bookings'],
+      params: [{ name: 'id', in: 'path', type: 'integer' }], body: null,
+      responses: [{ code: 200, desc: '{ seats_left }' }, { code: 404, desc: '課程不存在', when: '課程不存在' }] });
+    add('api:getSeats', 'new', true);
+  }
+  const pb = m.api.ops.find(o => o.id === 'postBookings');
+  if (pb && !pb.responses.find(r => r.code === 409)) { pb.responses.push({ code: 409, desc: '名額已滿（Conflict）', when: '名額滿' }); add('api:postBookings', 'mod', true); add('api:postBookings@409', 'new', true); }
+  if (!m.flow.nodes.find(n => n.id === 'full')) {
+    m.flow.nodes.push({ id: 'full', label: '名額已滿 → 提示改選時段', kind: 'branch', col: 3, row: 1, w: 212 });
+    m.flow.edges.push({ from: 'submit', to: 'full', label: '已滿' }, { from: 'full', to: 'pick', label: '改選時段', back: true });
+    const e = m.flow.edges.find(e => e.from === 'submit' && e.to === 'done'); if (e) { e.label = '有名額'; add('flow:e:submit-done', 'mod', true); }
+    add('flow:full', 'new', true); add('flow:e:submit-full', 'new', true); add('flow:e:full-pick', 'new', true);
+  }
+  const ip = m.prose.findIndex(p => p.id === 'p-sys');
+  if (ip >= 0 && !m.prose.find(p => p.id === 'p-seats')) {
+    m.prose.splice(ip + 1, 0, { id: 'p-seats', kind: 'p', text: '送出預約時，Booking API 會在伺服器端再確認一次名額；名額已滿就回 409，App 提示使用者改選其他時段，不會建立預約。' });
+    add('prose:p-seats', 'new', true);
+  }
+}
+function scriptB(m, c, ch) {
+  const src = c.id; const add = (eid, kind, collateral) => ch.push({ eid, kind, src, collateral: !!collateral });
+  const t = m.er.tables.find(x => x.id === 'bookings');
+  if (t && !t.fields.find(f => f.name === 'status')) {
+    t.fields.splice(4, 0, { name: 'status', type: 'enum', values: ['pending', 'confirmed', 'cancelled'], default: 'pending' });
+    add('er:bookings', 'mod'); add('er:bookings.status', 'new');
+  }
+  const m5 = findSeq(m, 'm5'); if (m5) { m5.label = 'insert bookings (status=pending)'; add('seq:m5', 'mod', true); }
+  const pd = m.prose.find(p => p.id === 'p-data');
+  if (pd) { pd.text = '每堂課記錄標題、開課時間與名額；每筆預約記錄對應的課程、姓名、Email、建立時間，以及預約狀態（pending / confirmed / cancelled，新建時為 pending）。'; add('prose:p-data', 'mod', true); }
+}
+const DEL_RE = /刪掉|刪除|不要|移除|拿掉/;
+const wantsDelete = c => DEL_RE.test(c.text) && !isQuestion(c);
+function removeSeq(items, id) {
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it.id === id) { items.splice(i, 1); return it; }
+    if (it.type === 'alt') for (const b of it.branches) { const r = removeSeq(b.items, id); if (r) return r; }
+  }
+  return null;
+}
+// free-play rule: a comment that says 刪掉 / 不要 / 移除 removes what it points at (plus what hangs off it)
+function deleteEl(m, eid, src, ch) {
+  const del = (e, collateral) => ch.push({ eid: e, kind: 'del', src, collateral: !!collateral, label: fullLabel(e) });
+  const kind = eid.split(':')[0], rest = eid.slice(eid.indexOf(':') + 1);
+  if (kind === 'prose') { const i = m.prose.findIndex(p => p.id === rest); if (i < 0 || m.prose[i].kind === 'block') return false; m.prose.splice(i, 1); del(eid); return true; }
+  if (kind === 'seq' && m.seq) {
+    if (rest.startsWith('actor:')) {
+      const a = rest.slice(6); if (m.seq.actors.length <= 2) return false;
+      const gone = []; walkSeq(m.seq.items, it => { if (it.type !== 'alt' && (it.from === a || it.to === a)) gone.push(it.id); });
+      gone.forEach(id => { removeSeq(m.seq.items, id); del('seq:' + id, true); });
+      m.seq.actors = m.seq.actors.filter(x => x.id !== a); del(eid); return true;
+    }
+    const id = rest.startsWith('alt:') ? rest.slice(4) : rest;
+    const it = removeSeq(m.seq.items, id); if (!it) return false;
+    del(eid);
+    if (it.type === 'alt') it.branches.forEach(b => walkSeq(b.items, x => del(x.type === 'alt' ? 'seq:alt:' + x.id : 'seq:' + x.id, true)));
+    return true;
+  }
+  if (kind === 'flow' && m.flow) {
+    if (rest.startsWith('e:')) { const [f, t] = rest.slice(2).split('-'); const i = m.flow.edges.findIndex(e => e.from === f && e.to === t); if (i < 0) return false; m.flow.edges.splice(i, 1); del(eid); return true; }
+    const n = m.flow.nodes.find(x => x.id === rest); if (!n) return false;
+    const ins = m.flow.edges.filter(e => e.to === n.id), outs = m.flow.edges.filter(e => e.from === n.id);
+    [...ins, ...outs].forEach(e => del(`flow:e:${e.from}-${e.to}`, true));
+    m.flow.edges = m.flow.edges.filter(e => e.from !== n.id && e.to !== n.id);
+    m.flow.nodes = m.flow.nodes.filter(x => x !== n);
+    del(eid);
+    // a step in the middle of the main line: join its neighbours and close the gap
+    if (ins.length === 1 && outs.length === 1 && !m.flow.edges.some(e => e.from === ins[0].from && e.to === outs[0].to)) {
+      m.flow.edges.push({ from: ins[0].from, to: outs[0].to, label: outs[0].label }); ch.push({ eid: `flow:e:${ins[0].from}-${outs[0].to}`, kind: 'new', src, collateral: true });
+    }
+    return true;
+  }
+  if (kind === 'er' && m.er) {
+    if (rest.startsWith('rel:')) { const i = m.er.rels.findIndex(r => r.id === rest.slice(4)); if (i < 0) return false; m.er.rels.splice(i, 1); del(eid); return true; }
+    const [t, f] = rest.split('.'); const tb = m.er.tables.find(x => x.id === t); if (!tb) return false;
+    const hits = r => f ? (r.from === `${t}.${f}` || r.to === `${t}.${f}`) : (r.from.split('.')[0] === t || r.to.split('.')[0] === t);
+    m.er.rels.filter(hits).forEach(r => del('er:rel:' + r.id, true));
+    m.er.rels = m.er.rels.filter(r => !hits(r));
+    if (f) { const i = tb.fields.findIndex(x => x.name === f); if (i < 0) return false; tb.fields.splice(i, 1); del(eid); ch.push({ eid: 'er:' + t, kind: 'mod', src, collateral: true }); }
+    else { m.er.tables = m.er.tables.filter(x => x !== tb); del(eid); }
+    return true;
+  }
+  if (kind === 'api' && m.api && !rest.startsWith('missing:')) {
+    const [o, code] = rest.split('@'); const op = m.api.ops.find(x => x.id === o); if (!op) return false;
+    if (code) { const i = op.responses.findIndex(r => String(r.code) === code); if (i < 0) return false; op.responses.splice(i, 1); del(eid); ch.push({ eid: 'api:' + o, kind: 'mod', src, collateral: true }); return true; }
+    m.api.ops = m.api.ops.filter(x => x !== op);
+    op.responses.forEach(r => del(`api:${o}@${r.code}`, true));
+    del(eid); return true;
+  }
+  return false;
+}
+function genericApply(m, c, ch) {
+  const src = c.id;
+  if (wantsDelete(c)) {
+    const done = c.targets.filter(eid => deleteEl(m, eid, src, ch));
+    if (done.length) return;
+    c.status = 'question';
+    c.question = `「${trunc(c.text, 30)}」— 這裡刪不掉（區塊標記或最後兩個角色要保留）。要改成別的寫法嗎？`;
+    ch.push({ eid: c.targets[0], kind: 'question', src });
+    return;
+  }
+  if (isQuestion(c)) {
+    c.status = 'question';
+    c.question = `「${trunc(c.text, 30)}」— 這是要我改設計，還是想確認現況？回覆一句我下一輪再處理。`;
+    ch.push({ eid: c.targets[0], kind: 'question', src });
+    return;
+  }
+  c.targets.forEach(eid => {
+    if (eid.startsWith('api:missing:')) {
+      const key = eid.slice(12); const [meth, path] = key.split(' ');
+      if (!m.api.ops.find(o => opKey(o) === key)) {
+        const id = 'op' + Math.random().toString(36).slice(2, 7);
+        m.api.ops.push({ id, method: meth, path, summary: trunc(c.text, 18), tables: [], params: [], body: null, responses: [{ code: 200, desc: 'OK' }] });
+        ch.push({ eid: 'api:' + id, kind: 'new', src });
+      }
+      return;
+    }
+    const el = findModelEl(m, eid); if (!el) return;
+    el.note = c.text; ch.push({ eid, kind: 'mod', src });
+    if (/^er:[^.]+$/.test(eid)) {
+      const ids = (c.text.match(/\b[a-z][a-z0-9]*_[a-z0-9_]+\b/g) || []).filter(f => !el.fields.find(x => x.name === f));
+      [...new Set(ids)].forEach(f => { el.fields.push({ name: f, type: /_at$/.test(f) ? 'timestamp' : /_id$/.test(f) ? 'int' : 'varchar' }); ch.push({ eid: `er:${el.id}.${f}`, kind: 'new', src }); });
+      if (ids.length) el.note = null;
+    }
+    if (/^api:[^@]+$/.test(eid) && !eid.startsWith('api:missing:')) {
+      const codes = (c.text.match(/\b[1-5]\d\d\b/g) || []).map(Number).filter(n => !el.responses.find(r => r.code === n));
+      [...new Set(codes)].forEach(code => { el.responses.push({ code, desc: trunc(c.text, 24), when: trunc(c.text.replace(/回\s*\d{3}.*/, ''), 20) }); ch.push({ eid: `${eid}@${code}`, kind: 'new', src }); });
+    }
+  });
+}
+function finishApply() {
+  const A = UI.applying; if (!A) return;
+  const issuesBefore = checkIssues(S.model);
+  const m = clone(S.model); const changes = [];
+  const batch = S.comments.filter(c => A.batch.includes(c.id));
+  batch.forEach(c => { if (c.seed === 'A') scriptA(m, c, changes); else if (c.seed === 'B') scriptB(m, c, changes); else genericApply(m, c, changes); });
+  const gone = new Set(changes.filter(c => c.kind === 'del').map(c => c.eid));
+  for (let i = changes.length - 1; i >= 0; i--) { const c = changes[i]; if (c.kind === 'mod' && gone.has(c.eid)) changes.splice(i, 1); else if (changes.findIndex(x => x.eid === c.eid && x.kind === c.kind) < i) changes.splice(i, 1); }
+  const diff = {};
+  changes.forEach(c => { if (c.kind === 'new') diff[c.eid] = 'new'; else if (c.kind === 'mod' && diff[c.eid] !== 'new') diff[c.eid] = 'mod'; });
+  const round = UI.animRound + 1;
+  const ghosts = changes.filter(c => c.kind === 'del').map(c => { const g = captureGhost(c.eid, round); if (g) g.collateral = c.collateral; return g; }).filter(Boolean);
+  const realChanges = changes.filter(c => c.kind !== 'question').length;
+  const from = S.version;
+  if (realChanges) { S.model = m; S.version = from + 1; }
+  S.diff = diff; S.changes = changes; S.roundFrom = from;
+  batch.forEach(c => { if (c.status === 'applying') { c.status = 'applied'; c.appliedIn = S.version; } });
+  S.comments.forEach(c => { if (c.status === 'queued') c.status = 'open'; });
+  UI.applying = null;
+  const issuesAfter = checkIssues(S.model);
+  const resolved = issuesBefore.filter(i => !issuesAfter.some(j => j.key === i.key));
+  UI.fx = resolved.map(i => ({ eid: i.eid, alt: i.placeholder ? 'api:' + ((S.model.api.ops.find(o => opKey(o) === i.key) || {}).id) : null }));
+  if (realChanges) {
+    past.push({ before: A.before, after: clone(S), ghosts, when: '今天 ' + nowHM(), note: `套用 ${batch.length} 則評論` });
+    future = [];
+    UI.verFlip = true;
+  }
+  UI.animRound = round; UI.ghosts = ghosts; UI.ghostSeen = {}; UI.marksCleared = false; UI.hit = null;
+  UI.side = realChanges ? 'changes' : 'comments';
+  clearRel();
+  renderAll();
+  if (realChanges) toast(`v${S.version} · 套用 ${batch.length} 則評論 · ${realChanges} 處改動`);
+  else toast('agent 沒有改動，留了問題給你');
+  const nextUp = S.comments.filter(c => c.status === 'open').length;
+  if (nextUp) setTimeout(() => toast(`還有 ${nextUp} 則評論等下一輪 · 按 A 套用`), 1300);
+  if (!UI.coachOff) dismissCoach();
+  if (resolved.length) setTimeout(() => toast(`✓ 已一致：${[...new Set(resolved.map(r => r.key))].join('、')}`, 'ok'), 700);
+}
+
+/* ================= undo / redo ================= */
+function extraComments(ref) { return S.comments.filter(c => !ref.comments.some(o => o.id === c.id)); }
+function undo() {
+  if (UI.applying) return;
+  if (UI.preview) exitPreview();
+  const r = past.pop(); if (!r) { toast('沒有可以撤銷的一輪'); return; }
+  const extra = extraComments(r.after);
+  S = clone(r.before); S.comments.push(...extra); S.nextN = Math.max(S.nextN, ...S.comments.map(c => c.n + 1));
+  future.push(r); UI.fx = []; UI.ghosts = []; UI.side = 'changes';
+  renderAll(); toast(`已撤銷這一輪 · 回到 v${S.version}`);
+}
+function redo() {
+  if (UI.applying) return;
+  if (UI.preview) exitPreview();
+  const r = future.pop(); if (!r) { toast('沒有可以重做的一輪'); return; }
+  const extra = extraComments(r.before).filter(c => !r.after.comments.some(o => o.id === c.id));
+  S = clone(r.after); S.comments.push(...extra); S.nextN = Math.max(S.nextN, ...S.comments.map(c => c.n + 1));
+  past.push(r); UI.animRound++; UI.side = 'changes';
+  UI.ghosts = (r.ghosts || []).map(g => ({ ...g, key: UI.animRound + '|' + g.eid, node: null, tag: null })); UI.ghostSeen = {};
+  renderAll(); toast(`重做 · 回到 v${S.version}`);
+}
+
+/* ================= exports ================= */
+function mermaidFlow(f) {
+  const L = ['flowchart LR'];
+  f.nodes.forEach(n => {
+    const sh = n.kind === 'start' || n.kind === 'end' ? `([${n.label}])` : n.kind === 'branch' ? `{{${n.label}}}` : `[${n.label}]`;
+    L.push(`  ${n.id}${sh}`);
+    if (n.api) L.push(`  %% @api ${n.id} ${n.api}`);
+    if (n.note) L.push(`  %% ${n.id}: ${n.note}`);
+  });
+  f.edges.forEach(e => L.push(`  ${e.from} ${e.back ? '-.->' : '-->'}${e.label ? `|${e.label}|` : ''} ${e.to}`));
+  return L.join('\n');
+}
+function mermaidSeq(s) {
+  const L = ['sequenceDiagram'];
+  s.actors.forEach(a => L.push(`  participant ${a.id} as ${a.label}`));
+  const ind = (items, d) => items.forEach(it => {
+    const p = '  '.repeat(d);
+    if (it.type === 'alt') {
+      it.branches.forEach((b, i) => { L.push(p + (i === 0 ? `alt ${b.cond}` : `else${b.cond === 'else' ? '' : ' ' + b.cond}`)); ind(b.items, d + 1); });
+      L.push(p + 'end');
+    } else {
+      L.push(`${p}${it.from}${it.ret ? '-->>' : '->>'}${it.to}: ${it.label}`);
+      if (it.sub) L.push(`${p}Note over ${it.to}: ${it.sub}`);
+      if (it.note) L.push(`${p}%% ${it.note}`);
+    }
+  });
+  ind(s.items, 1);
+  return L.join('\n');
+}
+function dbml(er) {
+  const L = []; const enums = [];
+  er.tables.forEach(t => {
+    L.push(`Table ${t.id} {`);
+    t.fields.forEach(f => {
+      const ty = f.values ? `${t.id.replace(/s$/, '')}_${f.name}` : f.type;
+      if (f.values) enums.push([ty, f.values]);
+      const opts = [f.pk ? 'pk' : '', f.default ? `default: '${f.default}'` : '', f.note ? `note: '${f.note}'` : ''].filter(Boolean);
+      L.push(`  ${f.name} ${ty}${opts.length ? ` [${opts.join(', ')}]` : ''}`);
+    });
+    if (t.note) L.push(`  Note: '${t.note}'`);
+    L.push('}', '');
+  });
+  enums.forEach(([n, v]) => L.push(`Enum ${n} {`, ...v.map(x => `  ${x}`), '}', ''));
+  er.rels.forEach(r => L.push(`Ref: ${r.from} > ${r.to}`));
+  return L.join('\n');
+}
+function openapiYaml(m, ver) {
+  const L = ['openapi: 3.1.0', 'info:', '  title: Booking API', `  version: v${ver}`, 'paths:'];
+  const byPath = {}; m.api.ops.forEach(o => (byPath[o.path] = byPath[o.path] || []).push(o));
+  for (const [p, ops] of Object.entries(byPath)) {
+    L.push(`  ${p}:`);
+    ops.forEach(o => {
+      L.push(`    ${o.method.toLowerCase()}:`, `      operationId: ${o.id}`, `      summary: ${o.summary}`);
+      if (o.tables.length) L.push(`      x-table: [${o.tables.join(', ')}]`);
+      if (o.params && o.params.length) { L.push('      parameters:'); o.params.forEach(pa => L.push(`        - name: ${pa.name}`, `          in: ${pa.in}`, '          required: true', `          schema: { type: ${pa.type} }`)); }
+      if (o.body) { L.push('      requestBody:', '        required: true', '        content:', '          application/json:', '            schema:', '              type: object', `              required: [${o.body.map(f => f.name).join(', ')}]`, '              properties:'); o.body.forEach(f => L.push(`                ${f.name}: { type: ${f.type} }`)); }
+      L.push('      responses:'); o.responses.forEach(r => L.push(`        '${r.code}':`, `          description: ${r.desc}`));
+      if (o.note) L.push(`      x-note: ${o.note}`);
+    });
+  }
+  return L.join('\n');
+}
+function proseClean(m) {
+  return m.prose.filter(p => p.kind !== 'block').map(p => p.kind === 'h' ? `#### ${p.text}` : p.text + (p.note ? `\n（${p.note}）` : '')).join('\n\n');
+}
+function designMd(m, ver) {
+  const L = [`# 咖啡手沖課程預約`, ''];
+  m.prose.forEach(p => {
+    if (p.kind === 'h') L.push(`## ${p.text}`, '');
+    else if (p.kind === 'p') L.push(p.text + (p.note ? `\n（${p.note}）` : ''), '');
+    else {
+      const body = p.block === 'flow' && m.flow ? mermaidFlow(m.flow) : p.block === 'sequence' && m.seq ? mermaidSeq(m.seq) : p.block === 'erd' && m.er ? dbml(m.er) : p.block === 'openapi' && m.api ? openapiYaml(m, ver) : null;
+      if (body) L.push('```' + `${p.block} id=${p.ref}`, body, '```', '');
+    }
+  });
+  return L.join('\n');
+}
+function criteria(m) {
+  const C = [];
+  if (m.api) m.api.ops.forEach(o => o.responses.forEach(r => {
+    const k = '`' + opKey(o) + '`';
+    if (r.code < 300) C.push({ t: `${k} 存在，成功回 ${r.code}（${r.desc}），request / response 合乎 schema`, e: ['api:' + o.id, `api:${o.id}@${r.code}`] });
+    else C.push({ t: `${k} ${r.when || r.desc}時回 ${r.code}`, e: [`api:${o.id}@${r.code}`] });
+  }));
+  if (m.er) {
+    m.er.tables.forEach(t => {
+      C.push({ t: `資料表 \`${t.id}\` 有 migration（${t.fields.map(f => f.name).join(', ')}）`, e: ['er:' + t.id, ...t.fields.map(f => `er:${t.id}.${f.name}`)] });
+      t.fields.filter(f => f.values).forEach(f => C.push({ t: `\`${t.id}.${f.name}\` 有 migration：enum ${f.values.join(' / ')}，預設 ${f.default}`, e: [`er:${t.id}.${f.name}`] }));
+    });
+    m.er.rels.forEach(r => C.push({ t: `關係 \`${r.from}\` → \`${r.to}\` 有外鍵`, e: ['er:rel:' + r.id] }));
+  }
+  if (m.seq) {
+    const AL = {}; m.seq.actors.forEach(a => AL[a.id] = a.label);
+    walkSeq(m.seq.items, it => {
+      if (it.type === 'alt') C.push({ t: `Sequence 分支 \`alt ${it.branches[0].cond}\`：${it.branches[0].items.map(i => i.label).join('，')}`, e: ['seq:alt:' + it.id, ...it.branches[0].items.map(i => 'seq:' + i.id)] });
+      else if (!it.ret) C.push({ t: `Sequence 步驟有對應實作：${AL[it.from]} → ${AL[it.to]}：${it.label}${it.sub ? `（${it.sub}）` : ''}`, e: ['seq:' + it.id] });
+    });
+  }
+  if (m.flow) {
+    const main = m.flow.nodes.filter(n => n.row === 0).sort((a, b) => a.col - b.col);
+    C.push({ t: `使用者流程走得通：${main.map(n => n.label).join(' → ')}`, e: main.map(n => 'flow:' + n.id) });
+    m.flow.nodes.filter(n => n.kind === 'branch').forEach(n => {
+      const inE = m.flow.edges.find(e => e.to === n.id), outE = m.flow.edges.find(e => e.from === n.id);
+      const lab = id => (m.flow.nodes.find(x => x.id === id) || {}).label;
+      C.push({ t: `分支走得通：${lab(inE.from)} →（${inE.label}）→ ${n.label}${outE ? ` → 回到${lab(outE.to)}` : ''}`, e: ['flow:' + n.id, `flow:e:${inE.from}-${n.id}`] });
+    });
+  }
+  const notes = [];
+  const pushNote = (eid, note) => { if (note) notes.push({ t: `依評論調整：${fullLabel(eid)} — ${note}`, e: [eid] }); };
+  m.prose.forEach(p => pushNote('prose:' + p.id, p.note));
+  if (m.flow) { m.flow.nodes.forEach(n => pushNote('flow:' + n.id, n.note)); m.flow.edges.forEach(e => pushNote(`flow:e:${e.from}-${e.to}`, e.note)); }
+  if (m.seq) { m.seq.actors.forEach(a => pushNote('seq:actor:' + a.id, a.note)); walkSeq(m.seq.items, it => pushNote(it.type === 'alt' ? 'seq:alt:' + it.id : 'seq:' + it.id, it.note)); }
+  if (m.er) m.er.tables.forEach(t => { pushNote('er:' + t.id, t.note); t.fields.forEach(f => pushNote(`er:${t.id}.${f.name}`, f.note)); });
+  if (m.api) m.api.ops.forEach(o => { pushNote('api:' + o.id, o.note); o.responses.forEach(r => pushNote(`api:${o.id}@${r.code}`, r.note)); });
+  return C.concat(notes);
+}
+function unresolvedLines() {
+  const u = S.comments.filter(c => ['open', 'queued', 'question', 'applying'].includes(c.status));
+  if (!u.length) return { warn: false, text: '- 沒有未解決的評論。' };
+  return { warn: true, text: u.map(c => `- #${c.n}（${c.label}）：${c.text}${c.status === 'question' ? `\n  - agent 的問題：${c.question}` : ''}`).join('\n') };
+}
+function handoffFull() {
+  const m = S.model, v = S.version, u = unresolvedLines();
+  const goal = (m.prose.find(p => p.id === 'p-goal') || {}).text || '';
+  const out = (m.prose.find(p => p.id === 'p-out') || {}).text || '';
+  return [
+    `# 派工：咖啡手沖課程預約（設計 v${v}）`, '',
+    `> 設計稿：design/coffee-class-booking/design.md · v${v}`,
+    '> 照下面的設計實作；所有區塊都是原文，不必看圖。這份 prompt 不含任何工具專屬指令，可以直接貼進任何 coding agent 或派工框。',
+    u.warn ? '> ⚠ 設計未完全確定：還有未解決的評論（見最後一節）。' : '', '',
+    '## 要做什麼、為什麼', goal, '',
+    '## 範圍外', out, '',
+    '## 設計本體', '',
+    '### 正文（乾淨版）', proseClean(m), '',
+    '### 使用者流程（flow id=user-booking）', '```mermaid', mermaidFlow(m.flow), '```', '',
+    '### Sequence（sequence id=booking）', '```mermaid', mermaidSeq(m.seq), '```', '',
+    '### 資料表（erd id=core · DBML）', '```dbml', dbml(m.er), '```', '',
+    '### API（openapi id=api · OpenAPI 3.1）', '```yaml', openapiYaml(m, v), '```', '',
+    '## 驗收條件', ...criteria(m).map(c => `- [ ] ${c.t}`), '',
+    '## 已知限制與未解決的評論', u.text, '',
+    '## 設計稿位置', `design/coffee-class-booking/（同一個 repo 裡可以直接讀 design.md 原文）· 版本 v${v}`,
+  ].filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
+}
+function handoffDelta() {
+  const v = S.version;
+  const rounds = past.filter(r => r.before.version >= HANDOFF_BASE);
+  const changes = rounds.flatMap(r => r.after.changes.filter(c => c.kind !== 'question').map(c => ({ ...c, comment: r.after.comments.find(x => x.id === c.src) })));
+  if (!changes.length) return `# 派工（增量）：咖啡手沖課程預約\n\n自上次 handoff（v${HANDOFF_BASE}）以來沒有改動。目前版本 v${v}。`;
+  const eids = new Set(changes.map(c => c.eid));
+  const crit = criteria(S.model).filter(c => c.e.some(e => eids.has(e)));
+  const removed = changes.filter(c => c.kind === 'del' && !c.collateral);
+  const blocks = new Set(changes.map(c => viewOfEid(c.eid)));
+  const m = S.model, u = unresolvedLines();
+  // one section per source comment; each change listed once under it
+  const groups = [];
+  changes.forEach(c => {
+    let g = groups.find(x => x.src === c.src); if (!g) groups.push(g = { src: c.src, comment: c.comment, items: [], seen: new Set() });
+    const k = c.kind + '|' + c.eid; if (g.seen.has(k)) return; g.seen.add(k); g.items.push(c);
+  });
+  const L = [
+    `# 派工（增量）：咖啡手沖課程預約 v${HANDOFF_BASE} → v${v}`, '',
+    `> 已經依 v${HANDOFF_BASE} handoff 開工的實作，請跟上下面這些改動；沒列到的部分不變。設計稿：design/coffee-class-booking/design.md · v${v}`,
+    u.warn ? '> ⚠ 設計未完全確定：還有未解決的評論。' : '', '',
+    '## 改了什麼（按評論分組）', '',
+  ];
+  groups.forEach(g => {
+    L.push(g.comment ? `### 評論 #${g.comment.n}：${g.comment.text}` : '### 其他改動');
+    ['new', 'mod', 'del'].forEach(k => g.items.filter(c => c.kind === k).forEach(c => L.push(`- ${KIND_WORD[k]}：${c.label || fullLabel(c.eid)}${c.collateral ? '（連帶）' : ''}`)));
+    L.push('');
+  });
+  L.push('## 受影響的驗收條件', ...crit.map(c => `- [ ] ${c.t}`), ...removed.map(c => `- [ ] 移除 ${c.label}（設計已刪除）`), '', '## 改動後的區塊原文（只列有變的）');
+  if (blocks.has('flow')) L.push('```mermaid', mermaidFlow(m.flow), '```');
+  if (blocks.has('seq')) L.push('```mermaid', mermaidSeq(m.seq), '```');
+  if (blocks.has('er')) L.push('```dbml', dbml(m.er), '```');
+  if (blocks.has('api')) L.push('```yaml', openapiYaml(m, v), '```');
+  if (blocks.has('prose')) L.push('', '### 正文（有變的段落）', ...changes.filter(c => c.eid.startsWith('prose:') && c.kind !== 'del').map(c => { const p = findModelEl(m, c.eid); return p ? '> ' + p.text : ''; }));
+  L.push('', '## 未解決的評論', u.text);
+  return L.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
+}
+function changeSummary() {
+  if (!S.changes.length) return `# 本次改動摘要\n\n目前 v${S.version}，這一輪還沒有改動。`;
+  const L = [`# 本次改動摘要：v${S.roundFrom} → v${S.version}`, ''];
+  const groups = {}; S.changes.forEach(c => (groups[c.src] = groups[c.src] || []).push(c));
+  for (const src in groups) {
+    const cm = S.comments.find(c => c.id === src);
+    L.push(`## 評論 #${cm ? cm.n : '?'}：${cm ? cm.text : ''}`);
+    groups[src].forEach(c => L.push(`- ${KIND_WORD[c.kind]}：${c.label || fullLabel(c.eid)}${c.collateral ? '（連帶）' : ''}`));
+    L.push('');
+  }
+  return L.join('\n');
+}
+function confluenceHtml() {
+  const m = S.model;
+  return [`<h1 style="font-family:Arial;font-size:24px;margin:0 0 12px">咖啡手沖課程預約</h1>`,
+    ...m.prose.filter(p => p.kind !== 'block').map(p => p.kind === 'h' ? `<h2 style="font-family:Arial;font-size:18px;margin:20px 0 6px">${esc(p.text)}</h2>` : `<p style="font-family:Arial;font-size:14px;line-height:1.6;margin:0 0 10px">${esc(p.text)}</p>`),
+    `<p><img alt="使用者流程" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA…（flow.png 內嵌）" style="max-width:100%"></p>`,
+    `<p><img alt="Sequence" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA…（sequence.png 內嵌）" style="max-width:100%"></p>`,
+    `<p><img alt="ER" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA…（er.png 內嵌）" style="max-width:100%"></p>`,
+    `<table style="border-collapse:collapse;font-family:Arial;font-size:13px">`, ...m.api.ops.map(o => `  <tr><td style="border:1px solid #ccc;padding:4px 8px"><code>${o.method} ${esc(o.path)}</code></td><td style="border:1px solid #ccc;padding:4px 8px">${esc(o.summary)}</td><td style="border:1px solid #ccc;padding:4px 8px">${o.responses.map(r => r.code).join(', ')}</td></tr>`), `</table>`].join('\n');
+}
+const EXPORTS = [
+  { id: 'design', fn: 'design.md', fi: 'MD', d: '乾淨版：結構化區塊、去掉評論與 @id', text: () => designMd(S.model, S.version) },
+  { id: 'openapi', fn: 'openapi.yaml', fi: 'YML', d: 'OpenAPI 3.1', text: () => openapiYaml(S.model, S.version) },
+  { id: 'dbml', fn: 'schema.dbml', fi: 'DB', d: 'ER 的 DBML 原文', text: () => dbml(S.model.er) },
+  { id: 'img', fn: '圖 · SVG / PNG', fi: 'SVG', d: '流程、Sequence、ER 各一張' },
+  { id: 'html', fn: 'design.html', fi: 'HTML', d: '互動 HTML：五個視圖，離線可開' },
+  { id: 'conf', fn: 'confluence.html', fi: 'CF', d: '貼進 Confluence：inline style、圖內嵌 PNG', text: confluenceHtml },
+  { id: 'summary', fn: 'changes.md', fi: 'Δ', d: '改動摘要：給只想看差異的人', text: changeSummary },
+  { id: 'handoff', fn: 'handoff.md', fi: '→', d: '派工 prompt：交給其他 agent 或 Crew Studio', star: true, text: () => UI.delta ? handoffDelta() : handoffFull() },
+];
+function openExport() {
+  if (UI.applying) { toast('agent 套用中，完成後再匯出'); return; }
+  closePopover(); UI.verOpen = false;
+  const root = $('#modalRoot');
+  root.innerHTML = `<div class="scrim" id="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label="匯出"><div class="mlist"><h3>匯出</h3><div class="msub">→ design/export/ · v${S.version}</div>${EXPORTS.map(x => `<button class="mitem${x.star ? ' star' : ''}${UI.exportSel === x.id ? ' active' : ''}" data-exp="${x.id}"><span class="fi">${x.fi}</span><span><div class="fn">${esc(x.fn)}</div><div class="fd">${esc(x.d)}</div></span></button>`).join('')}<div style="padding:12px 8px 0"><button class="btn" id="expAll" style="width:100%;justify-content:center">全部寫入 design/export/</button><div class="expall-note">這頁是原型：每個檔案可以預覽、複製；寫檔由本機的 design-loop 做。</div></div></div><div class="mview" id="mview"></div></div></div>`;
+  renderExportView();
+  $('#scrim').addEventListener('click', e => { if (e.target.id === 'scrim') closeExport(); });
+  $('#expAll').onclick = () => toast(`原型示範：實際工具會在本機寫入 design/export/（${EXPORTS.length + 3} 個檔案）`);
+  const act = $('.mitem.active'); if (act) { act.focus({ preventScroll: true }); act.scrollIntoView({ block: 'nearest' }); }
+}
+function closeExport() { $('#modalRoot').innerHTML = ''; }
+function renderExportView() {
+  const x = EXPORTS.find(e => e.id === UI.exportSel);
+  $$('.mitem').forEach(b => b.classList.toggle('active', b.dataset.exp === x.id));
+  const mv = $('#mview');
+  let head = `<div class="mhead"><span class="fn">${esc(x.fn)}</span><span class="muted small">${esc(x.d)}</span><span class="sp"></span>`;
+  if (x.id === 'handoff') head += `<label class="toggle"><input type="checkbox" id="deltaT"${UI.delta ? ' checked' : ''}><span class="sw"></span>只匯出上次之後的改動</label>`;
+  if (x.text) head += `<button class="btn" id="copyBtn">複製</button>`;
+  head += `<button class="mclose" id="mClose" aria-label="關閉（Esc）" title="關閉（Esc）">✕</button></div>`;
+  let body;
+  if (x.text) body = `<textarea class="exptext" id="expText" readonly spellcheck="false" aria-label="${esc(x.fn)} 內容">${esc(x.text())}</textarea>`;
+  else if (x.id === 'img') {
+    body = `<div class="thumbs">${['flow', 'seq', 'er'].map(v => { const svg = $('svg.diagram', panes[v]); return `<div class="thumb">${svg ? svg.outerHTML.replace(/class="diagram"/, 'class="diagram" preserveAspectRatio="xMidYMid meet"').replace(/ width="\d+" height="\d+"/, '') : '<div class="muted">（無）</div>'}<div class="fn"><span>${v === 'seq' ? 'sequence' : v}.svg</span><span class="muted">+ .png</span></div></div>`; }).join('')}</div><p class="muted small" style="margin-top:12px">API 是文件視圖，不出圖；它在 openapi.yaml 和互動 HTML 裡。</p>`;
+  } else {
+    body = `<div class="infobox"><b>design.html</b> — 一個自包含檔案，五個視圖都在，離線可以開，給沒裝 design-loop 的人看。<ul><li>內嵌 v${S.version} 的設計稿與渲染好的 SVG</li><li>可切換視圖、hover 看跨視圖關聯；不能留評論</li><li>本輪改動的高亮保留，可以關掉</li></ul></div>`;
+  }
+  mv.innerHTML = head + `<div class="mbody">${body}</div>`;
+  $('#mClose').onclick = closeExport;
+  const dt = $('#deltaT'); if (dt) dt.onchange = () => { UI.delta = dt.checked; renderExportView(); };
+  const cb = $('#copyBtn');
+  if (cb) cb.onclick = () => copyFromModal(cb);
+}
+// clipboard is called straight from the click; if the host refuses it, select the text so ⌘C works
+function copyFromModal(btn) {
+  const ta = $('#expText'); if (!ta) return;
+  const fallback = () => {
+    ta.focus({ preventScroll: true }); ta.select(); ta.classList.add('sel');
+    if (!$('#copyHint')) ta.insertAdjacentHTML('beforebegin', '<div class="copy-hint" id="copyHint">已選取，按 ⌘C 複製</div>');
+  };
+  let p = null;
+  try { p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(ta.value) : null; } catch (_) { p = null; }
+  if (!p) { fallback(); return; }
+  p.then(() => {
+    btn.textContent = '已複製 ✓'; btn.classList.add('on');
+    setTimeout(() => { if (btn.isConnected) { btn.textContent = '複製'; btn.classList.remove('on'); } }, 1600);
+  }, fallback);
+}
+
+/* ================= toasts, theme ================= */
+function toast(msg, kind) {
+  const t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg;
+  $('#toasts').appendChild(t);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 260); }, 2600);
+}
+function effectiveDark() { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
+function setTheme(t) { document.documentElement.dataset.theme = t; store.set('dl-theme', t); }
+{ const t = store.get('dl-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; }
+$('#btnTheme').onclick = () => setTheme(effectiveDark() ? 'light' : 'dark');
+
+/* ================= wiring ================= */
+$('#btnComment').onclick = () => setCommenting(!UI.commenting);
+$('#btnApply').onclick = startApply;
+$('#btnExport').onclick = openExport;
+$('#btnClearMarks').onclick = clearMarks;
+function toggleHelp(force) { const h = $('#help'); h.hidden = force !== undefined ? !force : !h.hidden; $('#btnHelp').classList.toggle('on', !h.hidden); }
+$('#btnHelp').onclick = e => { e.stopPropagation(); toggleHelp(); };
+$('#coach').addEventListener('click', e => { if (e.target.closest('[data-coach-off]')) dismissCoach(); });
+$('#modeBar').addEventListener('click', e => { if (e.target.closest('[data-mode-exit]')) setCommenting(false); });
+$$('.tab').forEach(t => t.onclick = () => setSide(t.dataset.tab));
+$('#rail').addEventListener('click', e => {
+  const vb = e.target.closest('.vbtn'); if (vb) { switchView(vb.dataset.view); return; }
+  if (e.target.closest('#verPill')) { UI.verOpen = !UI.verOpen; renderRail(); return; }
+  const vi = e.target.closest('.vitem'); if (vi) { previewVersion(Number(vi.dataset.ver)); }
+});
+document.addEventListener('click', e => {
+  if (UI.verOpen && !e.target.closest('.rail-foot')) { UI.verOpen = false; renderRail(); }
+  if (!$('#popover').hidden && !e.target.closest('#popover') && !e.target.closest('#panes')) commitOrClose();
+  if (!$('#help').hidden && !e.target.closest('#help') && !e.target.closest('#btnHelp')) toggleHelp(false);
+});
+$('#relHint').addEventListener('click', e => {
+  const b = e.target.closest('[data-relview]');
+  if (b) {
+    const v = b.dataset.relview; const src = UI.pinned || (UI.relKey || '').split('|')[0];
+    if (!src) return;
+    UI.pinned = src; clearTimeout(relT); switchView(v);
+    const first = relatedOf(src, S.model).find(r => viewOfEid(r) === v); if (first) jumpTo(first);
+    UI.relKey = null; applyRel(); return;
+  }
+  if (e.target.closest('[data-relclose]')) clearRel();
+});
+panesEl.addEventListener('click', e => {
+  const dot = e.target.closest('.cdot');
+  if (dot) {
+    const c = S.comments.find(x => x.id === dot.dataset.cid); if (!c) return;
+    UI.focusComment = c.id; setSide('comments'); focusCard(c.id);
+    if (c.status === 'open' || c.status === 'queued') { const el = c.targets.map(t => findEl(curPane(), t)).find(Boolean); openPopover(c.targets, el || dot, c.id); }
+    return;
+  }
+  if (UI.commenting) return;
+  const tg = e.target.closest('[data-toggle]');
+  if (tg) { const id = tg.dataset.toggle; UI.collapsed.has(id) ? UI.collapsed.delete(id) : UI.collapsed.add(id); tg.parentElement.classList.toggle('collapsed'); renderOverlay(); }
+  const chip = e.target.closest('[data-goto]'); if (chip) { switchView(chip.dataset.goto); return; }
+  const el = e.target.closest('[data-eid]');
+  if (el && relatedOf(el.dataset.eid, S.model).length && !UI.preview) { clearTimeout(relT); UI.pinned = UI.pinned === el.dataset.eid ? null : el.dataset.eid; applyRel(UI.pinned || el.dataset.eid); }
+  else if (!el && UI.pinned) clearRel();
+});
+$('#sideBody').addEventListener('click', e => {
+  const act = e.target.closest('[data-act]'); if (act) { const a = act.dataset.act; a === 'undo' ? undo() : a === 'redo' ? redo() : clearMarks(); return; }
+  const del = e.target.closest('[data-del]');
+  if (del) { deleteComment(del.dataset.del); return; }
+  const ed = e.target.closest('[data-edit]');
+  if (ed) {
+    const c = S.comments.find(x => x.id === ed.dataset.edit); const t = $(`[data-text="${c.id}"]`);
+    t.innerHTML = `<input class="edit-in" value="${esc(c.text)}" aria-label="編輯評論 #${c.n}">`;
+    const inp = $('input', t); inp.focus(); inp.select();
+    let fin = false;
+    const done = keep => { if (fin) return; fin = true; if (keep) c.text = inp.value.trim() || c.text; renderSide(); renderOverlay(); };
+    inp.addEventListener('keydown', k => { if (k.key === 'Enter' && !k.isComposing) done(true); if (k.key === 'Escape') { k.stopPropagation(); done(false); } });
+    inp.addEventListener('blur', () => done(true));
+    return;
+  }
+  const j = e.target.closest('[data-jump]'); if (j) { if (j.dataset.kind === 'del') { UI.hit = j.dataset.jump; $$('.ch').forEach(b => b.classList.toggle('hit', b === j)); jumpGhost(j.dataset.jump); } else jumpTo(j.dataset.jump); return; }
+  if (e.target.closest('input')) return;
+  const card = e.target.closest('.card');
+  if (card) { const c = S.comments.find(x => x.id === card.dataset.cid); if (c) { UI.focusComment = c.id; $$('.card').forEach(k => k.classList.toggle('focus', k === card)); jumpTo(c.targets[0]); } }
+});
+$('#sideBody').addEventListener('keydown', e => {
+  const inp = e.target.closest('[data-reply]');
+  if (inp && e.key === 'Enter' && !e.isComposing && inp.value.trim()) {
+    const c = S.comments.find(x => x.id === inp.dataset.reply);
+    c.text = `${c.text}（補充：${inp.value.trim()}）`; c.answered = true; c.status = UI.applying ? 'queued' : 'open'; delete c.question;
+    renderTop(); renderSide(); renderOverlay(); toast(`評論 #${c.n} 已補充，下一輪套用`);
+  }
+});
+$('#sideBody').addEventListener('mouseover', e => {
+  const card = e.target.closest('.card'); if (!card) return;
+  const c = S.comments.find(x => x.id === card.dataset.cid); if (!c) return;
+  const el = findEl(curPane(), c.targets[0]); if (el) showHoverOn(el, true);
+});
+$('#sideBody').addEventListener('mouseleave', () => { if (!UI.pop) hideHover(); });
+$('#relHint').addEventListener('pointerenter', () => clearTimeout(relT));
+$('#relHint').addEventListener('pointerleave', () => scheduleRel(null));
+
+document.addEventListener('keydown', e => {
+  const typing = e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]');
+  if (typing) { if (e.key === 'Escape') { e.target.blur(); closePopover(); } return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  if (k === 'Escape') {
+    if (!$('#help').hidden) return toggleHelp(false);
+    if ($('#scrim')) return closeExport();
+    if (!$('#popover').hidden) return closePopover();
+    if (UI.verOpen) { UI.verOpen = false; return renderRail(); }
+    if (UI.preview) return exitPreview();
+    if (UI.commenting) return setCommenting(false);
+    if (UI.pinned) return clearRel();
+    return;
+  }
+  if (k === '?') { toggleHelp(); e.preventDefault(); return; }
+  if ($('#scrim')) return;
+  const v = VIEWS.find(x => x.key === k); if (v) { switchView(v.id); return; }
+  if (k === 'c' || k === 'C') { setCommenting(!UI.commenting); e.preventDefault(); return; }
+  if (k === 'a' || k === 'A') { startApply(); return; }
+  if (k === 'e' || k === 'E') { openExport(); e.preventDefault(); return; }
+  if (k === 'z') { undo(); return; }
+  if (k === 'Z') { redo(); return; }
+  if (k === '+' || k === '=') { zoomBy(1.25); return; }
+  if (k === '-' || k === '_') { zoomBy(0.8); return; }
+  if (k === '0') { zoomFit(); return; }
+});
+let rz; window.addEventListener('resize', () => {
+  clearTimeout(rz);
+  rz = setTimeout(() => { if (isNarrow() !== UI.narrow) renderAll(); else { applyZoom(UI.view); renderOverlay(); } placePopover(); }, 80);
+});
+
+/* ================= boot ================= */
+UI.coachOff = store.get('dl-hint') === 'off';
+UI.view = viewFromHash() || UI.view;
+switchView(UI.view, true);
+renderAll();
+window.__dl = { S: () => S, UI, past: () => past, future: () => future };
+</script>
