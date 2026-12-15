@@ -31,7 +31,7 @@ open-slide（github.com/open-slide/open-slide）证明了这种体验：按 `C` 
 **非目标**
 - 不做多人协作、权限、审批流（不管谁是 PRD owner；不做 PM 同意流程）。
 - 不直接读写 Confluence 或任何需要登录的服务；Confluence 内容由 captain 粘贴或导出文件后丢进来，导出结果由 captain 自己贴回。
-- 不写 code、不跑 review、不包含 baton：外圈（实作、AI review、baton 问到懂）都是 Crew Studio 的工作。本工具的 agent 只能改 `design/` 里的文件。
+- 不写 code、不做 code review（5.11 的 PR 对照只看设计有没有被照做，不评 code 品质、不发 review）、不包含 baton：外圈（实作、AI review、baton 问到懂）都是 Crew Studio 的工作。本工具的 agent 只能改 `design/` 里的文件。
 - v1 不做设计稿的实时多人编辑、不做云端托管。
 - 不由 agent 主动提出失败情境（逾时、重复送出等）：留到写完 code 之后的 code review 阶段处理（captain 2026-12-16）。
 
