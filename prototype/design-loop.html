@@ -1,4 +1,4 @@
-<title>Circle It</title>
+<title>Redpen</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 @import url("https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&family=Newsreader:opsz,wght@6..72,400..600&display=swap");
@@ -606,7 +606,7 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 <div id="app">
   <header class="top">
     <div class="brand">
-      <span class="wordmark"><span class="logo" aria-hidden="true"></span>Circle It</span>
+      <span class="wordmark"><span class="logo" aria-hidden="true"></span>Redpen</span>
       <span class="brand-sep" aria-hidden="true"></span>
       <div class="doc-id">
         <div class="title">咖啡手沖課程預約</div>
@@ -2190,7 +2190,7 @@ function openExport() {
   if (UI.applying) { toast('agent 套用中，完成後再匯出'); return; }
   closePopover(); UI.verOpen = false;
   const root = $('#modalRoot');
-  root.innerHTML = `<div class="scrim" id="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label="匯出"><div class="mlist"><h3>匯出</h3><div class="msub">→ design/export/ · v${S.version}</div>${EXPORTS.map(x => `<button class="mitem${x.star ? ' star' : ''}${UI.exportSel === x.id ? ' active' : ''}" data-exp="${x.id}"><span class="fi">${x.fi}</span><span><div class="fn">${esc(x.fn)}</div><div class="fd">${esc(x.d)}</div></span></button>`).join('')}<div style="padding:12px 8px 0"><button class="btn" id="expAll" style="width:100%;justify-content:center">全部寫入 design/export/</button><div class="expall-note">這頁是原型：每個檔案可以預覽、複製；寫檔由本機的 Circle It 做。</div></div></div><div class="mview" id="mview"></div></div></div>`;
+  root.innerHTML = `<div class="scrim" id="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label="匯出"><div class="mlist"><h3>匯出</h3><div class="msub">→ design/export/ · v${S.version}</div>${EXPORTS.map(x => `<button class="mitem${x.star ? ' star' : ''}${UI.exportSel === x.id ? ' active' : ''}" data-exp="${x.id}"><span class="fi">${x.fi}</span><span><div class="fn">${esc(x.fn)}</div><div class="fd">${esc(x.d)}</div></span></button>`).join('')}<div style="padding:12px 8px 0"><button class="btn" id="expAll" style="width:100%;justify-content:center">全部寫入 design/export/</button><div class="expall-note">這頁是原型：每個檔案可以預覽、複製；寫檔由本機的 Redpen 做。</div></div></div><div class="mview" id="mview"></div></div></div>`;
   renderExportView();
   $('#scrim').addEventListener('click', e => { if (e.target.id === 'scrim') closeExport(); });
   $('#expAll').onclick = () => toast(`原型示範：實際工具會在本機寫入 design/export/（${EXPORTS.length + 3} 個檔案）`);
@@ -2210,7 +2210,7 @@ function renderExportView() {
   else if (x.id === 'img') {
     body = `<div class="thumbs">${['flow', 'seq', 'er'].map(v => { const svg = $('svg.diagram', panes[v]); return `<div class="thumb">${svg ? svg.outerHTML.replace(/class="diagram"/, 'class="diagram" preserveAspectRatio="xMidYMid meet"').replace(/ width="\d+" height="\d+"/, '') : '<div class="muted">（無）</div>'}<div class="fn"><span>${v === 'seq' ? 'sequence' : v}.svg</span><span class="muted">+ .png</span></div></div>`; }).join('')}</div><p class="muted small" style="margin-top:12px">API 是文件視圖，不出圖；它在 openapi.yaml 和互動 HTML 裡。</p>`;
   } else {
-    body = `<div class="infobox"><b>design.html</b> — 一個自包含檔案，五個視圖都在，離線可以開，給沒裝 Circle It 的人看。<ul><li>內嵌 v${S.version} 的設計稿與渲染好的 SVG</li><li>可切換視圖、hover 看跨視圖關聯；不能留評論</li><li>本輪改動的高亮保留，可以關掉</li></ul></div>`;
+    body = `<div class="infobox"><b>design.html</b> — 一個自包含檔案，五個視圖都在，離線可以開，給沒裝 Redpen 的人看。<ul><li>內嵌 v${S.version} 的設計稿與渲染好的 SVG</li><li>可切換視圖、hover 看跨視圖關聯；不能留評論</li><li>本輪改動的高亮保留，可以關掉</li></ul></div>`;
   }
   mv.innerHTML = head + `<div class="mbody">${body}</div>`;
   $('#mClose').onclick = closeExport;
