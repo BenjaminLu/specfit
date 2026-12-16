@@ -3,6 +3,7 @@
 // what the agent hands over. A check answers null, or a sentence the agent can act on: it
 // goes back as the tool's result, and nothing reaches the person.
 
+import type { TurnEnd } from '../sdk.ts';
 import { due, type Discussion, type Draft, type Question } from './log.ts';
 
 export interface Handlers {
@@ -11,7 +12,7 @@ export interface Handlers {
   onDrafts(d: Draft[], noChange: { decision: string; reason: string }[]): string | null;
   onText(text: string): void;
 }
-export type TurnEnd = { ok: true; session: string } | { ok: false; reason: 'missing' | 'login' | 'gone' | 'agent' | 'stopped' | 'timeout'; detail: string };
+export type { TurnEnd };
 /**
  * One turn at a time. `stop` ends the running turn, and the next `send` goes on from the last turn
  * that ended well; before the first such turn there is nothing to go on from, so the next message
