@@ -1,0 +1,45 @@
+// A stand-in for the agent session (src/discuss/session.ts): each message sent runs the next
+// step of a script, which may call the handlers as the agent's tools would. Never the real CLI.
+
+import type { Handlers, OpenSession, TurnEnd } from '../src/discuss/session.ts';
+
+/** One turn. Returning nothing ends it well; `'hang'` leaves it running until `stop` or `close`. */
+export type Step = (handlers: Handlers, text: string) => TurnEnd | 'hang' | void;
+
+export interface FakeSession {
+  open: OpenSession;
+  /** Every message sent, oldest first. */
+  sent: string[];
+  /** What each session was opened with. */
+  opened: { system: string; model?: string; resume: string | null }[];
+}
+
+/** Sessions that share one script; the native session ids are `fake-1`, `fake-2`… and a resumed one keeps its id. */
+export function fakeSession(steps: Step[]): FakeSession {
+  const script = [...steps];
+  const fake: FakeSession = {
+    sent: [],
+    opened: [],
+    open: ({ handlers, ...o }) => {
+      fake.opened.push(o);
+      const session = o.resume ?? `fake-${fake.opened.length}`;
+      let end: ((e: TurnEnd) => void) | null = null;
+      const stop = () => {
+        end?.({ ok: false, reason: 'stopped', detail: 'stopped' });
+        end = null;
+      };
+      return {
+        send: text =>
+          new Promise(resolve => {
+            fake.sent.push(text);
+            const r = script.shift()?.(handlers, text) ?? { ok: true, session };
+            if (r === 'hang') end = resolve;
+            else resolve(r);
+          }),
+        stop,
+        close: stop,
+      };
+    },
+  };
+  return fake;
+}

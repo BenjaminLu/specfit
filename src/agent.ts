@@ -143,7 +143,7 @@ export const DELETE_INTENT = /刪|删|delete|remove|不要|拿掉/i;
 // can also come from settings `--restricted` ignored (Bedrock, Vertex, apiKeyHelper,
 // a model the account lacks), so those are an `agent` failure with the CLI's own text.
 // Checked against stderr and the CLI's error result only, never the agent's prose.
-const NOT_LOGGED_IN = /not logged in|login required|please run \/login|run `?codex login/i;
+export const NOT_LOGGED_IN = /not logged in|login required|please run \/login|run `?codex login/i;
 
 /**
  * Claude: `--restricted` removes the shell tools, ignores user/project settings and
@@ -305,7 +305,7 @@ function swallowingFlag(argv: string[]): string | null {
   return name && VARIADIC.has(name) ? name : null;
 }
 
-export type Skill = 'design-apply' | 'design-chat' | 'design-import';
+export type Skill = 'design-apply' | 'design-chat' | 'design-import' | 'design-discuss';
 
 export function skillText(skill: Skill): string {
   const md = readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8');

@@ -224,7 +224,7 @@ function turnJson(turn: ChatLine[]): string[] {
   });
 }
 
-const LANG_NAME: Record<Lang, string> = { 'zh-TW': 'Traditional Chinese (zh-TW)', 'zh-CN': 'Simplified Chinese (zh-CN)', en: 'English' };
+export const LANG_NAME: Record<Lang, string> = { 'zh-TW': 'Traditional Chinese (zh-TW)', 'zh-CN': 'Simplified Chinese (zh-CN)', en: 'English' };
 
 export interface ChatMessage {
   text: string;

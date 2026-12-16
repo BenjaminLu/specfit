@@ -18,6 +18,9 @@ import { join, relative } from 'node:path';
 
 export type SkillsAgent = 'claude' | 'codex';
 
+/** Only works inside Specfit, which gives the agent its tools: never installed. */
+const INSIDE_ONLY = 'design-discuss';
+
 export const SHIPPED_SKILLS = join(import.meta.dir, '..', 'skills');
 
 /** The agent's skills folder, from the environment (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME). */
@@ -94,7 +97,7 @@ function checkPath(target: string, skill: string, rel: string): void {
 /** Compares each shipped skill with what is in `target`. Throws on a link or a non-file in the way. */
 export function planInstall(target: string, source = SHIPPED_SKILLS): SkillPlan[] {
   const plans: SkillPlan[] = [];
-  for (const e of readdirSync(source, { withFileTypes: true }).filter(d => d.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const e of readdirSync(source, { withFileTypes: true }).filter(d => d.isDirectory() && d.name !== INSIDE_ONLY).sort((a, b) => a.name.localeCompare(b.name))) {
     const name = e.name;
     const files = shippedFiles(join(source, name));
     for (const f of files) checkPath(target, name, f);

@@ -18,8 +18,8 @@ const q = (id: string, dependsOn: string[] = [], over: Partial<Question> = {}): 
   why: 'because',
   targets: ['flow:main#a'],
   options: [
-    { key: 'a', label: 'A', consequence: 'ca' },
-    { key: 'b', label: 'B', consequence: 'cb' },
+    { key: 'a', label: 'A', consequence: 'ca', targets: [] },
+    { key: 'b', label: 'B', consequence: 'cb', targets: ['flow:main#b'] },
   ],
   dependsOn,
   ...over,
@@ -97,9 +97,9 @@ describe('rounds', () => {
     const bad: Event[] = [
       round(),
       round(q('A'), q('B'), q('C'), q('D'), q('E')),
-      round(q('A', [], { options: [{ key: 'a', label: 'A', consequence: 'c' }] })),
-      round(q('A', [], { options: ['a', 'b', 'c', 'd', 'e'].map(k => ({ key: k, label: k, consequence: k })) })),
-      round(q('A', [], { options: [{ key: 'a', label: 'A', consequence: 'c' }, { key: 'a', label: 'B', consequence: 'c' }] })),
+      round(q('A', [], { options: [{ key: 'a', label: 'A', consequence: 'c', targets: [] }] })),
+      round(q('A', [], { options: ['a', 'b', 'c', 'd', 'e'].map(k => ({ key: k, label: k, consequence: k, targets: [] })) })),
+      round(q('A', [], { options: [{ key: 'a', label: 'A', consequence: 'c', targets: [] }, { key: 'a', label: 'B', consequence: 'c', targets: [] }] })),
       round(q('A'), q('B', ['A'])),
       round(q('A'), q('A')),
     ];
@@ -259,11 +259,12 @@ describe('a damaged log', () => {
     const { id } = startDiscussion(dir, null);
     const p = file(id);
     const good = JSON.stringify({ t: 'round', version: 1, questions: [q('A')] });
-    const badOption = JSON.stringify({ t: 'round', version: 1, questions: [q('B', [], { options: [{ key: 'a', label: 'A', consequence: 'c' }, { key: 'b', label: 1 } as never] })] });
+    const badOption = JSON.stringify({ t: 'round', version: 1, questions: [q('B', [], { options: [{ key: 'a', label: 'A', consequence: 'c', targets: [] }, { key: 'b', label: 1 } as never] })] });
+    const noTargets = JSON.stringify({ t: 'round', version: 1, questions: [q('D', [], { options: [{ key: 'a', label: 'A', consequence: 'c' }, { key: 'b', label: 'B', consequence: 'c', targets: [] }] as never })] });
     const badDeps = JSON.stringify({ t: 'round', version: 1, questions: [{ ...q('C'), dependsOn: [3] }] });
     const badAnswer = JSON.stringify({ t: 'answers', version: 1, answers: { A: { pick: 5 } } });
     const badDraft = JSON.stringify({ t: 'drafts', drafts: [{ id: 'd', decisions: ['A'], targets: 'x', text: 't' }], noChange: [] });
-    writeFileSync(p, readFileSync(p, 'utf8') + [good, badOption, badDeps, badAnswer, badDraft].join('\n') + '\n');
+    writeFileSync(p, readFileSync(p, 'utf8') + [good, badOption, noTargets, badDeps, badAnswer, badDraft].join('\n') + '\n');
     const d = readDiscussion(dir, id)!;
     expect(d.decisions.map(x => x.question.id)).toEqual(['A']);
     expect(d.decisions[0]!.status).toBe('open');

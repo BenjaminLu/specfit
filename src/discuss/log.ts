@@ -13,7 +13,8 @@ import { atomicWrite } from '../store.ts';
 
 export const DISCUSS_DIR = '.discuss';
 
-export interface Option { key: string; label: string; consequence: string }
+/** `targets`: what that choice would touch in the spec; may be empty. */
+export interface Option { key: string; label: string; consequence: string; targets: string[] }
 export interface Question { id: string; title: string; question: string; why: string; targets: string[]; options: Option[]; dependsOn: string[] }
 export type Answer = { pick: string } | { own: string } | { skip: true };
 export interface Decision { question: Question; answer: Answer | null; status: 'open' | 'decided' | 'skipped'; version: number; commentId?: string }
@@ -40,7 +41,8 @@ const idOf = (v: unknown): v is string => isStr(v) && v.length > 0 && v.length <
 
 function cleanOption(v: unknown): Option | null {
   if (!isObj(v) || !idOf(v.key) || !isStr(v.label) || !isStr(v.consequence)) return null;
-  return { key: v.key, label: v.label, consequence: v.consequence };
+  const targets = strs(v.targets);
+  return targets && { key: v.key, label: v.label, consequence: v.consequence, targets };
 }
 
 function cleanQuestion(v: unknown): Question | null {
