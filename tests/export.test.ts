@@ -627,6 +627,62 @@ describe('the round lock itself', () => {
     }
   }, 20_000);
 
+  test('#10 three takers over one stale lock, interleaved: one wins, and a late taker never replaces or removes the winner', () => {
+    const stale = JSON.stringify({ pid: 999_999, at: '2026-12-16T10:00:00Z' });
+    // A judges the lock stale, then B takes it over and C finds B; only then does A go on.
+    writeFileSync(lockPath(), stale);
+    let b: ReturnType<typeof takeRoundLock> | undefined;
+    let c: ReturnType<typeof takeRoundLock> | undefined;
+    const a = takeRoundLock(dir, {
+      hooks: {
+        afterRead: () => {
+          b = takeRoundLock(dir);
+          c = takeRoundLock(dir);
+        },
+      },
+    });
+    expect([a.ok, b?.ok, c?.ok]).toEqual([false, true, false]);
+    const bText = readFileSync(lockPath(), 'utf8');
+    expect(JSON.parse(bText)).toMatchObject({ pid: process.pid });
+    // A late release by someone who does not hold it leaves B's lock alone.
+    if (b?.ok) b.release();
+    expect(existsSync(lockPath())).toBe(false);
+
+    // A holds the breaker: B and C, judging the same stale lock, wait for it and come back busy; A wins.
+    writeFileSync(lockPath(), stale);
+    const others: boolean[] = [];
+    const a2 = takeRoundLock(dir, {
+      hooks: {
+        underBreaker: () => {
+          for (let i = 0; i < 2; i++) others.push(takeRoundLock(dir, { breakerWaitMs: 50 }).ok);
+          expect(readFileSync(lockPath(), 'utf8')).toBe(stale);
+        },
+      },
+    });
+    expect(a2.ok).toBe(true);
+    expect(others).toEqual([false, false]);
+    expect(JSON.parse(readFileSync(lockPath(), 'utf8'))).toMatchObject({ pid: process.pid });
+
+    // B, with the breaker held, finds the stale lock gone (released meanwhile): it does not replace anything, and takes it fresh.
+    if (a2.ok) a2.release();
+    writeFileSync(lockPath(), stale);
+    const b2 = takeRoundLock(dir, { hooks: { underBreaker: () => rmSync(lockPath()) } });
+    expect(b2.ok).toBe(true);
+    if (b2.ok) b2.release();
+    expect(readdirSync(dir).filter(f => f.startsWith(ROUND_LOCK))).toEqual([]);
+  });
+
+  test('#10 a breaker left by a dead process is cleared', async () => {
+    writeFileSync(lockPath(), JSON.stringify({ pid: 999_999, at: '2026-12-16T10:00:00Z' }));
+    const gone = Bun.spawn(['true']);
+    await gone.exited;
+    writeFileSync(`${lockPath()}.break`, JSON.stringify({ pid: gone.pid, at: '2026-12-16T10:00:00Z' }));
+    const l = takeRoundLock(dir);
+    expect(l.ok).toBe(true);
+    if (l.ok) l.release();
+    expect(readdirSync(dir).filter(f => f.startsWith(ROUND_LOCK))).toEqual([]);
+  });
+
   test('a live pid that started after the lock was taken is a reused pid: the lock is stale', () => {
     writeFileSync(lockPath(), JSON.stringify({ pid: process.pid, at: '2000-01-01T00:00:00Z' }));
     const l = takeRoundLock(dir);
