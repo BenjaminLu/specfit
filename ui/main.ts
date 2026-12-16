@@ -429,7 +429,8 @@ function setHash(v: ViewId): void {
   }
 }
 
-const svgsOf = (v: ViewId) => $$<SVGSVGElement>('svg.diagram', panes[v]);
+/** The diagrams of a view; the ghost of a removed element is not one. */
+const svgsOf = (v: ViewId) => $$<SVGSVGElement>('svg.diagram:not(.ghost-svg)', panes[v]);
 /** Document and API scale their text and wrap again; a diagram scales as a whole. */
 const zoomRange = (v: ViewId) => (DIAGRAM[v] ? [0.25, 3] : [0.8, 2]) as [number, number];
 const clampZoom = (v: ViewId, z: number) => Math.max(zoomRange(v)[0], Math.min(zoomRange(v)[1], z));
