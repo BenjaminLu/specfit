@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><style>/* same reset as the host: */ body{margin:0;font:14px system-ui} img{max-width:100%} [hidden]{display:none!important}</style></head><body><title>Specfit</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>try{var l=localStorage.getItem('specfit-lang')||navigator.language;if(/^zh/i.test(l))location.replace((/tw|hk|mo|hant/i.test(l)?'index.zh-TW.html':'index.zh-CN.html')+location.hash)}catch(e){}</script><style>/* same reset as the host: */ body{margin:0;font:14px system-ui} img{max-width:100%} [hidden]{display:none!important}</style></head><body><title>Specfit</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 @import url("https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&family=Newsreader:opsz,wght@6..72,400..600&display=swap");
@@ -459,7 +459,7 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .req-line .method{flex:none}
 .ptab{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:6px}
 .ptab-h{font:500 10.5px var(--mono);color:var(--muted);padding:5px 10px;border-bottom:1px solid var(--line);background:var(--surface-2)}
-.pr{display:grid;grid-template-columns:minmax(90px,auto) 52px minmax(90px,auto) 36px minmax(0,1fr);gap:4px 12px;padding:7px 10px;border-top:1px solid var(--line);font-size:12.5px;align-items:baseline}
+.pr{display:grid;grid-template-columns:minmax(90px,auto) 52px minmax(90px,auto) 56px minmax(0,1fr);gap:4px 12px;padding:7px 10px;border-top:1px solid var(--line);font-size:12.5px;align-items:baseline}
 .pr:first-of-type{border-top:0}
 .ptab-h + .pr{border-top:0}
 .pr .pn{font:600 12px var(--mono)} .pr .pin,.pr .preq{font:11px var(--mono);color:var(--muted)} .pr .pt{font-size:11.5px;color:var(--fg-2)}
@@ -704,22 +704,22 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
       <span class="wordmark"><span class="logo" aria-hidden="true"></span>Specfit</span>
       <span class="brand-sep" aria-hidden="true"></span>
       <div class="doc-id">
-        <div class="title">咖啡手沖課程預約</div>
+        <div class="title">Pour-over class booking</div>
         <div class="path">design/coffee-class-booking/design.md</div>
       </div>
     </div>
     <div class="status" id="status"></div>
     <div class="actions">
-      <button class="btn agentbtn" id="btnAgent" title="和 agent 對話（A）">✳ Agent <kbd>A</kbd></button>
-      <button class="btn" id="btnComment" title="評論模式（C）">✎ 評論 <kbd>C</kbd></button>
-      <button class="btn primary" id="btnApply" title="把待套用的評論一次交給 agent（⇧A）"><span class="bl">套用評論</span> <span class="count" id="applyCount"></span> <kbd>⇧A</kbd></button>
-      <button class="btn" id="btnExport" title="匯出產出（E）">匯出 <kbd>E</kbd></button>
-      <button class="btn icon" id="btnHelp" aria-label="快捷鍵與用法" title="快捷鍵與用法（?）">?</button>
-      <button class="btn icon" id="btnTheme" aria-label="切換深淺色" title="切換深淺色"><span class="th th-l" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg></span><span class="th th-d" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg></span></button>
+      <button class="btn agentbtn" id="btnAgent" title="Talk to the agent (A)">✳ Agent <kbd>A</kbd></button>
+      <button class="btn" id="btnComment" title="Comment mode (C)">✎ Comment <kbd>C</kbd></button>
+      <button class="btn primary" id="btnApply" title="Give every open comment to the agent in one round (⇧A)"><span class="bl">Apply</span> <span class="count" id="applyCount"></span> <kbd>⇧A</kbd></button>
+      <button class="btn" id="btnExport" title="Export (E)">Export <kbd>E</kbd></button>
+      <button class="btn icon" id="btnHelp" aria-label="Shortcuts and help" title="Shortcuts and help (?)">?</button>
+      <select class="btn" id="lang" aria-label="Language" onchange="try{localStorage.setItem('specfit-lang',this.value)}catch(e){}location.href=this.selectedOptions[0].dataset.page+location.hash"><option value="en" data-page="index.html" selected>English</option><option value="zh-TW" data-page="index.zh-TW.html">&#32321;&#39636;&#20013;&#25991;</option><option value="zh-CN" data-page="index.zh-CN.html">&#31616;&#20307;&#20013;&#25991;</option></select><button class="btn icon" id="btnTheme" aria-label="Light or dark" title="Light or dark"><span class="th th-l" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg></span><span class="th th-d" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg></span></button>
     </div>
   </header>
 
-  <nav class="rail" id="rail" aria-label="視圖"></nav>
+  <nav class="rail" id="rail" aria-label="Views"></nav>
 
   <main class="stage" id="stage">
     <div id="previewBanner" class="strip preview-banner" hidden></div>
@@ -729,17 +729,17 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
       <h2 id="viewTitle"></h2>
       <span class="blk" id="viewBlock"></span>
       <div class="legend" id="legend">
-        <span><i class="lg-c"></i>評論</span>
-        <span><i class="lg-n"></i>新增</span>
-        <span><i class="lg-m"></i>修改</span>
-        <span><i class="lg-d"></i>刪除</span>
-        <span><i class="lg-b"></i>不一致</span>
+        <span><i class="lg-c"></i>Comment</span>
+        <span><i class="lg-n"></i>New</span>
+        <span><i class="lg-m"></i>Changed</span>
+        <span><i class="lg-d"></i>Deleted</span>
+        <span><i class="lg-b"></i>Mismatch</span>
       </div>
-      <button class="btn sm" id="btnClearMarks" hidden title="拿掉圖上的綠 / 黃標示">清除標示</button>
+      <button class="btn sm" id="btnClearMarks" hidden title="Remove the green and amber marks">Clear marks</button>
       <div class="zoom" id="zoom" hidden>
-        <button data-zoom="out" title="縮小（-）" aria-label="縮小">−</button>
-        <button data-zoom="fit" class="zl" id="zoomLabel" title="適合寬度（0）">適合</button>
-        <button data-zoom="in" title="放大（+）" aria-label="放大">+</button>
+        <button data-zoom="out" title="Zoom out (-)" aria-label="Zoom out">−</button>
+        <button data-zoom="fit" class="zl" id="zoomLabel" title="Fit width (0)">Fit</button>
+        <button data-zoom="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
       </div>
     </div>
     <div class="panes" id="panes">
@@ -753,47 +753,47 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
     <div class="edit-pill" id="editPill" hidden role="status"></div>
   </main>
 
-  <aside class="side" aria-label="對話、評論與改動">
+  <aside class="side" aria-label="Chat, comments and changes">
     <div class="tabs">
-      <button class="tab" data-tab="chat">對話</button>
-      <button class="tab" data-tab="comments">評論 <span class="tc" id="tcComments">0</span></button>
-      <button class="tab" data-tab="changes">本輪改動 <span class="tc" id="tcChanges">0</span></button>
+      <button class="tab" data-tab="chat">Chat</button>
+      <button class="tab" data-tab="comments">Comments <span class="tc" id="tcComments">0</span></button>
+      <button class="tab" data-tab="changes">Changes <span class="tc" id="tcChanges">0</span></button>
     </div>
     <div class="side-body" id="sideBody"></div>
     <div class="composer" id="composer" hidden>
       <div class="ctxchips" id="ctxChips"></div>
-      <div class="cbox"><textarea id="chatIn" rows="1" placeholder="問 agent，或叫它改設計…" aria-label="和 agent 對話"></textarea><button class="send" id="chatSend" aria-label="送出" title="送出（Enter）">↑</button></div>
+      <div class="cbox"><textarea id="chatIn" rows="1" placeholder="Ask, or tell the agent what to change…" aria-label="Talk to the agent"></textarea><button class="send" id="chatSend" aria-label="Send" title="Send (Enter)">↑</button></div>
     </div>
   </aside>
 </div>
 
-<div class="popover" id="popover" hidden role="dialog" aria-label="評論">
-  <div class="pop-target"><span class="pt-k" id="popKind">新評論</span><span id="popTarget"></span></div>
-  <textarea id="popText" rows="2" placeholder="這裡要怎麼改？打字，或按 🎤 示範口述"></textarea>
+<div class="popover" id="popover" hidden role="dialog" aria-label="Comment">
+  <div class="pop-target"><span class="pt-k" id="popKind">New comment</span><span id="popTarget"></span></div>
+  <textarea id="popText" rows="2" placeholder="What should change here? Type, or press 🎤 for a sample"></textarea>
   <div class="pop-row">
-    <button class="mic" id="popMic" title="示範口述（模擬，不會開麥克風）" aria-label="示範口述">🎤</button>
-    <span class="hint" id="popHint">Enter 儲存 · Shift+Enter 換行 · Esc 取消</span>
-    <button class="lnk-del" id="popDel" hidden>刪除</button>
-    <button class="btn primary" id="popSave">儲存</button>
+    <button class="mic" id="popMic" title="Sample dictation (simulated, the microphone stays off)" aria-label="Sample dictation">🎤</button>
+    <span class="hint" id="popHint">Enter saves · Shift+Enter new line · Esc cancels</span>
+    <button class="lnk-del" id="popDel" hidden>Delete</button>
+    <button class="btn primary" id="popSave">Save</button>
   </div>
 </div>
 
-<div class="help" id="help" hidden role="dialog" aria-label="快捷鍵與用法">
-  <h4>怎麼用</h4>
-  <p class="how">直接說：按 <kbd>A</kbd> 打開對話，點一下圖上的元素，它會跟著訊息一起送出——「這裡加逾時重試」「這支 API 牽動哪些地方？」。<br>先圈再一次改：按 <kbd>C</kbd> 圈元素留言，圈完按 <kbd>⇧</kbd><kbd>A</kbd> 一次套用。</p>
+<div class="help" id="help" hidden role="dialog" aria-label="Shortcuts and help">
+  <h4>How it works</h4>
+  <p class="how">Just say it: press <kbd>A</kbd>, click an element, and it goes along with your message: “add a retry here”, “what does this API affect?”<br>Or circle first: press <kbd>C</kbd>, leave comments, then <kbd>⇧</kbd><kbd>A</kbd> applies them all.</p>
   <dl>
-    <dt><kbd>C</kbd></dt><dd>進入 / 離開評論模式</dd>
-    <dt><kbd>Enter</kbd></dt><dd>儲存評論（<kbd>⇧</kbd><kbd>Enter</kbd> 換行）</dd>
-    <dt><kbd>Esc</kbd></dt><dd>取消輸入；再按一次離開評論模式</dd>
-    <dt><kbd>A</kbd></dt><dd>打開對話，游標移到輸入框</dd>
-    <dt><kbd>⇧</kbd><kbd>A</kbd></dt><dd>套用評論（套用中新評論會排進下一輪）</dd>
-    <dt><kbd>Z</kbd> / <kbd>⇧</kbd><kbd>Z</kbd></dt><dd>撤銷 / 重做一輪</dd>
-    <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>原文 · 流程 · Sequence · ER · API</dd>
-    <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>放大 · 縮小 · 適合寬度（或 ⌘ / Ctrl + 滾輪）</dd>
-    <dt><kbd>E</kbd></dt><dd>匯出（handoff、OpenAPI、DBML…）</dd>
-    <dt><kbd>?</kbd></dt><dd>打開這張說明</dd>
+    <dt><kbd>C</kbd></dt><dd>Comment mode on / off</dd>
+    <dt><kbd>Enter</kbd></dt><dd>Save the comment (<kbd>⇧</kbd><kbd>Enter</kbd> for a new line)</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Cancel; again to leave comment mode</dd>
+    <dt><kbd>A</kbd></dt><dd>Open the chat and start typing</dd>
+    <dt><kbd>⇧</kbd><kbd>A</kbd></dt><dd>Apply comments (new ones made meanwhile wait for the next round)</dd>
+    <dt><kbd>Z</kbd> / <kbd>⇧</kbd><kbd>Z</kbd></dt><dd>Undo / redo a round</dd>
+    <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Document · Flow · Sequence · ER · API</dd>
+    <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in · out · fit width (or ⌘ / Ctrl + scroll)</dd>
+    <dt><kbd>E</kbd></dt><dd>Export (handoff, OpenAPI, DBML…)</dd>
+    <dt><kbd>?</kbd></dt><dd>Open this card</dd>
   </dl>
-  <div class="foot">點圖上的編號圓點可以改評論。評論裡寫「刪掉」或「不要」，agent 會把那個元素刪掉。<br>不圈選時，點元素會選取它（帶進對話），並釘選它在其他視圖的相關元素。</div>
+  <div class="foot">Click a numbered dot to edit its comment. Write “delete” or “remove” and the agent takes that element out.<br>Outside comment mode, a click selects an element for the chat and pins what it is linked to in the other views.</div>
 </div>
 
 <div id="modalRoot"></div>
@@ -816,13 +816,13 @@ function walkSeq(items, fn) { items.forEach(it => { fn(it); if (it.type === 'alt
 
 /* ================= views ================= */
 const VIEWS = [
-  { id: 'prose', name: '原文', key: '1', hash: 'prose', block: 'design.md' },
-  { id: 'flow', name: '流程', key: '2', hash: 'flow', block: 'flow id=user-booking' },
+  { id: 'prose', name: 'Document', key: '1', hash: 'prose', block: 'design.md' },
+  { id: 'flow', name: 'Flow', key: '2', hash: 'flow', block: 'flow id=user-booking' },
   { id: 'seq', name: 'Sequence', short: 'Seq', key: '3', hash: 'sequence', block: 'sequence id=booking' },
   { id: 'er', name: 'ER', key: '4', hash: 'er', block: 'erd id=core · DBML' },
   { id: 'api', name: 'API', key: '5', hash: 'api', block: 'openapi id=api · OpenAPI 3.1' },
 ];
-const VNAME = { prose: '原文', flow: '流程', seq: 'Sequence', er: 'ER', api: 'API' };
+const VNAME = { prose: 'Document', flow: 'Flow', seq: 'Sequence', er: 'ER', api: 'API' };
 const DIAGRAM = { flow: 1, seq: 1, er: 1 };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
@@ -835,51 +835,51 @@ const ICONS = {
   er: '<svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2.5"/><path d="M3 7.5h14M3 12h14"/></svg>',
   api: '<svg viewBox="0 0 20 20"><path d="M7 4c-2 0-2 1.5-2 3s-1 3-2 3c1 0 2 1.5 2 3s0 3 2 3M13 4c2 0 2 1.5 2 3s1 3 2 3c-1 0-2 1.5-2 3s0 3-2 3"/></svg>',
 };
-const BLOCK_OF = { prose: '原文', flow: 'flow:user-booking', seq: 'sequence:booking', er: 'erd:core', api: 'openapi:api' };
+const BLOCK_OF = { prose: 'document', flow: 'flow:user-booking', seq: 'sequence:booking', er: 'erd:core', api: 'openapi:api' };
 const blockOf = eid => BLOCK_OF[eid.split(':')[0]] || eid;
 const viewOfEid = eid => eid.split(':')[0];
 
 /* ================= sample design (versions) ================= */
-const ACTORS = [{ id: 'user', label: '使用者' }, { id: 'app', label: 'App' }, { id: 'api', label: 'Booking API' }, { id: 'db', label: 'DB' }];
+const ACTORS = [{ id: 'user', label: 'User' }, { id: 'app', label: 'App' }, { id: 'api', label: 'Booking API' }, { id: 'db', label: 'DB' }];
 function modelV3() {
   return {
     prose: [
-      { id: 'h-goal', kind: 'h', text: '目標' },
-      { id: 'p-goal', kind: 'p', text: '讓想學手沖咖啡的人，在 App 上看到近期課程、挑一個時段、留下聯絡資料就完成預約，不必再傳訊息來回確認。' },
-      { id: 'h-flow', kind: 'h', text: '使用者流程' },
-      { id: 'p-flow', kind: 'p', text: '使用者瀏覽課程列表，選一個時段，填寫姓名與 Email 後送出；送出成功後在畫面上看到預約確認。' },
+      { id: 'h-goal', kind: 'h', text: 'Goal' },
+      { id: 'p-goal', kind: 'p', text: 'People who want to learn pour-over coffee see the coming classes in the app, pick a time, leave their contact details and are booked. No more messages back and forth.' },
+      { id: 'h-flow', kind: 'h', text: 'User flow' },
+      { id: 'p-flow', kind: 'p', text: 'The user browses the classes, picks a time, fills in name and email, and submits. A confirmation appears on screen.' },
       { id: 'b-flow', kind: 'block', block: 'flow', ref: 'user-booking' },
-      { id: 'h-sys', kind: 'h', text: '系統行為' },
-      { id: 'p-sys', kind: 'p', text: 'App 送出前先查詢該時段的剩餘名額，再呼叫 Booking API 建立預約，資料寫入 bookings 表。' },
+      { id: 'h-sys', kind: 'h', text: 'System behaviour' },
+      { id: 'p-sys', kind: 'p', text: 'Before submitting, the app checks how many seats are left. It then calls the Booking API, which writes the booking to the bookings table.' },
       { id: 'b-seq', kind: 'block', block: 'sequence', ref: 'booking' },
-      { id: 'h-data', kind: 'h', text: '資料與介面' },
-      { id: 'p-data', kind: 'p', text: '每堂課記錄標題、開課時間與名額；每筆預約記錄對應的課程、姓名、Email 與建立時間。' },
+      { id: 'h-data', kind: 'h', text: 'Data and interfaces' },
+      { id: 'p-data', kind: 'p', text: 'A class has a title, a start time and a number of seats. A booking has its class, a name, an email and the time it was made.' },
       { id: 'b-erd', kind: 'block', block: 'erd', ref: 'core' },
       { id: 'b-api', kind: 'block', block: 'openapi', ref: 'api' },
-      { id: 'h-out', kind: 'h', text: '範圍外' },
-      { id: 'p-out', kind: 'p', text: '付款、候補名單與取消預約不在這一版。' },
+      { id: 'h-out', kind: 'h', text: 'Out of scope' },
+      { id: 'p-out', kind: 'p', text: 'Payment, waiting lists and cancelling a booking are not in this version.' },
     ],
     flow: {
       nodes: [
-        { id: 'browse', label: '瀏覽課程', kind: 'start', col: 0, row: 0, api: 'GET /classes' },
-        { id: 'pick', label: '選時段', kind: 'step', col: 1, row: 0 },
-        { id: 'fill', label: '填資料', kind: 'step', col: 2, row: 0 },
-        { id: 'submit', label: '送出預約', kind: 'step', col: 3, row: 0, api: 'POST /bookings' },
-        { id: 'done', label: '收到確認', kind: 'end', col: 4, row: 0 },
+        { id: 'browse', label: 'Browse classes', kind: 'start', col: 0, row: 0, api: 'GET /classes' },
+        { id: 'pick', label: 'Pick a time', kind: 'step', col: 1, row: 0 },
+        { id: 'fill', label: 'Fill in details', kind: 'step', col: 2, row: 0 },
+        { id: 'submit', label: 'Submit booking', kind: 'step', col: 3, row: 0, api: 'POST /bookings' },
+        { id: 'done', label: 'Confirmed', kind: 'end', col: 4, row: 0 },
       ],
       edges: [{ from: 'browse', to: 'pick' }, { from: 'pick', to: 'fill' }, { from: 'fill', to: 'submit' }, { from: 'submit', to: 'done' }],
     },
     seq: {
       actors: clone(ACTORS),
       items: [
-        { id: 'm1', from: 'user', to: 'app', label: '選好時段，送出表單' },
+        { id: 'm1', from: 'user', to: 'app', label: 'picks a time, submits' },
         { id: 'm2', from: 'app', to: 'api', label: 'GET /classes/{id}/seats', api: 'GET /classes/{id}/seats' },
         { id: 'm3', from: 'api', to: 'app', label: '200 seats_left', ret: true },
         { id: 'm4', from: 'app', to: 'api', label: 'POST /bookings', api: 'POST /bookings' },
         { id: 'm5', from: 'api', to: 'db', label: 'insert bookings' },
         { id: 'm6', from: 'db', to: 'api', label: 'ok', ret: true },
         { id: 'm7', from: 'api', to: 'app', label: '201 Created', ret: true },
-        { id: 'm8', from: 'app', to: 'user', label: '顯示預約確認' },
+        { id: 'm8', from: 'app', to: 'user', label: 'shows confirmation' },
       ],
     },
     er: {
@@ -893,38 +893,38 @@ function modelV3() {
     },
     api: {
       ops: [
-        { id: 'getClasses', method: 'GET', path: '/classes', summary: '列出近期課程', tables: ['classes'], body: null,
+        { id: 'getClasses', method: 'GET', path: '/classes', summary: 'List coming classes', tables: ['classes'], body: null,
           params: [
-            { name: 'from', in: 'query', type: 'string', format: 'date', example: '2026-12-20', desc: '從這天開始（含）；不給就是今天' },
-            { name: 'level', in: 'query', type: 'string', enum: ['beginner', 'advanced'], example: 'beginner', desc: '課程難度' },
-            { name: 'limit', in: 'query', type: 'integer', example: 20, default: 20, max: 100, desc: '最多幾筆，1–100' }],
-          responses: [{ code: 200, desc: '近期課程列表', schema: { array: 'Class' } }] },
-        { id: 'postBookings', method: 'POST', path: '/bookings', summary: '建立預約', tables: ['bookings', 'classes'],
-          params: [{ name: 'Idempotency-Key', in: 'header', type: 'string', example: 'b7e1c2d4-9f0a-4c1e-8a55-2f6d1e0b3c77', desc: '同一個 key 在 24 小時內重送，回第一次的結果，不會重複預約' }],
-          body: [{ name: 'class_id', type: 'integer', example: 12, ref: 'classes.id' }, { name: 'name', type: 'string', example: '王小明' }, { name: 'email', type: 'string', format: 'email', example: 'ming@example.com' }],
-          responses: [{ code: 201, desc: '預約已建立', schema: 'Booking', headers: [{ name: 'Location', type: 'string', example: '/bookings/101', desc: '新預約的網址' }] }, { code: 400, desc: '欄位缺漏或格式錯誤', when: '欄位缺漏或格式錯誤', schema: 'Error', err: ['invalid_request', 'email 格式不正確'] }] },
+            { name: 'from', in: 'query', type: 'string', format: 'date', example: '2026-12-20', desc: 'From this day on, inclusive. Default: today' },
+            { name: 'level', in: 'query', type: 'string', enum: ['beginner', 'advanced'], example: 'beginner', desc: 'Level' },
+            { name: 'limit', in: 'query', type: 'integer', example: 20, default: 20, max: 100, desc: 'How many at most, 1–100' }],
+          responses: [{ code: 200, desc: 'Coming classes', schema: { array: 'Class' } }] },
+        { id: 'postBookings', method: 'POST', path: '/bookings', summary: 'Make a booking', tables: ['bookings', 'classes'],
+          params: [{ name: 'Idempotency-Key', in: 'header', type: 'string', example: 'b7e1c2d4-9f0a-4c1e-8a55-2f6d1e0b3c77', desc: 'Sent again within 24 hours, the same key returns the first result and books nothing twice' }],
+          body: [{ name: 'class_id', type: 'integer', example: 12, ref: 'classes.id' }, { name: 'name', type: 'string', example: 'Alex Kim' }, { name: 'email', type: 'string', format: 'email', example: 'alex@example.com' }],
+          responses: [{ code: 201, desc: 'Booking made', schema: 'Booking', headers: [{ name: 'Location', type: 'string', example: '/bookings/101', desc: 'Address of the new booking' }] }, { code: 400, desc: 'Missing or malformed field', when: 'Missing or malformed field', schema: 'Error', err: ['invalid_request', 'email is not valid'] }] },
       ],
       // every request is signed (components/securitySchemes + x-signature): the headers, the string to sign and the algorithm
       auth: {
         name: 'ClientSignature', algo: 'HMAC-SHA256', encoding: 'hex', window: 300, secretExample: 'demo-secret', host: 'https://api.example.com',
         headers: [
-          { name: 'X-Client-Id', required: true, type: 'string', example: 'web-app', desc: '用戶端 id，對應一把 client_secret' },
-          { name: 'X-Timestamp', required: true, type: 'integer', example: 1797408000, desc: 'Unix 秒；和伺服器相差超過 300 秒就拒絕' },
-          { name: 'X-Nonce', required: true, type: 'string', example: '7f3c9a1e5b2d', desc: '每次請求都不同；300 秒內重複就拒絕' },
-          { name: 'X-Signature', required: true, type: 'string', desc: 'hex(HMAC-SHA256(client_secret, 簽章字串))' }],
-        canonical: ['HTTP method，大寫', 'path，不含 query', 'query：依 key 排序、各自 URL 編碼後用 & 串接；沒有就是空字串', 'X-Timestamp', 'X-Nonce', 'hex(SHA-256(body 原始位元組))；沒有 body 就是空字串的雜湊'],
-        errors: [['signature_mismatch', '簽章對不上'], ['timestamp_expired', '時間差超過 300 秒'], ['nonce_reused', 'nonce 重複']],
+          { name: 'X-Client-Id', required: true, type: 'string', example: 'web-app', desc: 'Client id, paired with one client_secret' },
+          { name: 'X-Timestamp', required: true, type: 'integer', example: 1797408000, desc: 'Unix seconds. Refused when more than 300 s from the server’s clock' },
+          { name: 'X-Nonce', required: true, type: 'string', example: '7f3c9a1e5b2d', desc: 'New for every request. Refused when repeated within 300 s' },
+          { name: 'X-Signature', required: true, type: 'string', desc: 'hex(HMAC-SHA256(client_secret, string to sign))' }],
+        canonical: ['HTTP method, upper case', 'path, without the query', 'query: sorted by key, URL-encoded, joined with &; empty when there is none', 'X-Timestamp', 'X-Nonce', 'hex(SHA-256(raw body bytes)); without a body, the hash of an empty string'],
+        errors: [['signature_mismatch', 'the signature does not match'], ['timestamp_expired', 'more than 300 s apart'], ['nonce_reused', 'nonce used before']],
       },
       // components/schemas; x-table ties a schema to an ER table so the check can compare fields
       schemas: {
         Class: { table: 'classes', fields: [
-          { name: 'id', type: 'integer', example: 12 }, { name: 'title', type: 'string', example: '手沖入門' },
+          { name: 'id', type: 'integer', example: 12 }, { name: 'title', type: 'string', example: 'Pour-over basics' },
           { name: 'starts_at', type: 'string', format: 'date-time', example: '2026-12-20T14:00:00+08:00' }, { name: 'seats', type: 'integer', example: 8 }] },
         Booking: { table: 'bookings', fields: [
           { name: 'id', type: 'integer', example: 101 }, { name: 'class_id', type: 'integer', example: 12, ref: 'classes.id' },
-          { name: 'name', type: 'string', example: '王小明' }, { name: 'email', type: 'string', format: 'email', example: 'ming@example.com' },
+          { name: 'name', type: 'string', example: 'Alex Kim' }, { name: 'email', type: 'string', format: 'email', example: 'alex@example.com' },
           { name: 'created_at', type: 'string', format: 'date-time', example: '2026-12-16T10:02:00+08:00' }] },
-        Error: { fields: [{ name: 'code', type: 'string', example: 'invalid_request' }, { name: 'message', type: 'string', example: '說明哪裡錯了' }] },
+        Error: { fields: [{ name: 'code', type: 'string', example: 'invalid_request' }, { name: 'message', type: 'string', example: 'what went wrong' }] },
       },
     },
   };
@@ -932,7 +932,7 @@ function modelV3() {
 function modelV2() {
   const m = modelV3(); m.api = null;
   m.prose = m.prose.filter(p => p.id !== 'b-api');
-  m.prose.find(p => p.id === 'p-sys').text = 'App 呼叫 Booking API 建立預約，資料寫入 bookings 表。';
+  m.prose.find(p => p.id === 'p-sys').text = 'The app calls the Booking API, which writes the booking to the bookings table.';
   m.seq.items = m.seq.items.filter(i => i.id !== 'm2' && i.id !== 'm3');
   return m;
 }
@@ -942,9 +942,9 @@ function modelV1() {
   return m;
 }
 const STATIC_VERSIONS = [
-  { v: 1, when: '12/12 10:40', note: '匯入 PRD：原文與使用者流程', model: modelV1() },
-  { v: 2, when: '12/13 16:05', note: '補上 Sequence 與 ER', model: modelV2() },
-  { v: 3, when: '今天 14:20', note: '補上 API；Sequence 先查名額', model: modelV3() },
+  { v: 1, when: 'Dec 12, 10:40', note: 'Imported the PRD: document and user flow', model: modelV1() },
+  { v: 2, when: 'Dec 13, 16:05', note: 'Added the sequence and ER', model: modelV2() },
+  { v: 3, when: 'Today 14:20', note: 'Added the API; the sequence checks seats first', model: modelV3() },
 ];
 const HANDOFF_BASE = 3;
 
@@ -953,8 +953,8 @@ let S = {
   version: 3,
   model: modelV3(),
   comments: [
-    { id: 'c1', n: 1, targets: ['seq:m4'], label: 'Sequence · App → Booking API: POST /bookings', text: '送出前要先確認還有名額，滿了回 409', status: 'open', at: '14:31', seed: 'A' },
-    { id: 'c2', n: 2, targets: ['er:bookings'], label: 'ER · bookings', text: '要記錄預約狀態：pending / confirmed / cancelled', status: 'open', at: '14:33', seed: 'B' },
+    { id: 'c1', n: 1, targets: ['seq:m4'], label: 'Sequence · App → Booking API: POST /bookings', text: 'Check there are seats left first. Return 409 when the class is full', status: 'open', at: '14:31', seed: 'A' },
+    { id: 'c2', n: 2, targets: ['er:bookings'], label: 'ER · bookings', text: 'Keep the booking status: pending / confirmed / cancelled', status: 'open', at: '14:33', seed: 'B' },
   ],
   diff: {}, changes: [], nextN: 3, roundNote: '',
 };
@@ -973,19 +973,19 @@ function checkIssues(m) {
   const list = [];
   if (!m.api) return list;
   const keys = new Set(m.api.ops.map(opKey));
-  if (m.seq) walkSeq(m.seq.items, it => { if (it.type !== 'alt' && it.api && !keys.has(it.api)) list.push({ eid: 'seq:' + it.id, key: it.api, text: `API 檢視裡沒有 ${it.api}` }); });
-  if (m.flow) m.flow.nodes.forEach(n => { if (n.api && !keys.has(n.api)) list.push({ eid: 'flow:' + n.id, key: n.api, text: `API 檢視裡沒有 ${n.api}` }); });
+  if (m.seq) walkSeq(m.seq.items, it => { if (it.type !== 'alt' && it.api && !keys.has(it.api)) list.push({ eid: 'seq:' + it.id, key: it.api, text: `The API has no ${it.api}` }); });
+  if (m.flow) m.flow.nodes.forEach(n => { if (n.api && !keys.has(n.api)) list.push({ eid: 'flow:' + n.id, key: n.api, text: `The API has no ${n.api}` }); });
   m.api.ops.forEach(o => (o.path.match(/\{([^}]+)\}/g) || []).map(x => x.slice(1, -1)).forEach(n => {
-    if (!(o.params || []).some(p => p.in === 'path' && p.name === n)) list.push({ eid: 'api:' + o.id, key: `${opKey(o)} {${n}}`, text: `path 裡有 {${n}}，參數沒有宣告它` });
+    if (!(o.params || []).some(p => p.in === 'path' && p.name === n)) list.push({ eid: 'api:' + o.id, key: `${opKey(o)} {${n}}`, text: `The path has {${n}}, but no parameter declares it` });
   }));
   if (m.er) for (const [name, sc] of Object.entries(m.api.schemas || {})) {
     const t = sc.table && m.er.tables.find(x => x.id === sc.table); if (!t) continue;
     sc.fields.filter(f => !t.fields.some(x => x.name === f.name)).forEach(f => m.api.ops.forEach(o => o.responses.forEach(r => {
-      if (schemaName(r.schema) === name) list.push({ eid: `api:${o.id}@${r.code}`, key: `${name}.${f.name}`, text: `回應有 ${f.name}，ER 的 ${t.id} 沒有這個欄位` });
+      if (schemaName(r.schema) === name) list.push({ eid: `api:${o.id}@${r.code}`, key: `${name}.${f.name}`, text: `The response has ${f.name}, but ${t.id} in the ER does not` });
     })));
   }
   const miss = [...new Set(list.filter(i => i.eid.startsWith('seq:') || i.eid.startsWith('flow:')).map(i => i.key))];
-  miss.forEach(k => list.push({ eid: 'api:missing:' + k, key: k, text: `Sequence 呼叫了它，但 API 裡沒有定義`, placeholder: true }));
+  miss.forEach(k => list.push({ eid: 'api:missing:' + k, key: k, text: `The sequence calls it, but the API does not define it`, placeholder: true }));
   return list;
 }
 const issueCount = m => new Set(checkIssues(m).map(i => i.key)).size;
@@ -1031,7 +1031,7 @@ function attrs(eid, extra) {
 }
 function emptyView(v) {
   const ver = RC.version;
-  return `<div class="empty-view"><b>v${ver} 還沒有 ${VNAME[v]} 區塊</b>這一版的設計稿裡沒有 <span class="mono">${esc(BLOCK_OF[v])}</span>。<br>之後的版本由匯入 agent 補上。</div>`;
+  return `<div class="empty-view"><b>v${ver} has no ${VNAME[v]} block yet</b>There is no <span class="mono">${esc(BLOCK_OF[v])}</span> in this version.<br>The import agent adds it in a later one.</div>`;
 }
 
 /* ---------- Sequence ---------- */
@@ -1053,7 +1053,7 @@ function renderSeq() {
     const extra = lines.length * 17;
     const lo = Math.min(x1, x2), hi = Math.max(x1, x2), lx = (x1 + x2) / 2, dir = x2 > x1 ? 1 : -1;
     const mono = !!it.api || /^\d{3}\b/.test(it.label);
-    let s = `<g ${attrs(eid, 'msg')}><title>${esc(fullLabel(eid))}${it.note ? '\n✎ 已依評論調整：' + esc(it.note) : ''}</title>`;
+    let s = `<g ${attrs(eid, 'msg')}><title>${esc(fullLabel(eid))}${it.note ? '\n✎ Adjusted after a comment: ' + esc(it.note) : ''}</title>`;
     s += `<rect class="hit" x="${lo - 10}" y="${y - 27}" width="${hi - lo + 20}" height="${35 + extra}" rx="9"/>`;
     s += `<line class="ln${it.ret ? ' ret' : ''}" x1="${x1 + dir * 2}" y1="${y}" x2="${x2 - dir * 3}" y2="${y}" marker-end="url(#ah-${st})"/>`;
     s += `<text class="lbl${mono ? ' mono' : ''}" x="${lx}" y="${y - 9}" text-anchor="middle">${esc(it.label)}</text>`;
@@ -1084,7 +1084,7 @@ function renderSeq() {
     const eid = 'seq:actor:' + a.id; reg(eid, 'seq', a.label); const x = AX[a.id];
     return `<g ${attrs(eid, 'actor')}><title>${esc(fullLabel(eid))}</title><rect class="shape" x="${x - HW}" y="24" width="${HW * 2}" height="40" rx="12"/><text class="lbl strong" x="${x}" y="49" text-anchor="middle">${esc(a.label)}</text>${a.note ? `<text class="note-txt" x="${x}" y="82" text-anchor="middle">✎ ${esc(trunc(a.note, 10))}</text>` : ''}</g>`;
   }).join('');
-  return `<svg class="diagram${N ? ' nw' : ''}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-w="${W}" data-h="${H}" role="img" aria-label="Sequence 圖">${lifes}${frames.join('')}${out.join('')}${acts}</svg>`;
+  return `<svg class="diagram${N ? ' nw' : ''}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-w="${W}" data-h="${H}" role="img" aria-label="Sequence diagram">${lifes}${frames.join('')}${out.join('')}${acts}</svg>`;
 }
 
 /* ---------- Flow ---------- */
@@ -1137,7 +1137,7 @@ function renderFlow() {
     if (bad) s += `<circle class="bad-dot" cx="${x + p.w - 4}" cy="${y + 4}" r="5"/><text class="bad-txt" x="${p.cx}" y="${yy}" text-anchor="middle">${esc(bad.text)}</text>`;
     return s + '</g>';
   }).join('');
-  return `<svg class="diagram" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-w="${W}" data-h="${H}" role="img" aria-label="使用者流程圖">${edges}${nodes}</svg>`;
+  return `<svg class="diagram" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-w="${W}" data-h="${H}" role="img" aria-label="User flow diagram">${edges}${nodes}</svg>`;
 }
 
 /* ---------- ER ---------- */
@@ -1152,7 +1152,7 @@ function renderER() {
     const teid = 'er:' + t.id; reg(teid, 'er', t.id);
     const notes = [];
     if (t.note) notes.push('✎ ' + t.note);
-    t.fields.forEach(f => { if (f.note) notes.push(`✎ ${f.name}：${f.note}`); });
+    t.fields.forEach(f => { if (f.note) notes.push(`✎ ${f.name}: ${f.note}`); });
     const h = HDR + t.fields.length * ROW + 8 + notes.length * 22;
     stackY += h + 54;
     geo[t.id] = { x: t.x, y: t.y, w: t.w, rows: {} };
@@ -1161,7 +1161,7 @@ function renderER() {
     s += `<rect class="shape" x="${t.x}" y="${t.y}" width="${t.w}" height="${h}" rx="12"/>`;
     s += `<path class="thead" d="M${t.x + 1} ${t.y + 12}a11 11 0 0 1 11 -11h${t.w - 24}a11 11 0 0 1 11 11v${HDR - 12}h-${t.w - 2}z"/>`;
     s += `<text class="lbl strong tname" x="${t.x + 16}" y="${t.y + 26}">${esc(t.id)}</text>`;
-    s += `<text class="tmeta" x="${t.x + t.w - 14}" y="${t.y + 26}" text-anchor="end">${t.fields.length} 欄</text>`;
+    s += `<text class="tmeta" x="${t.x + t.w - 14}" y="${t.y + 26}" text-anchor="end">${t.fields.length} fields</text>`;
     t.fields.forEach((f, i) => {
       const feid = `er:${t.id}.${f.name}`; reg(feid, 'er', `${t.id}.${f.name}`);
       const ry = t.y + HDR + i * ROW; geo[t.id].rows[f.name] = ry + ROW / 2;
@@ -1198,7 +1198,7 @@ function renderER() {
       <text class="lbl rel-lbl" x="${mx}" y="${Math.min(y1, y2) - 12}" text-anchor="middle">${esc(ff)} → ${esc(tf)}</text>${r.note ? `<text class="note-txt" x="${mx}" y="${(y1 + y2) / 2 + 20}" text-anchor="middle">✎ ${esc(trunc(r.note, 12))}</text>` : ''}</g>`;
   }).join('');
   const W = maxX + (RC.narrow ? 20 : 40), H = maxY + (RC.narrow ? 20 : 40);
-  return `<svg class="diagram" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-w="${W}" data-h="${H}" role="img" aria-label="ER 圖">${tables}${rels}</svg>`;
+  return `<svg class="diagram" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-w="${W}" data-h="${H}" role="img" aria-label="ER diagram">${tables}${rels}</svg>`;
 }
 
 /* ---------- API ---------- */
@@ -1206,10 +1206,10 @@ function renderAPI() {
   const m = RC.m; if (!m.api) return emptyView('api');
   JSONSTORE = []; CURLS = [];
   setTimeout(fillSignature, 0);
-  let s = `<div class="api-doc"><div class="api-head"><div><div class="api-title">Booking API</div><div class="muted small">OpenAPI 3.1 · <span class="mono">openapi:api</span> · ${m.api.ops.length} 個 operation</div></div></div>`;
+  let s = `<div class="api-doc"><div class="api-head"><div><div class="api-title">Booking API</div><div class="muted small">OpenAPI 3.1 · <span class="mono">openapi:api</span> · ${m.api.ops.length} operations</div></div></div>`;
   const missing = RC.issueList.filter(i => i.placeholder);
   missing.forEach(i => {
-    const eid = i.eid; reg(eid, 'api', `（缺）${i.key}`);
+    const eid = i.eid; reg(eid, 'api', `(missing) ${i.key}`);
     const [meth, path] = i.key.split(' ');
     s += `<div ${attrs(eid, 'op op-missing')}><div class="op-row"><span class="method">${esc(meth)}</span><span class="opath">${esc(path)}</span><span class="mtxt">${esc(i.text)}</span></div></div>`;
   });
@@ -1218,9 +1218,9 @@ function renderAPI() {
     const eid = 'api:' + o.id; reg(eid, 'api', opKey(o));
     const col = UI.collapsed.has(o.id) ? ' collapsed' : '';
     s += `<div ${attrs(eid, 'op' + col)}><div class="op-row" data-toggle="${o.id}"><span class="method">${o.method}</span><span class="opath">${esc(o.path)}</span><span class="osum">${esc(o.summary)}</span><span class="chev">▾</span></div><div class="op-body">`;
-    if (o.note) s += `<div class="op-note">✎ 已依評論調整：${esc(o.note)}</div>`;
+    if (o.note) s += `<div class="op-note">✎ Adjusted after a comment: ${esc(o.note)}</div>`;
     s += requestHTML(m, o);
-    if (o.body) s += `<div><div class="sec-t">Request body · application/json</div>${jsonBlock('範例', jsonOf(o.body, { required: true }))}</div>`;
+    if (o.body) s += `<div><div class="sec-t">Request body · application/json</div>${jsonBlock('Example', jsonOf(o.body, { required: true }))}</div>`;
     s += `<div><div class="sec-t">Responses</div>`;
     o.responses.forEach(r => {
       const reid = `api:${o.id}@${r.code}`; reg(reid, 'api', `${opKey(o)} → ${r.code}`);
@@ -1228,7 +1228,7 @@ function renderAPI() {
       const rh = r.headers && r.headers.length ? `<div class="rh">${r.headers.map(h => `<span><code>${esc(h.name)}: ${esc(String(h.example))}</code> ${esc(h.desc || '')}</span>`).join('')}</div>` : '';
       s += `<div ${attrs(reid, 'resp')}><div class="resp-h"><code>${r.code}</code><span class="rd">${esc(r.desc)}${r.note ? ` <span class="op-note">✎ ${esc(r.note)}</span>` : ''}</span>${r.schema ? `<span class="rs mono">${esc(typeof r.schema === 'string' ? r.schema : r.schema.array + '[]')}</span>` : ''}</div>${rh}${jsonBlock('application/json', j)}</div>`;
     });
-    s += `</div><div><div class="sec-t">讀寫的表</div><div class="tchips">${o.tables.map(t => `<span class="tchip">${esc(t)}</span>`).join('')}</div></div></div></div>`;
+    s += `</div><div><div class="sec-t">Tables used</div><div class="tchips">${o.tables.map(t => `<span class="tchip">${esc(t)}</span>`).join('')}</div></div></div></div>`;
   });
   return s + '</div>';
 }
@@ -1258,36 +1258,36 @@ async function signExample(a, o, r) {
     return { str, bodyHash, sig: await hex(await crypto.subtle.sign('HMAC', key, te.encode(str))) };
   } catch (_) { return null; }
 }
-const ptype = p => (p.enum ? p.enum.join(' | ') : p.type + (p.format ? `(${p.format})` : '')) + (p.default !== undefined ? ` · 預設 ${p.default}` : '') + (p.max !== undefined ? ` · 上限 ${p.max}` : '');
+const ptype = p => (p.enum ? p.enum.join(' | ') : p.type + (p.format ? `(${p.format})` : '')) + (p.default !== undefined ? ` · default ${p.default}` : '') + (p.max !== undefined ? ` · max ${p.max}` : '');
 function paramRows(list, kind) {
-  return list.map(p => `<div class="pr"><code class="pn">${esc(p.name)}</code><span class="pin">${kind || p.in}</span><span class="pt mono">${esc(ptype(p))}</span><span class="preq">${p.required || p.in === 'path' ? '必填' : '選填'}</span><span class="pd">${esc(p.desc || '')}${p.example !== undefined ? ` <span class="muted">例 <code>${esc(String(p.example))}</code></span>` : ''}</span></div>`).join('');
+  return list.map(p => `<div class="pr"><code class="pn">${esc(p.name)}</code><span class="pin">${kind || p.in}</span><span class="pt mono">${esc(ptype(p))}</span><span class="preq">${p.required || p.in === 'path' ? 'required' : 'optional'}</span><span class="pd">${esc(p.desc || '')}${p.example !== undefined ? ` <span class="muted">e.g. <code>${esc(String(p.example))}</code></span>` : ''}</span></div>`).join('');
 }
 function requestHTML(m, o) {
   const r = exampleReq(m, o), ps = o.params || [];
-  const groups = [['path', 'Path 參數'], ['query', 'Query 參數'], ['header', 'Header']].map(([k, t]) => [t, ps.filter(p => p.in === k)]).filter(g => g[1].length);
+  const groups = [['path', 'Path parameters'], ['query', 'Query parameters'], ['header', 'Header']].map(([k, t]) => [t, ps.filter(p => p.in === k)]).filter(g => g[1].length);
   const k = JSONSTORE.push(null) - 1; CURLS.push({ k, o, r });
-  let s = `<div><div class="sec-t">Request</div><div class="req-line"><span class="method">${o.method}</span><code>${esc(r.url)}</code><button class="lnk2" data-copyjson="${k}" title="複製含簽章 header 的 curl">複製 curl</button></div>`;
+  let s = `<div><div class="sec-t">Request</div><div class="req-line"><span class="method">${o.method}</span><code>${esc(r.url)}</code><button class="lnk2" data-copyjson="${k}" title="Copy a curl command with the signature headers">Copy curl</button></div>`;
   groups.forEach(([t, list]) => { s += `<div class="ptab"><div class="ptab-h">${t}</div>${paramRows(list)}</div>`; });
-  if (m.api.auth) s += `<div class="muted small" style="margin-top:6px">另需簽章 header：${m.api.auth.headers.map(h => `<code>${esc(h.name)}</code>`).join(' ')}（見上方「認證與簽章」）${o.body ? '；body 送 <code>Content-Type: application/json</code>' : ''}</div>`;
+  if (m.api.auth) s += `<div class="muted small" style="margin-top:6px">Also needs the signature headers ${m.api.auth.headers.map(h => `<code>${esc(h.name)}</code>`).join(' ')} (see “Signing” above)${o.body ? '; the body is sent as <code>Content-Type: application/json</code>' : ''}</div>`;
   return s + '</div>';
 }
 let CURLS = [];
 function authHTML(a) {
-  reg('api:auth', 'api', '認證與簽章');
+  reg('api:auth', 'api', 'Signing');
   const sample = m => m.api.ops.find(o => o.body) || m.api.ops[0];
-  return `<div ${attrs('api:auth', 'op auth')}><div class="op-row" data-toggle="auth"><span class="method">AUTH</span><span class="opath">${esc(a.name)}</span><span class="osum">每個請求都要簽章 · ${esc(a.algo)}</span><span class="chev">▾</span></div><div class="op-body">
+  return `<div ${attrs('api:auth', 'op auth')}><div class="op-row" data-toggle="auth"><span class="method">AUTH</span><span class="opath">${esc(a.name)}</span><span class="osum">Every request is signed · ${esc(a.algo)}</span><span class="chev">▾</span></div><div class="op-body">
     <div><div class="sec-t">Header</div><div class="ptab">${paramRows(a.headers, 'header')}</div></div>
-    <div><div class="sec-t">簽章字串（每段後面接一個 \\n）</div><ol class="canon">${a.canonical.map(c => `<li>${esc(c)}</li>`).join('')}</ol>
-      <div class="muted small">X-Signature = ${esc(a.encoding)}(${esc(a.algo)}(client_secret, 簽章字串))。比對用固定時間比較。失敗回 401，<code>code</code> 是 ${a.errors.map(e => `<code>${e[0]}</code>（${esc(e[1])}）`).join('、')}。</div></div>
-    <div><div class="sec-t">範例（client_secret = <code>${esc(a.secretExample)}</code>）</div><div class="json"><div class="json-h"><span id="sigTitle">計算中…</span></div><pre class="sigpre" id="sigOut"></pre></div></div>
+    <div><div class="sec-t">String to sign (each part followed by \\n)</div><ol class="canon">${a.canonical.map(c => `<li>${esc(c)}</li>`).join('')}</ol>
+      <div class="muted small">X-Signature = ${esc(a.encoding)}(${esc(a.algo)}(client_secret, string to sign)). Compared in constant time. On failure: 401, with <code>code</code> ${a.errors.map(e => `<code>${e[0]}</code> (${esc(e[1])})`).join(', ')}.</div></div>
+    <div><div class="sec-t">Example (client_secret = <code>${esc(a.secretExample)}</code>)</div><div class="json"><div class="json-h"><span id="sigTitle">Computing…</span></div><pre class="sigpre" id="sigOut"></pre></div></div>
   </div></div>`;
 }
 async function fillSignature() {
   const m = RC ? RC.m : S.model; const a = m.api && m.api.auth; const out = document.getElementById('sigOut'); if (!a || !out) return;
   const o = m.api.ops.find(x => x.body) || m.api.ops[0]; const r = exampleReq(m, o);
-  const sg = await signExample(a, o, r); if (!sg) { out.textContent = '這個瀏覽器不能計算 HMAC'; return; }
+  const sg = await signExample(a, o, r); if (!sg) { out.textContent = 'This browser cannot compute an HMAC'; return; }
   document.getElementById('sigTitle').textContent = `${o.method} ${r.url}`;
-  out.textContent = `簽章字串：\n${sg.str.replace(/\n/g, '⏎\n')}\n\nX-Signature: ${sg.sig}`;
+  out.textContent = `String to sign:\n${sg.str.replace(/\n/g, '⏎\n')}\n\nX-Signature: ${sg.sig}`;
 }
 async function curlOf(m, o, r) {
   const a = m.api.auth; const sg = a ? await signExample(a, o, r) : null;
@@ -1311,7 +1311,7 @@ function sampleOf(f) {
 }
 function noteOf(f, required) {
   const t = f.enum ? f.enum.join(' | ') : f.type + (f.format ? `(${f.format})` : '');
-  return [t, required ? '必填' : '', f.ref ? '→ ' + f.ref : ''].filter(Boolean).join(' · ');
+  return [t, required ? 'required' : '', f.ref ? '→ ' + f.ref : ''].filter(Boolean).join(' · ');
 }
 // lines: [{ code (html), note }] plus the plain value for copying
 function jsonOf(fields, opts = {}) {
@@ -1335,31 +1335,31 @@ let JSONSTORE = [];
 function jsonBlock(title, j) {
   if (!j) return '';
   const k = JSONSTORE.push(JSON.stringify(j.val, null, 2)) - 1;
-  return `<div class="json"><div class="json-h"><span>${title}</span><button class="lnk2" data-copyjson="${k}" title="複製這段 JSON">複製</button></div><div class="json-g">${j.lines.map(l => `<code>${l.code}</code><span class="jn">${l.note ? esc(l.note) : ''}</span>`).join('')}</div></div>`;
+  return `<div class="json"><div class="json-h"><span>${title}</span><button class="lnk2" data-copyjson="${k}" title="Copy this JSON">Copy</button></div><div class="json-g">${j.lines.map(l => `<code>${l.code}</code><span class="jn">${l.note ? esc(l.note) : ''}</span>`).join('')}</div></div>`;
 }
 
 /* ---------- Prose ---------- */
 function blockSummary(b) {
   const m = RC.m;
-  if (b === 'flow') return m.flow ? ['flow', `${m.flow.nodes.length} 個步驟`] : null;
-  if (b === 'sequence') { if (!m.seq) return null; let n = 0; walkSeq(m.seq.items, i => { if (i.type !== 'alt') n++; }); return ['seq', `${n} 則訊息`]; }
-  if (b === 'erd') return m.er ? ['er', `${m.er.tables.length} 張表`] : null;
-  if (b === 'openapi') return m.api ? ['api', `${m.api.ops.length} 個 operation`] : null;
+  if (b === 'flow') return m.flow ? ['flow', `${m.flow.nodes.length} steps`] : null;
+  if (b === 'sequence') { if (!m.seq) return null; let n = 0; walkSeq(m.seq.items, i => { if (i.type !== 'alt') n++; }); return ['seq', `${n} messages`]; }
+  if (b === 'erd') return m.er ? ['er', `${m.er.tables.length} tables`] : null;
+  if (b === 'openapi') return m.api ? ['api', `${m.api.ops.length} operations`] : null;
 }
 function renderProse() {
   const m = RC.m;
-  let s = `<article class="doc"><div class="doc-kicker mono">design/coffee-class-booking/design.md · v${RC.version}</div><h1>咖啡手沖課程預約</h1>`;
+  let s = `<article class="doc"><div class="doc-kicker mono">design/coffee-class-booking/design.md · v${RC.version}</div><h1>Pour-over class booking</h1>`;
   m.prose.forEach(p => {
     const eid = 'prose:' + p.id;
     if (p.kind === 'h') { reg(eid, 'prose', '## ' + p.text); s += `<h3 ${attrs(eid, 'ph')}>${esc(p.text)}</h3>`; }
     else if (p.kind === 'p') {
-      reg(eid, 'prose', '「' + trunc(p.text, 14) + '」');
-      s += `<p ${attrs(eid, 'pp')}>${esc(p.text)}${p.note ? `<span class="inline-note">✎ 已依評論調整：${esc(p.note)}</span>` : ''}</p>`;
+      reg(eid, 'prose', '“' + trunc(p.text, 22) + '”');
+      s += `<p ${attrs(eid, 'pp')}>${esc(p.text)}${p.note ? `<span class="inline-note">✎ Adjusted after a comment: ${esc(p.note)}</span>` : ''}</p>`;
     } else {
       const sm = blockSummary(p.block); if (!sm) return;
       reg(eid, 'prose', `${p.block} id=${p.ref}`);
       const bad = RC.issueList.some(i => !i.placeholder && viewOfEid(i.eid) === sm[0]);
-      s += `<div ${attrs(eid, 'chip')} data-goto="${sm[0]}"><span class="mono">\`\`\`${p.block} id=${p.ref}</span><span class="muted">${sm[1]}</span>${bad ? '<span class="cbad">1 處不一致</span>' : ''}<span class="goto">在 ${VNAME[sm[0]]} 檢視 →</span></div>`;
+      s += `<div ${attrs(eid, 'chip')} data-goto="${sm[0]}"><span class="mono">\`\`\`${p.block} id=${p.ref}</span><span class="muted">${sm[1]}</span>${bad ? '<span class="cbad">1 mismatch</span>' : ''}<span class="goto">Open in ${VNAME[sm[0]]} →</span></div>`;
     }
   });
   return s + '</article>';
@@ -1457,9 +1457,9 @@ function applyZoom(v, anchor) {
     else {
       const fit = UI.fit[v] || 1, z = UI.zoom[v];
       const zl = $('#zoomLabel');
-      zl.textContent = z ? Math.round(z * 100) + '%' : '適合 ' + Math.round(fit * 100) + '%';
+      zl.textContent = z ? Math.round(z * 100) + '%' : 'Fit ' + Math.round(fit * 100) + '%';
       zl.classList.toggle('fit', !z);
-      zl.title = z ? '回到適合寬度（0）' : '已經是適合寬度（0）';
+      zl.title = z ? 'Back to fit width (0)' : 'Already fits the width (0)';
     }
   }
 }
@@ -1493,21 +1493,21 @@ function renderTop() {
   $('#applyCount').textContent = openN ? String(openN) : '';
   const ab = $('#btnApply');
   ab.disabled = !!UI.applying;
-  $('.bl', ab).textContent = UI.applying ? '套用中…' : '套用評論';
+  $('.bl', ab).textContent = UI.applying ? 'Applying…' : 'Apply';
   if (UI.applying) {
     if (!$('.agent', st)) {
-      st.innerHTML = `<div class="agent" role="status"><div class="agent-top"><b>agent 正在套用 ${UI.applying.batch.length} 則評論…</b><span class="agent-line" id="agentLine"></span><span class="agent-q" id="agentQ"></span></div><div class="bar"><i style="animation-duration:${UI.applying.dur}ms"></i></div></div>`;
+      st.innerHTML = `<div class="agent" role="status"><div class="agent-top"><b>The agent is applying ${UI.applying.batch.length} comment${UI.applying.batch.length === 1 ? '' : 's'}…</b><span class="agent-line" id="agentLine"></span><span class="agent-q" id="agentQ"></span></div><div class="bar"><i style="animation-duration:${UI.applying.dur}ms"></i></div></div>`;
     }
     const q = S.comments.filter(c => c.status === 'queued').length;
-    $('#agentQ').textContent = q ? `+${q} 排進下一輪` : '';
+    $('#agentQ').textContent = q ? `+${q} for the next round` : '';
     return;
   }
   const ni = issueCount(S.model);
   const nc = openComments().length;
-  st.innerHTML = `<button class="stat" id="statBtn" title="跳到不一致處"><span class="ver">v${S.version}</span> · <span>${nc} 則評論</span> · ${ni ? `<span class="bad">${ni} 處不一致</span>` : '<span class="ok">✓ 全部一致</span>'}</button>`;
+  st.innerHTML = `<button class="stat" id="statBtn" title="Go to the mismatch"><span class="ver">v${S.version}</span> · <span>${nc} comment${nc === 1 ? '' : 's'}</span> · ${ni ? `<span class="bad">${ni} mismatch${ni === 1 ? '' : 'es'}</span>` : '<span class="ok">✓ All consistent</span>'}</button>`;
   $('#statBtn').onclick = () => {
     const i = checkIssues(S.model).find(i => !i.placeholder);
-    if (i) jumpTo(i.eid); else if (nc) { setSide('comments'); } else toast('沒有待處理的事');
+    if (i) jumpTo(i.eid); else if (nc) { setSide('comments'); } else toast('Nothing left to do');
   };
 }
 
@@ -1517,8 +1517,8 @@ function renderRail() {
   const m = UI.preview ? UI.preview.model : S.model;
   const issueViews = new Set(checkIssues(m).map(i => viewOfEid(i.eid)));
   const rail = $('#rail');
-  const foot = `<div class="rail-sep"></div><div class="rail-foot"><button class="verpill${UI.verFlip ? ' flip' : ''}" id="verPill" aria-haspopup="true"><b>v${UI.preview ? UI.preview.v : S.version}</b><span class="vsub">${UI.preview ? '預覽中' : '版本紀錄'}</span><span class="muted">▾</span></button>${UI.verOpen ? verMenu() : ''}</div>`;
-  rail.innerHTML = VIEWS.map(v => `<button class="vbtn${v.id === UI.view ? ' active' : ''}" data-view="${v.id}" title="${v.name} (${v.key})">${ICONS[v.id]}${issueViews.has(v.id) ? '<span class="ib" title="有不一致"></span>' : ''}<span class="vname long">${v.name}</span><span class="vname short">${v.short || v.name}</span>${relCounts[v.id] ? `<span class="rb" title="相關元素">${relCounts[v.id]}</span>` : `<kbd>${v.key}</kbd>`}</button>`).join('') + foot;
+  const foot = `<div class="rail-sep"></div><div class="rail-foot"><button class="verpill${UI.verFlip ? ' flip' : ''}" id="verPill" aria-haspopup="true"><b>v${UI.preview ? UI.preview.v : S.version}</b><span class="vsub">${UI.preview ? 'preview' : 'history'}</span><span class="muted">▾</span></button>${UI.verOpen ? verMenu() : ''}</div>`;
+  rail.innerHTML = VIEWS.map(v => `<button class="vbtn${v.id === UI.view ? ' active' : ''}" data-view="${v.id}" title="${v.name} (${v.key})">${ICONS[v.id]}${issueViews.has(v.id) ? '<span class="ib" title="Has a mismatch"></span>' : ''}<span class="vname long">${v.name}</span><span class="vname short">${v.short || v.name}</span>${relCounts[v.id] ? `<span class="rb" title="Related elements">${relCounts[v.id]}</span>` : `<kbd>${v.key}</kbd>`}</button>`).join('') + foot;
   UI.verFlip = false;
 }
 function allVersions() {
@@ -1529,7 +1529,7 @@ function allVersions() {
 }
 function verMenu() {
   const cur = UI.preview ? UI.preview.v : S.version;
-  return `<div class="popmenu" id="verMenu" role="menu">${allVersions().map(x => `<button class="vitem${x.v === cur ? ' cur' : ''}${x.undone ? ' undone' : ''}" data-ver="${x.v}" role="menuitem"><b>v${x.v}</b><span><div class="vt">${esc(x.note)}${x.v === S.version && !x.undone ? '<span class="vtag">目前</span>' : ''}${x.undone ? '<span class="vtag">已撤銷</span>' : ''}${x.v === HANDOFF_BASE ? '<span class="vtag">上次 handoff</span>' : ''}</div><div class="vw">${esc(x.when)}</div></span></button>`).join('')}</div>`;
+  return `<div class="popmenu" id="verMenu" role="menu">${allVersions().map(x => `<button class="vitem${x.v === cur ? ' cur' : ''}${x.undone ? ' undone' : ''}" data-ver="${x.v}" role="menuitem"><b>v${x.v}</b><span><div class="vt">${esc(x.note)}${x.v === S.version && !x.undone ? '<span class="vtag">current</span>' : ''}${x.undone ? '<span class="vtag">undone</span>' : ''}${x.v === HANDOFF_BASE ? '<span class="vtag">last handoff</span>' : ''}</div><div class="vw">${esc(x.when)}</div></span></button>`).join('')}</div>`;
 }
 
 /* ---------- preview banner ---------- */
@@ -1537,7 +1537,7 @@ function renderBanner() {
   const b = $('#previewBanner');
   if (!UI.preview) { b.hidden = true; return; }
   b.hidden = false;
-  b.innerHTML = `<span>👁</span><span>正在預覽 <b>v${UI.preview.v}</b> · 唯讀 — ${esc(UI.preview.note)}（${esc(UI.preview.when)}）</span><button class="btn" id="exitPreview">回到 v${S.version}</button>`;
+  b.innerHTML = `<span>👁</span><span>Previewing <b>v${UI.preview.v}</b> · read-only · ${esc(UI.preview.note)} (${esc(UI.preview.when)})</span><button class="btn" id="exitPreview">Back to v${S.version}</button>`;
   $('#exitPreview').onclick = exitPreview;
 }
 function previewVersion(v) {
@@ -1555,19 +1555,19 @@ function renderCoach() {
   const c = $('#coach'); const show = !UI.coachOff && !UI.commenting && !UI.preview;
   c.hidden = !show; if (!show || c.dataset.on) return;
   c.dataset.on = '1';
-  c.innerHTML = `<span><span class="lead">第一次用？</span> <span class="step"><span class="only-key">按 <kbd>C</kbd></span><span class="only-touch">點「✎ 評論」</span></span> <span class="arr">→</span> <span class="step">點一個元素或拖一塊區域，寫一句話</span> <span class="arr">→</span> <span class="step"><span class="only-key">按 <kbd>⇧</kbd><kbd>A</kbd></span><span class="only-touch">點「套用評論」</span>讓 agent 套用</span> <span class="arr">·</span> <span class="step">或按 <span class="only-key"><kbd>A</kbd></span><span class="only-touch">「Agent」</span>直接說</span></span><button class="btn sm" data-coach-off title="之後按 ? 可以再看">知道了</button>`;
+  c.innerHTML = `<span><span class="lead">New here?</span> <span class="step"><span class="only-key">Press <kbd>C</kbd></span><span class="only-touch">Tap “✎ Comment”</span></span> <span class="arr">→</span> <span class="step">click an element or drag a region, write one sentence</span> <span class="arr">→</span> <span class="step"><span class="only-key"><kbd>⇧</kbd><kbd>A</kbd></span><span class="only-touch">“Apply”</span> and the agent applies it</span> <span class="arr">·</span> <span class="step">or <span class="only-key"><kbd>A</kbd></span><span class="only-touch">“Agent”</span> to just say it</span></span><button class="btn sm" data-coach-off title="Press ? to see this again">Got it</button>`;
 }
 function dismissCoach() { UI.coachOff = true; store.set('dl-hint', 'off'); renderCoach(); }
 function renderModeBar() {
   const b = $('#modeBar'); b.hidden = !UI.commenting;
   if (!UI.commenting) return;
-  b.innerHTML = `<span><b>✎ 評論模式</b> — 點一個元素或拖一塊區域，寫一句話<span class="only-key">按 <kbd>Enter</kbd></span>，可以連續圈。${UI.applying ? ' <span class="q">agent 套用中，新評論會排進下一輪。</span>' : ''}</span><button class="btn sm" data-mode-exit>離開 <kbd class="only-key">Esc</kbd></button>`;
+  b.innerHTML = `<span><b>✎ Comment mode</b> · click an element or drag a region, write one sentence<span class="only-key">, <kbd>Enter</kbd></span>. Keep going as long as you like.${UI.applying ? ' <span class="q">The agent is busy: new comments wait for the next round.</span>' : ''}</span><button class="btn sm" data-mode-exit>Leave <kbd class="only-key">Esc</kbd></button>`;
 }
 function renderMarks() { $('#btnClearMarks').hidden = UI.preview || !Object.keys(S.diff).length; }
 function clearMarks() {
   S.diff = {}; UI.marksCleared = true;
   UI.ghosts.forEach(g => { if (g.node) g.node.remove(); if (g.tag) g.tag.remove(); });
-  renderAll(); toast('已清除標示 · 本輪改動仍可點選跳過去');
+  renderAll(); toast('Marks cleared · the Changes tab still takes you to each one');
 }
 
 /* ---------- side panel ---------- */
@@ -1585,39 +1585,39 @@ function renderSide() {
   body.innerHTML = UI.side === 'comments' ? commentsHTML() : changesHTML();
 }
 function cardHTML(c) {
-  const statusPill = { open: '<span class="pill open">待套用</span>', queued: '<span class="pill queued">下一輪</span>', applying: '<span class="pill">套用中…</span>', applied: `<span class="pill">已套用 · v${c.appliedIn || ''}</span>`, question: '<span class="pill">等你回覆</span>' }[c.status] || '';
+  const statusPill = { open: '<span class="pill open">open</span>', queued: '<span class="pill queued">next round</span>', applying: '<span class="pill">applying…</span>', applied: `<span class="pill">applied · v${c.appliedIn || ''}</span>`, question: '<span class="pill">needs your reply</span>' }[c.status] || '';
   if (c.status === 'question') {
     return `<div class="card qcard${UI.focusComment === c.id ? ' focus' : ''}" data-cid="${c.id}"><div class="card-h"><span class="num q">?</span><span class="tgt" title="${esc(c.label)}">${esc(c.label)}</span></div>
-      <div class="qh">agent 的問題（沒有改動）</div><div class="card-t">${esc(c.question)}</div>
-      <div class="card-f">你的評論 #${c.n}：「${esc(trunc(c.text, 26))}」</div>
-      <input data-reply="${c.id}" placeholder="回覆後排進下一輪，Enter 送出"></div>`;
+      <div class="qh">The agent asks (nothing changed)</div><div class="card-t">${esc(c.question)}</div>
+      <div class="card-f">Your comment #${c.n}: “${esc(trunc(c.text, 26))}”</div>
+      <input data-reply="${c.id}" placeholder="Reply for the next round, Enter sends"></div>`;
   }
   return `<div class="card${UI.focusComment === c.id ? ' focus' : ''}${c.status === 'queued' ? ' is-queued' : ''}" data-cid="${c.id}"><div class="card-h"><span class="num${c.status === 'applied' ? ' done' : c.status === 'queued' ? ' qd' : ''}">${c.n}</span><span class="tgt" title="${esc(c.label)}">${esc(c.label)}</span></div>
     <div class="card-t" data-text="${c.id}">${esc(c.text)}</div>
-    <div class="card-f">${statusPill}<span>${esc(c.at)}</span><span class="sp"></span>${c.status === 'open' || c.status === 'queued' ? `<button class="lnk" data-edit="${c.id}">編輯</button><button class="lnk" data-del="${c.id}">刪除</button>` : ''}</div></div>`;
+    <div class="card-f">${statusPill}<span>${esc(c.at)}</span><span class="sp"></span>${c.status === 'open' || c.status === 'queued' ? `<button class="lnk" data-edit="${c.id}">Edit</button><button class="lnk" data-del="${c.id}">Delete</button>` : ''}</div></div>`;
 }
 function commentsHTML() {
   const live = S.comments.filter(c => c.status !== 'applied');
   const done = S.comments.filter(c => c.status === 'applied');
   let s = '';
-  if (!live.length) s += `<div class="empty-note">${done.length ? '這一輪的評論都套用了 ✓<br>' : ''}按 <kbd>C</kbd>，點一個元素或拖一塊區域，<br>留一句話。</div>`;
+  if (!live.length) s += `<div class="empty-note">${done.length ? 'Every comment has been applied ✓<br>' : ''}Press <kbd>C</kbd>, click an element or drag a region,<br>and write one sentence.</div>`;
   else {
-    const groups = [['applying', 'agent 套用中'], ['question', 'agent 的問題'], ['open', '待套用'], ['queued', '排進下一輪']].map(([st, h]) => [h, live.filter(c => c.status === st)]).filter(g => g[1].length);
+    const groups = [['applying', 'Being applied'], ['question', 'The agent asks'], ['open', 'Open'], ['queued', 'Next round']].map(([st, h]) => [h, live.filter(c => c.status === st)]).filter(g => g[1].length);
     groups.forEach(([h, list]) => { if (groups.length > 1) s += `<div class="sec-h">${h} · ${list.length}</div>`; s += list.map(cardHTML).join(''); });
   }
-  if (done.length) s += `<details class="applied"><summary>已套用 ${done.length} 則 ▸</summary>${done.map(cardHTML).join('')}</details>`;
+  if (done.length) s += `<details class="applied"><summary>${done.length} applied ▸</summary>${done.map(cardHTML).join('')}</details>`;
   return s;
 }
-const KIND_WORD = { new: '新增', mod: '修改', del: '刪除', question: 'agent 有問題' };
+const KIND_WORD = { new: 'New', mod: 'Changed', del: 'Deleted', question: 'The agent asks' };
 function changesHTML() {
   if (!S.changes.length) {
-    if (future.length) return `<div class="empty-note">已撤銷 v${future[future.length - 1].after.version}，回到 v${S.version}。<br><br><button class="btn" data-act="redo">重做 v${future[future.length - 1].after.version} <kbd>⇧Z</kbd></button></div>`;
-    return `<div class="empty-note">還沒有套用過。<br>圈好評論後按「套用評論」，<br>改了什麼會列在這裡。</div>`;
+    if (future.length) return `<div class="empty-note">Undid v${future[future.length - 1].after.version}, back to v${S.version}.<br><br><button class="btn" data-act="redo">Redo v${future[future.length - 1].after.version} <kbd>⇧Z</kbd></button></div>`;
+    return `<div class="empty-note">Nothing applied yet.<br>Leave some comments and press “Apply”.<br>What changed is listed here.</div>`;
   }
   const n = S.changes.filter(c => c.kind !== 'question').length;
   const marks = Object.keys(S.diff).length;
-  let s = `<div class="ch-head"><b>v${S.roundFrom} → v${S.version}</b><span class="muted small">${n} 處改動</span><span class="sp"></span><button class="btn sm" data-act="undo">撤銷這一輪 <kbd>Z</kbd></button>${future.length ? `<button class="btn sm" data-act="redo">重做 <kbd>⇧Z</kbd></button>` : ''}</div>`;
-  if (!marks && UI.marksCleared) s += `<div class="ch-cleared">圖上的標示已清除；點下面的項目仍會跳過去並閃一下。</div>`;
+  let s = `<div class="ch-head"><b>v${S.roundFrom} → v${S.version}</b><span class="muted small">${n} change${n === 1 ? '' : 's'}</span><span class="sp"></span><button class="btn sm" data-act="undo">Undo round <kbd>Z</kbd></button>${future.length ? `<button class="btn sm" data-act="redo">Redo <kbd>⇧Z</kbd></button>` : ''}</div>`;
+  if (!marks && UI.marksCleared) s += `<div class="ch-cleared">The marks are cleared. Click an item to go to it.</div>`;
   const groups = {};
   S.changes.forEach(c => (groups[c.src] = groups[c.src] || []).push(c));
   for (const src in groups) {
@@ -1626,7 +1626,7 @@ function changesHTML() {
     groups[src].forEach((c, i) => {
       const k = KIND_WORD[c.kind];
       const lab = c.label || fullLabel(c.eid);
-      s += `<button class="ch ${c.kind}${UI.hit === c.eid ? ' hit' : ''}" data-jump="${esc(c.eid)}" data-kind="${c.kind}" style="animation-delay:${i * 40}ms"><span class="bar2"></span><span class="k">${k}</span><span class="w" title="${esc(lab)}">${esc(lab)}</span>${c.collateral ? '<span class="co" title="為了保持一致而連帶修改">連帶</span>' : ''}</button>`;
+      s += `<button class="ch ${c.kind}${UI.hit === c.eid ? ' hit' : ''}" data-jump="${esc(c.eid)}" data-kind="${c.kind}" style="animation-delay:${i * 40}ms"><span class="bar2"></span><span class="k">${k}</span><span class="w" title="${esc(lab)}">${esc(lab)}</span>${c.collateral ? '<span class="co" title="Changed to keep the views consistent">follow-up</span>' : ''}</button>`;
     });
     s += '</div>';
   }
@@ -1659,7 +1659,7 @@ function renderOverlay() {
     d.className = 'cdot' + (c.status === 'question' ? ' q' : '') + (c.status === 'queued' ? ' queued' : '') + (c.status === 'applying' ? ' applying' : '') + (UI.fresh === c.id ? ' fresh' : '') + (UI.pop && UI.pop.edit === c.id ? ' editing' : '');
     d.textContent = c.status === 'question' ? '?' : c.n;
     d.dataset.cid = c.id;
-    d.title = `#${c.n} ${c.text}` + (c.status === 'open' || c.status === 'queued' ? '（點一下編輯）' : '');
+    d.title = `#${c.n} ${c.text}` + (c.status === 'open' || c.status === 'queued' ? ' (click to edit)' : '');
     d.style.left = Math.max(2, Math.min(p.x + (k - 1) * 24, iw - 26)) + 'px';
     d.style.top = Math.max(p.y, 2) + 'px';
     ov.appendChild(d);
@@ -1675,7 +1675,7 @@ function renderOverlay() {
     const r = relRect(el, inner);
     const dot = document.createElement('div'); dot.className = 'fx-bad';
     dot.style.left = (r.x + r.w - 6) + 'px'; dot.style.top = (r.y + 4) + 'px';
-    const ok = document.createElement('div'); ok.className = 'fx-ok'; ok.textContent = '✓ 已一致';
+    const ok = document.createElement('div'); ok.className = 'fx-ok'; ok.textContent = '✓ Consistent';
     ok.style.left = Math.min(r.x + r.w + 8, iw - 90) + 'px'; ok.style.top = (r.y - 6) + 'px';
     ov.append(dot, ok);
     setTimeout(() => { dot.remove(); ok.remove(); }, 4000);
@@ -1717,7 +1717,7 @@ function drawGhosts(pane, inner, ov) {
       g.node = gs; g.tag = null;
       if (!g.collateral) {
       const bb = gs.firstElementChild.getBBox();
-      const tag = document.createElement('div'); tag.className = 'ghost-tag'; tag.textContent = '已刪除';
+      const tag = document.createElement('div'); tag.className = 'ghost-tag'; tag.textContent = 'deleted';
       ov.appendChild(tag);
       const tw0 = tag.offsetWidth, th0 = tag.offsetHeight;
       const lx = r.x + bb.x * sc - tw0 - 6;
@@ -1741,7 +1741,7 @@ function drawGhosts(pane, inner, ov) {
 function jumpGhost(eid) {
   const g = UI.ghosts.find(x => x.eid === eid);
   const ch = S.changes.find(c => c.eid === eid && c.kind === 'del');
-  if (!g) { toast('已刪除：' + (ch ? ch.label : eid)); return; }
+  if (!g) { toast('Deleted: ' + (ch ? ch.label : eid)); return; }
   if (UI.view !== g.view) switchView(g.view);
   if (g.node) g.node.remove(); if (g.tag) g.tag.remove();
   delete UI.ghostSeen[g.key];
@@ -1749,7 +1749,7 @@ function jumpGhost(eid) {
     renderOverlay();
     const n = g.tag || g.node;
     if (n && n.isConnected) n.scrollIntoView({ block: 'center', inline: 'center', behavior: reduced() ? 'auto' : 'smooth' });
-    else toast('已刪除：' + g.label);
+    else toast('Deleted: ' + g.label);
   });
 }
 function pulse(el) {
@@ -1761,7 +1761,7 @@ function pulse(el) {
 function jumpTo(eid) {
   if (UI.side === 'changes' && S.changes.some(c => c.eid === eid)) { UI.hit = eid; $$('.ch').forEach(b => b.classList.toggle('hit', b.dataset.jump === eid)); }
   const info = REG[eid];
-  if (!info) { toast('這個元素在目前版本裡不存在'); return; }
+  if (!info) { toast('This element is not in the current version'); return; }
   if (UI.view !== info.view) switchView(info.view);
   requestAnimationFrame(() => {
     const el = findEl(curPane(), eid); if (!el) return;
@@ -1790,8 +1790,8 @@ function applyRel(eid) {
   const pinned = UI.pinned === src;
   const btns = VIEWS.filter(v => relCounts[v.id]).map(v => `<button class="rc" data-relview="${v.id}">${v.name} ${relCounts[v.id]}</button>`).join('');
   const html = pinned
-    ? `<span title="已釘選">📌</span><span class="pl" title="${esc(fullLabel(src))}">${esc(REG[src] ? REG[src].label : src)}</span><span class="muted">相關</span>${btns}<button class="x" data-relclose title="取消釘選（Esc）">✕ 取消釘選</button>`
-    : `<span class="muted">相關</span>${btns}<span class="muted small">點一下釘選</span>`;
+    ? `<span title="Pinned">📌</span><span class="pl" title="${esc(fullLabel(src))}">${esc(REG[src] ? REG[src].label : src)}</span><span class="muted">related</span>${btns}<button class="x" data-relclose title="Unpin (Esc)">✕ Unpin</button>`
+    : `<span class="muted">related</span>${btns}<span class="muted small">click to pin</span>`;
   hint.classList.toggle('pinned', pinned);
   if (hint.hidden) { hint.hidden = false; hint.classList.remove('in'); void hint.offsetWidth; hint.classList.add('in'); }
   if (hint.dataset.html !== html) { hint.innerHTML = html; hint.dataset.html = html; }
@@ -1811,7 +1811,7 @@ function clearRel() { UI.pinned = null; clearTimeout(relT); applyRel(null); }
 
 /* ================= comment mode ================= */
 function setCommenting(on) {
-  if (on && UI.preview) { toast('預覽舊版本時不能留評論'); return; }
+  if (on && UI.preview) { toast('No comments while previewing an old version'); return; }
   if (UI.commenting === on) return;
   UI.commenting = on;
   document.body.classList.toggle('commenting', on);
@@ -1861,7 +1861,7 @@ window.addEventListener('pointerup', e => {
   const sel = { l: Math.min(e.clientX, d.x0), r: Math.max(e.clientX, d.x0), t: Math.min(e.clientY, d.y0), b: Math.max(e.clientY, d.y0) };
   const hits = $$('[data-eid]', curPane()).filter(el => { const r = el.getBoundingClientRect(); const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2; return cx >= sel.l && cx <= sel.r && cy >= sel.t && cy <= sel.b; });
   const top = hits.filter(el => !hits.some(o => o !== el && o.contains(el)));
-  if (!top.length) { d.box.remove(); toast('這塊區域裡沒有元素'); return; }
+  if (!top.length) { d.box.remove(); toast('Nothing in this region'); return; }
   UI.selBox = d.box;
   openPopover(top.map(el => el.dataset.eid), d.box);
 });
@@ -1870,21 +1870,21 @@ panesEl.addEventListener('pointerleave', () => { if (UI.commenting && !drag) hid
 function targetLabel(targets) {
   if (targets.length === 1) return fullLabel(targets[0]);
   const v = REG[targets[0]] ? VNAME[REG[targets[0]].view] : '';
-  const names = targets.slice(0, 2).map(t => REG[t] ? REG[t].label : t).join('、');
-  return `${v} · ${targets.length} 個元素（${names}${targets.length > 2 ? '…' : ''}）`;
+  const names = targets.slice(0, 2).map(t => REG[t] ? REG[t].label : t).join(', ');
+  return `${v} · ${targets.length} elements (${names}${targets.length > 2 ? '…' : ''})`;
 }
 // anchor = the clicked element (or the drag box); the popover goes below, above, or beside it — never on top of it
 function openPopover(targets, anchor, editId) {
   const p = $('#popover');
   const c = editId ? S.comments.find(x => x.id === editId) : null;
   UI.pop = { targets, anchor, rect: anchor.getBoundingClientRect(), edit: c ? c.id : null };
-  $('#popKind').textContent = c ? `編輯 #${c.n}` : '新評論';
+  $('#popKind').textContent = c ? `Edit #${c.n}` : 'New comment';
   $('#popTarget').textContent = c ? c.label : targetLabel(targets);
   const ta = $('#popText'); ta.value = c ? c.text : ''; ta.classList.remove('need');
-  ta.placeholder = '這裡要怎麼改？打字，或按 🎤 示範口述';
+  ta.placeholder = 'What should change here? Type, or press 🎤 for a sample';
   $('#popDel').hidden = !c;
-  $('#popSave').textContent = c ? '更新' : '儲存';
-  $('#popHint').innerHTML = UI.applying && !c ? '套用中 · 這則排進下一輪' : '<span class="only-key">Enter 儲存 · Esc 取消</span>';
+  $('#popSave').textContent = c ? 'Update' : 'Save';
+  $('#popHint').innerHTML = UI.applying && !c ? 'Applying · this one waits for the next round' : '<span class="only-key">Enter saves · Esc cancels</span>';
   stopDictation();
   p.hidden = false; p.classList.remove('shake');
   placePopover();
@@ -1925,14 +1925,14 @@ function saveComment() {
   if (!UI.pop) return;
   const ta = $('#popText'), text = ta.value.trim();
   if (!text) {
-    ta.classList.add('need'); ta.placeholder = '先寫一句話，或按 Esc 取消';
+    ta.classList.add('need'); ta.placeholder = 'Write one sentence first, or press Esc';
     const p = $('#popover'); p.classList.remove('shake'); void p.offsetWidth; p.classList.add('shake');
     ta.focus(); return;
   }
   if (UI.pop.edit) {
     const c = S.comments.find(x => x.id === UI.pop.edit);
     closePopover();
-    if (c) { c.text = text; UI.focusComment = c.id; toast(`已更新評論 #${c.n}`); }
+    if (c) { c.text = text; UI.focusComment = c.id; toast(`Comment #${c.n} updated`); }
     renderTop(); renderSide(); renderOverlay();
     return;
   }
@@ -1943,7 +1943,7 @@ function saveComment() {
   UI.side = 'comments';
   renderTop(); renderSide(); renderOverlay();
   focusCard(c.id);
-  if (UI.applying) toast(`評論 #${c.n} 已排進下一輪`);
+  if (UI.applying) toast(`Comment #${c.n} waits for the next round`);
 }
 function focusCard(id) {
   const card = $(`.card[data-cid="${id}"]`);
@@ -1952,7 +1952,7 @@ function focusCard(id) {
 function deleteComment(id) {
   const c = S.comments.find(x => x.id === id); if (!c) return;
   S.comments = S.comments.filter(x => x.id !== id);
-  renderTop(); renderSide(); renderOverlay(); toast(`已刪除評論 #${c.n}`);
+  renderTop(); renderSide(); renderOverlay(); toast(`Comment #${c.n} deleted`);
 }
 $('#popSave').onclick = saveComment;
 $('#popDel').onclick = () => { const id = UI.pop && UI.pop.edit; closePopover(); deleteComment(id); };
@@ -1967,13 +1967,13 @@ window.addEventListener('scroll', () => placePopover(), { passive: true });
 /* dictation (simulated) */
 let dictTimer = null;
 function cannedFor(eid) {
-  if (eid.startsWith('seq:actor:')) return '這個角色要拆成前台與後台';
-  if (eid.startsWith('seq:')) return '這一步逾時超過 3 秒就回錯誤，App 要能重試';
-  if (eid.startsWith('flow:')) return '這一步之後要寄確認信給使用者';
-  if (/^er:[^.]+$/.test(eid)) return '這張表要加 updated_at 欄位';
-  if (eid.startsWith('er:')) return '這個欄位要加唯一索引';
-  if (eid.startsWith('api:')) return '查詢太頻繁時回 429';
-  return '這段要補充取消預約的規則';
+  if (eid.startsWith('seq:actor:')) return 'Split this actor into front office and back office';
+  if (eid.startsWith('seq:')) return 'Time out after 3 seconds, and let the app retry';
+  if (eid.startsWith('flow:')) return 'Send the user a confirmation email after this step';
+  if (/^er:[^.]+$/.test(eid)) return 'Add an updated_at column to this table';
+  if (eid.startsWith('er:')) return 'Make this column unique';
+  if (eid.startsWith('api:')) return 'Return 429 when called too often';
+  return 'Add the rules for cancelling a booking here';
 }
 function stopDictation() { clearInterval(dictTimer); dictTimer = null; $('#popMic').classList.remove('rec'); }
 $('#popMic').onclick = () => {
@@ -1985,31 +1985,31 @@ $('#popMic').onclick = () => {
 };
 
 /* ================= apply (agent simulation) ================= */
-function isQuestion(c) { return !c.answered && (/[?？]\s*$/.test(c.text) || /嗎/.test(c.text)); }
+function isQuestion(c) { return !c.answered && /[?]\s*$/.test(c.text); }
 function planLines(batch) {
-  const L = [`讀取 design.md（v${S.version}）`];
+  const L = [`Read design.md (v${S.version})`];
   batch.forEach(c => {
-    L.push(`讀取 ${blockOf(c.targets[0])}（評論 #${c.n}）`);
-    if (c.seed === 'A') L.push('修改 sequence:booking', '修改 openapi:api', '修改 flow:user-booking', '修改 原文');
-    else if (c.seed === 'B') L.push('修改 erd:core', '修改 sequence:booking');
-    else if (isQuestion(c)) L.push(`評論 #${c.n} 有疑問 → 回寫成問題`);
-    else if (wantsDelete(c)) [...new Set(c.targets.map(blockOf))].forEach(b => L.push(`刪除 ${b} 裡被圈到的元素`));
-    else [...new Set(c.targets.map(blockOf))].forEach(b => L.push(`修改 ${b}`));
+    L.push(`Read ${blockOf(c.targets[0])} (comment #${c.n})`);
+    if (c.seed === 'A') L.push('Edit sequence:booking', 'Edit openapi:api', 'Edit flow:user-booking', 'Edit document');
+    else if (c.seed === 'B') L.push('Edit erd:core', 'Edit sequence:booking');
+    else if (isQuestion(c)) L.push(`Comment #${c.n} is unclear → asking back`);
+    else if (wantsDelete(c)) [...new Set(c.targets.map(blockOf))].forEach(b => L.push(`Delete the circled elements in ${b}`));
+    else [...new Set(c.targets.map(blockOf))].forEach(b => L.push(`Edit ${b}`));
   });
-  L.push('一致性檢查…', `寫入快照 .history/${S.version}.md`);
+  L.push('Consistency check…', `Write snapshot .history/${S.version}.md`);
   return [...new Set(L)];
 }
 function startApply() {
-  if (UI.preview) { toast('預覽中不能套用，先回到目前版本'); return; }
+  if (UI.preview) { toast('Go back to the current version before applying'); return; }
   if (UI.applying) return;
-  if (UI.chatBusy) { toast('agent 正在回覆對話，等它結束'); return; }
+  if (UI.chatBusy) { toast('The agent is replying. Wait for it to finish'); return; }
   const batch = S.comments.filter(c => c.status === 'open');
-  if (!batch.length) { toast(S.comments.some(c => c.status === 'question') ? '還有 agent 的問題等你回覆' : '沒有待套用的評論 — 按 C 圈一個元素留言'); return; }
+  if (!batch.length) { toast(S.comments.some(c => c.status === 'question') ? 'The agent is waiting for your reply' : 'No open comments. Press C and click an element to leave one'); return; }
   closePopover();
   const before = clone(S);
   const lines = planLines(batch);
   const dur = reduced() ? 600 : paced(2600);
-  CHAT.push({ role: 'user', kind: 'apply', text: `套用 ${batch.length} 則評論`, ctx: batch.map(c => '#' + c.n).join(' ') });
+  CHAT.push({ role: 'user', kind: 'apply', text: `Apply ${batch.length} comment${batch.length === 1 ? '' : 's'}`, ctx: batch.map(c => '#' + c.n).join(' ') });
   const turn = { role: 'agent', status: 'working', steps: lines, live: '', model: curAgent().short }; CHAT.push(turn);
   UI.applying = { batch: batch.map(c => c.id), before, dur, turn };
   batch.forEach(c => c.status = 'applying');
@@ -2036,33 +2036,33 @@ function scriptA(m, c, ch) {
     items.splice(i2 + 1, 0, { id: 'm2a', from: 'api', to: 'db', label: 'select seats' }, { id: 'm2b', from: 'db', to: 'api', label: 'seats, booked', ret: true });
     add('seq:m2a', 'new'); add('seq:m2b', 'new');
   }
-  const m4 = findSeq(m, 'm4'); if (m4) { m4.sub = '伺服器端再確認一次名額'; add('seq:m4', 'mod'); }
+  const m4 = findSeq(m, 'm4'); if (m4) { m4.sub = 'the server checks the seats again'; add('seq:m4', 'mod'); }
   const i5 = items.findIndex(x => x.id === 'm5');
   if (i5 >= 0) {
     const tail = items.splice(i5);
     items.push({ id: 'alt1', type: 'alt', branches: [
-      { cond: '名額已滿', items: [{ id: 'm9', from: 'api', to: 'app', label: '409 Conflict', ret: true }, { id: 'm10', from: 'app', to: 'user', label: '提示改選時段' }] },
+      { cond: 'class is full', items: [{ id: 'm9', from: 'api', to: 'app', label: '409 Conflict', ret: true }, { id: 'm10', from: 'app', to: 'user', label: 'asks for another time' }] },
       { cond: 'else', items: tail }] });
     add('seq:alt:alt1', 'new'); add('seq:m9', 'new'); add('seq:m10', 'new');
   }
   if (!m.api.ops.find(o => o.id === 'getSeats')) {
-    m.api.ops.splice(1, 0, { id: 'getSeats', method: 'GET', path: '/classes/{id}/seats', summary: '查詢某堂課的剩餘名額', tables: ['classes', 'bookings'],
-      params: [{ name: 'id', in: 'path', type: 'integer', example: 12, required: true, desc: '課程 id' }], body: null,
-      responses: [{ code: 200, desc: '剩餘名額', schema: 'Seats' }, { code: 404, desc: '課程不存在', when: '課程不存在', schema: 'Error', err: ['class_not_found', '課程不存在'] }] });
+    m.api.ops.splice(1, 0, { id: 'getSeats', method: 'GET', path: '/classes/{id}/seats', summary: 'How many seats a class has left', tables: ['classes', 'bookings'],
+      params: [{ name: 'id', in: 'path', type: 'integer', example: 12, required: true, desc: 'Class id' }], body: null,
+      responses: [{ code: 200, desc: 'Seats left', schema: 'Seats' }, { code: 404, desc: 'Class not found', when: 'Class not found', schema: 'Error', err: ['class_not_found', 'Class not found'] }] });
     m.api.schemas.Seats = { fields: [{ name: 'class_id', type: 'integer', example: 12, ref: 'classes.id' }, { name: 'seats_left', type: 'integer', example: 3 }] };
     add('api:getSeats', 'new', true);
   }
   const pb = m.api.ops.find(o => o.id === 'postBookings');
-  if (pb && !pb.responses.find(r => r.code === 409)) { pb.responses.push({ code: 409, desc: '名額已滿（Conflict）', when: '名額滿', schema: 'Error', err: ['class_full', '這堂課名額已滿，請改選其他時段'] }); add('api:postBookings', 'mod', true); add('api:postBookings@409', 'new', true); }
+  if (pb && !pb.responses.find(r => r.code === 409)) { pb.responses.push({ code: 409, desc: 'Class is full (Conflict)', when: 'the class is full', schema: 'Error', err: ['class_full', 'This class is full. Please pick another time'] }); add('api:postBookings', 'mod', true); add('api:postBookings@409', 'new', true); }
   if (!m.flow.nodes.find(n => n.id === 'full')) {
-    m.flow.nodes.push({ id: 'full', label: '名額已滿 → 提示改選時段', kind: 'branch', col: 3, row: 1, w: 212 });
-    m.flow.edges.push({ from: 'submit', to: 'full', label: '已滿' }, { from: 'full', to: 'pick', label: '改選時段', back: true });
-    const e = m.flow.edges.find(e => e.from === 'submit' && e.to === 'done'); if (e) { e.label = '有名額'; add('flow:e:submit-done', 'mod', true); }
+    m.flow.nodes.push({ id: 'full', label: 'Full → ask for another time', kind: 'branch', col: 3, row: 1, w: 212 });
+    m.flow.edges.push({ from: 'submit', to: 'full', label: 'full' }, { from: 'full', to: 'pick', label: 'another time', back: true });
+    const e = m.flow.edges.find(e => e.from === 'submit' && e.to === 'done'); if (e) { e.label = 'seats left'; add('flow:e:submit-done', 'mod', true); }
     add('flow:full', 'new', true); add('flow:e:submit-full', 'new', true); add('flow:e:full-pick', 'new', true);
   }
   const ip = m.prose.findIndex(p => p.id === 'p-sys');
   if (ip >= 0 && !m.prose.find(p => p.id === 'p-seats')) {
-    m.prose.splice(ip + 1, 0, { id: 'p-seats', kind: 'p', text: '送出預約時，Booking API 會在伺服器端再確認一次名額；名額已滿就回 409，App 提示使用者改選其他時段，不會建立預約。' });
+    m.prose.splice(ip + 1, 0, { id: 'p-seats', kind: 'p', text: 'On submit, the Booking API checks the seats once more on the server. When the class is full it returns 409, the app asks the user to pick another time, and no booking is made.' });
     add('prose:p-seats', 'new', true);
   }
 }
@@ -2080,9 +2080,9 @@ function scriptB(m, c, ch) {
   }
   const m5 = findSeq(m, 'm5'); if (m5) { m5.label = 'insert bookings (status=pending)'; add('seq:m5', 'mod', true); }
   const pd = m.prose.find(p => p.id === 'p-data');
-  if (pd) { pd.text = '每堂課記錄標題、開課時間與名額；每筆預約記錄對應的課程、姓名、Email、建立時間，以及預約狀態（pending / confirmed / cancelled，新建時為 pending）。'; add('prose:p-data', 'mod', true); }
+  if (pd) { pd.text = 'A class has a title, a start time and a number of seats. A booking has its class, a name, an email, the time it was made and a status (pending / confirmed / cancelled, pending when new).'; add('prose:p-data', 'mod', true); }
 }
-const DEL_RE = /刪掉|刪除|不要|移除|拿掉/;
+const DEL_RE = /\b(delete|remove|drop|take out|get rid of)\b/i;
 const wantsDelete = c => DEL_RE.test(c.text) && !isQuestion(c);
 function removeSeq(items, id) {
   for (let i = 0; i < items.length; i++) {
@@ -2092,7 +2092,7 @@ function removeSeq(items, id) {
   }
   return null;
 }
-// free-play rule: a comment that says 刪掉 / 不要 / 移除 removes what it points at (plus what hangs off it)
+// free-play rule: a comment that says delete or remove takes out what it points at (plus what hangs off it)
 function deleteEl(m, eid, src, ch) {
   const del = (e, collateral) => ch.push({ eid: e, kind: 'del', src, collateral: !!collateral, label: fullLabel(e) });
   const kind = eid.split(':')[0], rest = eid.slice(eid.indexOf(':') + 1);
@@ -2149,13 +2149,13 @@ function genericApply(m, c, ch) {
     const done = c.targets.filter(eid => deleteEl(m, eid, src, ch));
     if (done.length) return;
     c.status = 'question';
-    c.question = `「${trunc(c.text, 30)}」— 這裡刪不掉（區塊標記或最後兩個角色要保留）。要改成別的寫法嗎？`;
+    c.question = `“${trunc(c.text, 30)}”: this cannot be deleted (block markers and the last two actors stay). Should it say something else?`;
     ch.push({ eid: c.targets[0], kind: 'question', src });
     return;
   }
   if (isQuestion(c)) {
     c.status = 'question';
-    c.question = `「${trunc(c.text, 30)}」— 這是要我改設計，還是想確認現況？回覆一句我下一輪再處理。`;
+    c.question = `“${trunc(c.text, 30)}”: should I change the design, or are you checking how it is now? Reply and I will take it up next round.`;
     ch.push({ eid: c.targets[0], kind: 'question', src });
     return;
   }
@@ -2178,7 +2178,7 @@ function genericApply(m, c, ch) {
     }
     if (/^api:[^@]+$/.test(eid) && !eid.startsWith('api:missing:')) {
       const codes = (c.text.match(/\b[1-5]\d\d\b/g) || []).map(Number).filter(n => !el.responses.find(r => r.code === n));
-      [...new Set(codes)].forEach(code => { el.responses.push(Object.assign({ code, desc: trunc(c.text, 24), when: trunc(c.text.replace(/回\s*\d{3}.*/, ''), 20) }, code >= 400 ? { schema: 'Error', err: [ERR_CODE[code] || 'error', trunc(c.text, 24)] } : {}, code === 429 ? { headers: [{ name: 'Retry-After', type: 'integer', example: 30, desc: '幾秒後再試' }] } : {})); ch.push({ eid: `${eid}@${code}`, kind: 'new', src }); });
+      [...new Set(codes)].forEach(code => { el.responses.push(Object.assign({ code, desc: trunc(c.text, 24), when: trunc(c.text.replace(/^return\s*\d{3}\s*(when|if)?\s*/i, ''), 20) }, code >= 400 ? { schema: 'Error', err: [ERR_CODE[code] || 'error', trunc(c.text, 24)] } : {}, code === 429 ? { headers: [{ name: 'Retry-After', type: 'integer', example: 30, desc: 'Seconds to wait before retrying' }] } : {})); ch.push({ eid: `${eid}@${code}`, kind: 'new', src }); });
     }
   });
 }
@@ -2202,7 +2202,7 @@ function commitRound(objs, before, note, mid) {
   const resolved = issuesBefore.filter(i => !issuesAfter.some(j => j.key === i.key));
   UI.fx = resolved.map(i => ({ eid: i.eid, alt: i.placeholder ? 'api:' + ((S.model.api.ops.find(o => opKey(o) === i.key) || {}).id) : null }));
   if (realChanges) {
-    past.push({ before, after: clone(S), ghosts, when: '今天 ' + nowHM(), note });
+    past.push({ before, after: clone(S), ghosts, when: 'Today ' + nowHM(), note });
     future = [];
     UI.verFlip = true;
     UI.animRound = round; UI.ghosts = ghosts; UI.ghostSeen = {}; UI.marksCleared = false; UI.hit = null;
@@ -2212,25 +2212,25 @@ function commitRound(objs, before, note, mid) {
 function finishApply() {
   const A = UI.applying; if (!A) return;
   const batch = S.comments.filter(c => A.batch.includes(c.id));
-  const { changes, realChanges, resolved } = commitRound(batch, A.before, `套用 ${batch.length} 則評論`, { fn: () => {
+  const { changes, realChanges, resolved } = commitRound(batch, A.before, `Applied ${batch.length} comment${batch.length === 1 ? '' : 's'}`, { fn: () => {
     batch.forEach(c => { if (c.status === 'applying') { c.status = 'applied'; c.appliedIn = S.version; } });
     S.comments.forEach(c => { if (c.status === 'queued') c.status = 'open'; });
     UI.applying = null;
   } });
   const qs = batch.filter(c => c.status === 'question');
   Object.assign(A.turn, { status: 'done', changes, version: realChanges ? S.version : null,
-    text: realChanges ? `套用了 ${batch.length - qs.length} 則評論，${countWords(changes)}。` : '這一輪沒有改動。',
-    after: qs.length ? `有 ${qs.length} 則評論我不確定意思，回寫成問題放在「評論」分頁。` : '' });
+    text: realChanges ? `Applied ${batch.length - qs.length} comment${batch.length - qs.length === 1 ? '' : 's'}: ${countWords(changes)}.` : 'Nothing changed in this round.',
+    after: qs.length ? `I was not sure about ${qs.length} of them. My questions are in the Comments tab.` : '' });
   setPill(null);
   if (UI.side !== 'chat') UI.side = realChanges ? 'changes' : 'comments';
   clearRel();
   renderAll();
-  if (realChanges) toast(`v${S.version} · 套用 ${batch.length} 則評論 · ${realChanges} 處改動`);
-  else toast('agent 沒有改動，留了問題給你');
+  if (realChanges) toast(`v${S.version} · ${batch.length} comment${batch.length === 1 ? '' : 's'} applied · ${realChanges} change${realChanges === 1 ? '' : 's'}`);
+  else toast('Nothing changed. The agent left you a question');
   const nextUp = S.comments.filter(c => c.status === 'open').length;
-  if (nextUp) setTimeout(() => toast(`還有 ${nextUp} 則評論等下一輪 · 按 ⇧A 套用`), 1300);
+  if (nextUp) setTimeout(() => toast(`${nextUp} more waiting · press ⇧A to apply`), 1300);
   if (!UI.coachOff) dismissCoach();
-  if (resolved.length) setTimeout(() => toast(`✓ 已一致：${[...new Set(resolved.map(r => r.key))].join('、')}`, 'ok'), 700);
+  if (resolved.length) setTimeout(() => toast(`✓ Now consistent: ${[...new Set(resolved.map(r => r.key))].join(', ')}`, 'ok'), 700);
 }
 
 /* ================= agent chat (open-slide style agent panel) ================= */
@@ -2241,32 +2241,32 @@ const CHAT = [];
 // Models come from specfit.json (agent.models); these are the Claude Code defaults. The choice is used by chat and by apply rounds.
 const AGENTS = [
   { cli: 'claude', name: 'Claude Code', models: [
-    { id: 'opus', label: 'Opus', note: '預設，最仔細', pace: 1.35 },
-    { id: 'sonnet', label: 'Sonnet', note: '快一點，適合一般修改', pace: 1 },
-    { id: 'haiku', label: 'Haiku', note: '最快，適合小改和問答', pace: 0.55 }] },
-  { cli: 'codex', name: 'Codex', models: [{ id: '', label: '預設模型', note: '用 Codex 自己的設定', pace: 1 }] },
+    { id: 'opus', label: 'Opus', note: 'default, most careful', pace: 1.35 },
+    { id: 'sonnet', label: 'Sonnet', note: 'faster, for everyday changes', pace: 1 },
+    { id: 'haiku', label: 'Haiku', note: 'fastest, for small edits and questions', pace: 0.55 }] },
+  { cli: 'codex', name: 'Codex', models: [{ id: '', label: 'Default model', note: 'uses your Codex settings', pace: 1 }] },
 ];
 const MODEL = (() => { let m = null; try { m = JSON.parse(store.get('sf-model') || 'null'); } catch (_) {} return m && AGENTS.some(a => a.cli === m.cli) ? m : { cli: 'claude', model: 'opus' }; })();
 function curAgent() { const a = AGENTS.find(x => x.cli === MODEL.cli) || AGENTS[0]; const m = a.models.find(x => x.id === MODEL.model) || a.models[0]; return { a, m, label: a.models.length > 1 ? `${a.name} · ${m.label}` : a.name, short: a.models.length > 1 ? m.label : a.name }; }
 function paced(ms) { return Math.round(ms * curAgent().m.pace); }
 function modelMenu() {
-  return `<div class="mmenu" role="menu">${AGENTS.map(a => `<div class="mh">${esc(a.name)}</div>${a.models.map(m => `<button role="menuitemradio" aria-checked="${MODEL.cli === a.cli && (MODEL.model === m.id)}" data-chat="pick" data-cli="${a.cli}" data-model="${m.id}"><span class="ck">${MODEL.cli === a.cli && MODEL.model === m.id ? '✓' : ''}</span><b>${esc(m.label)}</b><small>${esc(m.note)}</small></button>`).join('')}`).join('')}<div class="mf">對話和套用評論都用這個設定，存在 specfit.json。</div></div>`;
+  return `<div class="mmenu" role="menu">${AGENTS.map(a => `<div class="mh">${esc(a.name)}</div>${a.models.map(m => `<button role="menuitemradio" aria-checked="${MODEL.cli === a.cli && (MODEL.model === m.id)}" data-chat="pick" data-cli="${a.cli}" data-model="${m.id}"><span class="ck">${MODEL.cli === a.cli && MODEL.model === m.id ? '✓' : ''}</span><b>${esc(m.label)}</b><small>${esc(m.note)}</small></button>`).join('')}`).join('')}<div class="mf">Used for chat and for applying comments. Saved in specfit.json.</div></div>`;
 }
 const CHATSRC = {};
 let chatN = 0;
-const ASK_RE = /[?？]\s*$|為什麼|嗎|哪些|什麼|怎麼|解釋|說明|摘要|總結|牽動|影響/;
-const DO_RE = /改成|加上|加一|刪掉|刪除|移除|拿掉|新增|補上|換成/;
+const ASK_RE = /[?]\s*$|^(why|what|which|how|who|where|does|is|are|can|explain|describe|summar)/i;
+const DO_RE = /\b(change|add|delete|remove|rename|replace|make it|set)\b/i;
 const SUGS = [
-  { text: '名額滿了要回 409，App 提示改選時段', sel: 'seq:m4' },
-  { text: '這支 API 牽動哪些地方？', sel: 'api:postBookings' },
-  { text: 'bookings 加一個 status 欄位', sel: 'er:bookings' },
-  { text: '摘要一下這份設計', sel: null },
+  { text: 'Return 409 when the class is full, and have the app ask for another time', sel: 'seq:m4' },
+  { text: 'What does this API affect?', sel: 'api:postBookings' },
+  { text: 'Add a status column to bookings', sel: 'er:bookings' },
+  { text: 'Summarise this design', sel: null },
 ];
 function countWords(ch) {
   const n = k => ch.filter(c => c.kind === k).length;
-  const parts = [['new', '新增'], ['mod', '修改'], ['del', '刪除']].filter(([k]) => n(k)).map(([k, w]) => `${w} ${n(k)}`);
+  const parts = [['new', 'new'], ['mod', 'changed'], ['del', 'deleted']].filter(([k]) => n(k)).map(([k, w]) => `${n(k)} ${w}`);
   const co = ch.filter(c => c.collateral && c.kind !== 'question').length;
-  return parts.join('、') + (co ? `（其中 ${co} 處是為了保持一致連帶改的）` : '');
+  return parts.join(', ') + (co ? ` (${co} of them to keep the views consistent)` : '');
 }
 function setPill(mode) {
   const p = $('#editPill');
@@ -2274,7 +2274,7 @@ function setPill(mode) {
   if (!mode) { p.hidden = true; return; }
   p.hidden = false;
   if (!isNarrowScreen()) p.style.top = ($('#panes').offsetTop + 12) + 'px'; else p.style.top = '';
-  p.innerHTML = `<span class="spin"></span><b>${esc(curAgent().label)} ${mode === 'edit' ? '正在修改' : '正在讀'}</b><span class="sp2"></span><span class="f">design.md</span>`;
+  p.innerHTML = `<span class="spin"></span><b>${esc(curAgent().label)} ${mode === 'edit' ? 'is editing' : 'is reading'}</b><span class="sp2"></span><span class="f">design.md</span>`;
 }
 const isNarrowScreen = () => matchMedia('(max-width: 860px)').matches;
 function liveLine(l) { const el = $('#liveLine'); if (el) { el.textContent = l; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; } }
@@ -2286,35 +2286,35 @@ function markSel() {
 function renderCtx() {
   const box = $('#ctxChips'); if (!box) return;
   const vn = VNAME[UI.view] || UI.view;
-  let s = `<span class="cchip view" title="目前的視圖會跟著送出"><span>視圖 · ${esc(vn)}</span></span>`;
-  if (UI.sel) s += `<span class="cchip" title="${esc(fullLabel(UI.sel))}"><span>📍 ${esc(trunc(fullLabel(UI.sel), 30))}</span><button data-chat="unsel" aria-label="不帶這個元素">×</button></span>`;
-  else s += `<span class="cchip hint">點圖上的元素，帶進訊息</span>`;
+  let s = `<span class="cchip view" title="The current view is sent along"><span>View · ${esc(vn)}</span></span>`;
+  if (UI.sel) s += `<span class="cchip" title="${esc(fullLabel(UI.sel))}"><span>📍 ${esc(trunc(fullLabel(UI.sel), 30))}</span><button data-chat="unsel" aria-label="Leave this element out">×</button></span>`;
+  else s += `<span class="cchip hint">Click an element to include it</span>`;
   box.innerHTML = s;
   const busy = !!(UI.applying || UI.chatBusy || UI.preview);
   $('#chatSend').disabled = busy || !$('#chatIn').value.trim();
-  $('#chatIn').placeholder = UI.preview ? '預覽舊版本中，是唯讀的' : UI.applying ? '正在套用評論…' : UI.chatBusy ? 'agent 正在回覆…' : '問 agent，或叫它改設計…';
+  $('#chatIn').placeholder = UI.preview ? 'Old version, read-only' : UI.applying ? 'Applying comments…' : UI.chatBusy ? 'The agent is replying…' : 'Ask, or tell the agent what to change…';
 }
 function jumpList(items) {
   if (!items || !items.length) return '';
-  const more = items.length > 8 ? `<div class="muted small" style="padding-left:2px">還有 ${items.length - 8} 處，看「本輪改動」</div>` : '';
-  return `<div class="jl">${items.slice(0, 8).map(j => `<button data-jump="${esc(j.eid)}" data-kind="${j.kind || ''}"><i class="${j.kind || ''}"></i><span>${esc(j.label || fullLabel(j.eid))}</span>${j.collateral ? '<em>連帶</em>' : ''}</button>`).join('')}</div>${more}`;
+  const more = items.length > 8 ? `<div class="muted small" style="padding-left:2px">${items.length - 8} more in the Changes tab</div>` : '';
+  return `<div class="jl">${items.slice(0, 8).map(j => `<button data-jump="${esc(j.eid)}" data-kind="${j.kind || ''}"><i class="${j.kind || ''}"></i><span>${esc(j.label || fullLabel(j.eid))}</span>${j.collateral ? '<em>follow-up</em>' : ''}</button>`).join('')}</div>${more}`;
 }
 function chatHTML() {
-  let s = `<div class="chat-head"><button class="model" data-chat="model" title="選 agent 和模型" aria-haspopup="menu" aria-expanded="${!!UI.modelOpen}">✳ ${esc(curAgent().label)} <span class="muted">▾</span></button><span>你機器上的 CLI</span>${UI.modelOpen ? modelMenu() : ''}<span class="sp"></span>${CHAT.length ? '<button class="lnk2" data-chat="new" title="清掉這段對話（設計不會變）">＋ 新對話</button>' : ''}</div>`;
+  let s = `<div class="chat-head"><button class="model" data-chat="model" title="Choose the agent and model" aria-haspopup="menu" aria-expanded="${!!UI.modelOpen}">✳ ${esc(curAgent().label)} <span class="muted">▾</span></button><span>your own CLI</span>${UI.modelOpen ? modelMenu() : ''}<span class="sp"></span>${CHAT.length ? '<button class="lnk2" data-chat="new" title="Clear this chat (the design stays)">+ New</button>' : ''}</div>`;
   if (!CHAT.length) {
-    s += `<div class="chat-empty"><b>直接跟 agent 說。</b><br>點一下圖上的元素，它會跟著訊息一起送出，所以「這裡加逾時重試」就夠了。問問題不會改設計；叫它改，圖會立刻重畫，綠色新增、黃色修改，不滿意按撤銷。`
+    s += `<div class="chat-empty"><b>Just tell the agent.</b><br>Click an element and it goes along with your message, so “add a retry here” is enough. Questions never change the design. Ask for a change and the diagrams redraw: green is new, amber is changed. Not right? Undo.`
       + `<div class="sugs">${SUGS.map((g, i) => `<button class="sug" data-chat="sug" data-i="${i}">${esc(g.text)}${g.sel ? `<small>📍 ${esc(g.sel)}</small>` : ''}</button>`).join('')}</div></div>`;
     return s;
   }
   CHAT.forEach(t => {
-    if (t.role === 'user') { s += `<div class="msg-u${t.kind === 'apply' ? ' apply' : ''}">${t.ctx ? `<span class="ctx">${t.kind === 'apply' ? '評論 ' + esc(t.ctx) : '📍 ' + esc(t.ctxLabel || t.ctx)}</span>` : ''}${esc(t.text)}</div>`; return; }
-    if (t.status === 'working') { s += `<div class="msg-a"><div class="working">${t.mode === 'read' ? '在讀設計' : '正在改'}</div><div class="live" id="liveLine">${esc(t.live || '')}</div></div>`; return; }
+    if (t.role === 'user') { s += `<div class="msg-u${t.kind === 'apply' ? ' apply' : ''}">${t.ctx ? `<span class="ctx">${t.kind === 'apply' ? 'Comments ' + esc(t.ctx) : '📍 ' + esc(t.ctxLabel || t.ctx)}</span>` : ''}${esc(t.text)}</div>`; return; }
+    if (t.status === 'working') { s += `<div class="msg-a"><div class="working">${t.mode === 'read' ? 'Reading the design' : 'Editing'}</div><div class="live" id="liveLine">${esc(t.live || '')}</div></div>`; return; }
     const real = (t.changes || []).filter(c => c.kind !== 'question');
     const latest = t.version && t.version === S.version && past.length && !UI.preview;
-    s += `<div class="msg-a"><details><summary>${t.model ? esc(t.model) + ' · ' : ''}${t.steps.length} 個步驟</summary>${t.steps.map(l => `<div class="stepl">${esc(l)}</div>`).join('')}</details>`
+    s += `<div class="msg-a"><details><summary>${t.model ? esc(t.model) + ' · ' : ''}${t.steps.length} steps</summary>${t.steps.map(l => `<div class="stepl">${esc(l)}</div>`).join('')}</details>`
       + `<div>${t.text}</div>${jumpList(real.length ? real.map(c => ({ eid: c.eid, kind: c.kind, label: c.label, collateral: c.collateral })) : t.jumps)}`
       + (t.after ? `<div class="muted small" style="margin-top:6px">${esc(t.after)}</div>` : '')
-      + (t.version ? `<div class="vrow"><span class="vchip">v${t.version}</span>${latest ? '<button class="btn sm" data-chat="undo">撤銷 <kbd>Z</kbd></button><button class="btn sm" data-chat="changes">看本輪改動</button>' : ''}</div>` : '')
+      + (t.version ? `<div class="vrow"><span class="vchip">v${t.version}</span>${latest ? '<button class="btn sm" data-chat="undo">Undo <kbd>Z</kbd></button><button class="btn sm" data-chat="changes">See changes</button>' : ''}</div>` : '')
       + '</div>';
   });
   return s;
@@ -2336,35 +2336,35 @@ function answer(text, ctx) {
   const issues = checkIssues(m).filter(i => !i.placeholder);
   const nIssue = new Set(issues.map(i => i.key)).size;
   const issueJumps = issues.slice(0, 6).map(i => ({ eid: i.eid, kind: 'bad', label: `${fullLabel(i.eid)} — ${i.text}` }));
-  if (/摘要|總結|概要/.test(text)) {
+  if (/summar|overview/i.test(text)) {
     let nMsg = 0; if (m.seq) walkSeq(m.seq.items, it => { if (it.type !== 'alt') nMsg++; });
-    return { text: `這份設計（v${S.version}）：使用者流程 ${m.flow ? m.flow.nodes.length : 0} 步、Sequence ${nMsg} 則訊息、${m.er ? m.er.tables.length : 0} 張表、${m.api ? m.api.ops.length : 0} 支 API。` + (nIssue ? `目前有 ${nIssue} 處不一致，點下面跳過去：` : '五個視圖互相一致。'), jumps: issueJumps };
+    return { text: `This design (v${S.version}) has ${m.flow ? m.flow.nodes.length : 0} steps in the user flow, ${nMsg} messages in the sequence, ${m.er ? m.er.tables.length : 0} tables and ${m.api ? m.api.ops.length : 0} API operations. ` + (nIssue ? `Mismatches: ${nIssue}. Click to go there:` : 'The five views agree with each other.'), jumps: issueJumps };
   }
   if (!ctx) {
-    if (nIssue) return { text: `你沒有選元素，我先看了整份：有 ${nIssue} 處不一致。`, jumps: issueJumps, after: '在圖上點一下想問的元素再問一次，我就知道你指哪裡。' };
-    return { text: '你沒有選元素。在圖上點一下想問的地方，它會跟著訊息一起送出，我就知道你指哪裡。' };
+    if (nIssue) return { text: `Nothing is selected, so I looked at the whole design. Mismatches: ${nIssue}.`, jumps: issueJumps, after: 'Click the element you mean and ask again.' };
+    return { text: 'Nothing is selected. Click the element you mean and it goes along with your message.' };
   }
   const el = findModelEl(m, ctx);
   let t = `<code>${esc(ctx)}</code> `;
-  if (/^api:[^@]+$/.test(ctx) && el && el.method) t += `是 <code>${esc(el.method + ' ' + el.path)}</code>，回應 ${el.responses.map(r => r.code).join(' / ')}${el.tables && el.tables.length ? `，讀寫 ${esc(el.tables.join('、'))}` : ''}。`;
-  else if (/^er:[^.:]+$/.test(ctx) && el && el.fields) t += `有 ${el.fields.length} 個欄位：${esc(el.fields.map(f => f.name).join('、'))}。`;
-  else t += `是「${esc(fullLabel(ctx))}」。`;
+  if (/^api:[^@]+$/.test(ctx) && el && el.method) t += ` is <code>${esc(el.method + ' ' + el.path)}</code>. It responds with ${el.responses.map(r => r.code).join(' / ')}${el.tables && el.tables.length ? ` and uses ${esc(el.tables.join(', '))}` : ''}. `;
+  else if (/^er:[^.:]+$/.test(ctx) && el && el.fields) t += ` has ${el.fields.length} columns: ${esc(el.fields.map(f => f.name).join(', '))}. `;
+  else t += ` is “${esc(fullLabel(ctx))}”. `;
   const rel = relatedOf(ctx, m);
-  t += rel.length ? `其他視圖有 ${rel.length} 處跟它連在一起，改它的話這些要一起動：` : '其他視圖沒有元素跟它連在一起。';
+  t += rel.length ? `Linked elements in the other views: ${rel.length}. They change with it:` : 'Nothing in the other views is linked to it.';
   const own = issues.filter(i => i.eid === ctx);
-  return { text: t, jumps: rel.map(eid => ({ eid })), after: (own.length ? `另外它現在不一致：${own[0].text}。` : '') + '要改就直接說，我會連帶把這些地方一起改。' };
+  return { text: t, jumps: rel.map(eid => ({ eid })), after: (own.length ? `It also has a mismatch: ${own[0].text}. ` : '') + 'Tell me what to change and I will update these too.' };
 }
 function inferTarget(text, m) {
-  if (/名額|已滿|滿了|409/.test(text)) return { eid: 'seq:m4', seed: 'A' };
-  if (/status|狀態/.test(text) && /bookings|預約/.test(text)) return { eid: 'er:bookings', seed: 'B' };
+  if (/\bfull\b|seats|409/i.test(text)) return { eid: 'seq:m4', seed: 'A' };
+  if (/status/i.test(text) && /booking/i.test(text)) return { eid: 'er:bookings', seed: 'B' };
   const t = m.er && m.er.tables.find(x => text.includes(x.id)); if (t) return { eid: 'er:' + t.id };
   const o = m.api && m.api.ops.find(x => text.includes(x.path)); if (o) return { eid: 'api:' + o.id };
   return null;
 }
 function sendChat(raw) {
   const text = (raw || '').trim(); if (!text) return;
-  if (UI.preview) { toast('預覽中是唯讀的，先回到目前版本'); return; }
-  if (UI.applying || UI.chatBusy) { toast('agent 還在忙，這一輪結束再送'); return; }
+  if (UI.preview) { toast('Read-only preview. Go back to the current version first'); return; }
+  if (UI.applying || UI.chatBusy) { toast('The agent is busy. Send it when this round ends'); return; }
   const ctx = UI.sel;
   CHAT.push({ role: 'user', text, ctx, ctxLabel: ctx ? fullLabel(ctx) : null });
   $('#chatIn').value = ''; autosize();
@@ -2372,33 +2372,33 @@ function sendChat(raw) {
   const turn = { role: 'agent', status: 'working', live: '', mode: ask ? 'read' : 'edit', model: curAgent().short };
   CHAT.push(turn);
   if (ask) {
-    turn.steps = [`讀取 design.md（v${S.version}）`].concat(ctx ? [`讀取 ${blockOf(ctx)}`, '查它在其他視圖的關聯'] : ['一致性檢查']);
+    turn.steps = [`Read design.md (v${S.version})`].concat(ctx ? [`Read ${blockOf(ctx)}`, 'Look up its links in the other views'] : ['Consistency check']);
     play(turn, reduced() ? 300 : paced(1300), () => { Object.assign(turn, answer(text, ctx)); renderSide(); });
     return;
   }
   const guess = inferTarget(text, S.model);
   const target = ctx || (guess && guess.eid);
   if (!target) {
-    turn.steps = [`讀取 design.md（v${S.version}）`, '找不到要改的地方'];
-    play(turn, reduced() ? 300 : paced(900), () => { turn.text = '要改哪一個？在圖上點一下那個元素（它會帶進訊息），再說一次。'; renderSide(); });
+    turn.steps = [`Read design.md (v${S.version})`, 'Could not tell what to change'];
+    play(turn, reduced() ? 300 : paced(900), () => { turn.text = 'Which one? Click the element, then say it again.'; renderSide(); });
     return;
   }
   const id = 'chat' + (++chatN);
-  const seed = guess && guess.eid === target ? guess.seed : (/名額|已滿|滿了|409/.test(text) && target === 'seq:m4' ? 'A' : /status|狀態/.test(text) && target === 'er:bookings' ? 'B' : undefined);
+  const seed = guess && guess.eid === target ? guess.seed : (/\bfull\b|seats|409/i.test(text) && target === 'seq:m4' ? 'A' : /status/i.test(text) && target === 'er:bookings' ? 'B' : undefined);
   const obj = { id, n: '💬', targets: [target], text, seed };
   CHATSRC[id] = { n: '💬', text };
   const before = clone(S);
-  turn.steps = [`讀取 design.md（v${S.version}）`, `讀取 ${blockOf(target)}`].concat(seed === 'A' ? ['修改 sequence:booking', '修改 openapi:api', '修改 flow:user-booking', '修改 原文'] : seed === 'B' ? ['修改 erd:core', '修改 sequence:booking', '修改 原文'] : [`修改 ${blockOf(target)}`], ['一致性檢查…', `寫入快照 .history/${S.version}.md`]);
+  turn.steps = [`Read design.md (v${S.version})`, `Read ${blockOf(target)}`].concat(seed === 'A' ? ['Edit sequence:booking', 'Edit openapi:api', 'Edit flow:user-booking', 'Edit document'] : seed === 'B' ? ['Edit erd:core', 'Edit sequence:booking', 'Edit document'] : [`Edit ${blockOf(target)}`], ['Consistency check…', `Write snapshot .history/${S.version}.md`]);
   play(turn, reduced() ? 500 : paced(2200), () => {
-    const { changes, realChanges, resolved } = commitRound([obj], before, '對話：' + trunc(text, 18), { keepMarks: true });
+    const { changes, realChanges, resolved } = commitRound([obj], before, 'Chat: ' + trunc(text, 18), { keepMarks: true });
     const q = changes.find(c => c.kind === 'question');
     turn.changes = changes;
     turn.version = realChanges ? S.version : null;
-    turn.text = realChanges ? `改好了：${countWords(changes)}。` : q ? esc(obj.question || '這句我不確定要怎麼改。') : '這部分已經是這樣了，沒有改動。';
-    if (resolved.length) turn.after = `順便一致了：${[...new Set(resolved.map(r => r.key))].join('、')}。`;
+    turn.text = realChanges ? `Done: ${countWords(changes)}.` : q ? esc(obj.question || 'I am not sure what to change here.') : 'It is already like that. Nothing changed.';
+    if (resolved.length) turn.after = `Now consistent too: ${[...new Set(resolved.map(r => r.key))].join(', ')}.`;
     clearRel();
     renderAll();
-    if (realChanges) toast(`v${S.version} · ${countWords(changes).replace(/（.*）/, '')}`);
+    if (realChanges) toast(`v${S.version} · ${countWords(changes).replace(/ \(.*\)/, '')}`);
   });
 }
 function autosize() { const ta = $('#chatIn'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 132) + 'px'; }
@@ -2415,7 +2415,7 @@ $('.side').addEventListener('click', e => {
   else if (a === 'model') { UI.modelOpen = !UI.modelOpen; renderSide(); }
   else if (a === 'pick') {
     MODEL.cli = b.dataset.cli; MODEL.model = b.dataset.model; store.set('sf-model', JSON.stringify(MODEL));
-    UI.modelOpen = false; renderSide(); toast(`之後的對話和套用評論用 ${curAgent().label}`);
+    UI.modelOpen = false; renderSide(); toast(`Chat and comments now use ${curAgent().label}`);
   }
   else if (a === 'undo') undo();
   else if (a === 'changes') setSide('changes');
@@ -2431,21 +2431,21 @@ function extraComments(ref) { return S.comments.filter(c => !ref.comments.some(o
 function undo() {
   if (UI.applying || UI.chatBusy) return;
   if (UI.preview) exitPreview();
-  const r = past.pop(); if (!r) { toast('沒有可以撤銷的一輪'); return; }
+  const r = past.pop(); if (!r) { toast('Nothing to undo'); return; }
   const extra = extraComments(r.after);
   S = clone(r.before); S.comments.push(...extra); S.nextN = Math.max(S.nextN, ...S.comments.map(c => c.n + 1));
   future.push(r); UI.fx = []; UI.ghosts = []; if (UI.side !== 'chat') UI.side = 'changes';
-  renderAll(); toast(`已撤銷這一輪 · 回到 v${S.version}`);
+  renderAll(); toast(`Round undone · back to v${S.version}`);
 }
 function redo() {
   if (UI.applying || UI.chatBusy) return;
   if (UI.preview) exitPreview();
-  const r = future.pop(); if (!r) { toast('沒有可以重做的一輪'); return; }
+  const r = future.pop(); if (!r) { toast('Nothing to redo'); return; }
   const extra = extraComments(r.before).filter(c => !r.after.comments.some(o => o.id === c.id));
   S = clone(r.after); S.comments.push(...extra); S.nextN = Math.max(S.nextN, ...S.comments.map(c => c.n + 1));
   past.push(r); UI.animRound++; if (UI.side !== 'chat') UI.side = 'changes';
   UI.ghosts = (r.ghosts || []).map(g => ({ ...g, key: UI.animRound + '|' + g.eid, node: null, tag: null })); UI.ghostSeen = {};
-  renderAll(); toast(`重做 · 回到 v${S.version}`);
+  renderAll(); toast(`Redone · now v${S.version}`);
 }
 
 /* ================= exports ================= */
@@ -2539,13 +2539,13 @@ function propYaml(f) {
   return `{ ${parts.join(', ')} }`;
 }
 function proseClean(m) {
-  return m.prose.filter(p => p.kind !== 'block').map(p => p.kind === 'h' ? `#### ${p.text}` : p.text + (p.note ? `\n（${p.note}）` : '')).join('\n\n');
+  return m.prose.filter(p => p.kind !== 'block').map(p => p.kind === 'h' ? `#### ${p.text}` : p.text + (p.note ? `\n(${p.note})` : '')).join('\n\n');
 }
 function designMd(m, ver) {
-  const L = [`# 咖啡手沖課程預約`, ''];
+  const L = [`# Pour-over class booking`, ''];
   m.prose.forEach(p => {
     if (p.kind === 'h') L.push(`## ${p.text}`, '');
-    else if (p.kind === 'p') L.push(p.text + (p.note ? `\n（${p.note}）` : ''), '');
+    else if (p.kind === 'p') L.push(p.text + (p.note ? `\n(${p.note})` : ''), '');
     else {
       const body = p.block === 'flow' && m.flow ? mermaidFlow(m.flow) : p.block === 'sequence' && m.seq ? mermaidSeq(m.seq) : p.block === 'erd' && m.er ? dbml(m.er) : p.block === 'openapi' && m.api ? openapiYaml(m, ver) : null;
       if (body) L.push('```' + `${p.block} id=${p.ref}`, body, '```', '');
@@ -2557,34 +2557,34 @@ function criteria(m) {
   const C = [];
   if (m.api) m.api.ops.forEach(o => o.responses.forEach(r => {
     const k = '`' + opKey(o) + '`';
-    if (r.code < 300) C.push({ t: `${k} 存在，成功回 ${r.code}（${r.desc}），request / response 合乎 schema`, e: ['api:' + o.id, `api:${o.id}@${r.code}`] });
-    else C.push({ t: `${k} ${r.when || r.desc}時回 ${r.code}`, e: [`api:${o.id}@${r.code}`] });
+    if (r.code < 300) C.push({ t: `${k} exists and returns ${r.code} (${r.desc}); request and response match the schema`, e: ['api:' + o.id, `api:${o.id}@${r.code}`] });
+    else C.push({ t: `${k} returns ${r.code}: ${r.when || r.desc}`, e: [`api:${o.id}@${r.code}`] });
   }));
   if (m.er) {
     m.er.tables.forEach(t => {
-      C.push({ t: `資料表 \`${t.id}\` 有 migration（${t.fields.map(f => f.name).join(', ')}）`, e: ['er:' + t.id, ...t.fields.map(f => `er:${t.id}.${f.name}`)] });
-      t.fields.filter(f => f.values).forEach(f => C.push({ t: `\`${t.id}.${f.name}\` 有 migration：enum ${f.values.join(' / ')}，預設 ${f.default}`, e: [`er:${t.id}.${f.name}`] }));
+      C.push({ t: `Table \`${t.id}\` has a migration (${t.fields.map(f => f.name).join(', ')})`, e: ['er:' + t.id, ...t.fields.map(f => `er:${t.id}.${f.name}`)] });
+      t.fields.filter(f => f.values).forEach(f => C.push({ t: `\`${t.id}.${f.name}\` has a migration: enum ${f.values.join(' / ')}, default ${f.default}`, e: [`er:${t.id}.${f.name}`] }));
     });
-    m.er.rels.forEach(r => C.push({ t: `關係 \`${r.from}\` → \`${r.to}\` 有外鍵`, e: ['er:rel:' + r.id] }));
+    m.er.rels.forEach(r => C.push({ t: `\`${r.from}\` → \`${r.to}\` has a foreign key`, e: ['er:rel:' + r.id] }));
   }
   if (m.seq) {
     const AL = {}; m.seq.actors.forEach(a => AL[a.id] = a.label);
     walkSeq(m.seq.items, it => {
-      if (it.type === 'alt') C.push({ t: `Sequence 分支 \`alt ${it.branches[0].cond}\`：${it.branches[0].items.map(i => i.label).join('，')}`, e: ['seq:alt:' + it.id, ...it.branches[0].items.map(i => 'seq:' + i.id)] });
-      else if (!it.ret) C.push({ t: `Sequence 步驟有對應實作：${AL[it.from]} → ${AL[it.to]}：${it.label}${it.sub ? `（${it.sub}）` : ''}`, e: ['seq:' + it.id] });
+      if (it.type === 'alt') C.push({ t: `Sequence branch \`alt ${it.branches[0].cond}\`: ${it.branches[0].items.map(i => i.label).join(', ')}`, e: ['seq:alt:' + it.id, ...it.branches[0].items.map(i => 'seq:' + i.id)] });
+      else if (!it.ret) C.push({ t: `Sequence step is implemented: ${AL[it.from]} → ${AL[it.to]}: ${it.label}${it.sub ? ` (${it.sub})` : ''}`, e: ['seq:' + it.id] });
     });
   }
   if (m.flow) {
     const main = m.flow.nodes.filter(n => n.row === 0).sort((a, b) => a.col - b.col);
-    C.push({ t: `使用者流程走得通：${main.map(n => n.label).join(' → ')}`, e: main.map(n => 'flow:' + n.id) });
+    C.push({ t: `The user flow works end to end: ${main.map(n => n.label).join(' → ')}`, e: main.map(n => 'flow:' + n.id) });
     m.flow.nodes.filter(n => n.kind === 'branch').forEach(n => {
       const inE = m.flow.edges.find(e => e.to === n.id), outE = m.flow.edges.find(e => e.from === n.id);
       const lab = id => (m.flow.nodes.find(x => x.id === id) || {}).label;
-      C.push({ t: `分支走得通：${lab(inE.from)} →（${inE.label}）→ ${n.label}${outE ? ` → 回到${lab(outE.to)}` : ''}`, e: ['flow:' + n.id, `flow:e:${inE.from}-${n.id}`] });
+      C.push({ t: `The branch works: ${lab(inE.from)} → (${inE.label}) → ${n.label}${outE ? ` → back to ${lab(outE.to)}` : ''}`, e: ['flow:' + n.id, `flow:e:${inE.from}-${n.id}`] });
     });
   }
   const notes = [];
-  const pushNote = (eid, note) => { if (note) notes.push({ t: `依評論調整：${fullLabel(eid)} — ${note}`, e: [eid] }); };
+  const pushNote = (eid, note) => { if (note) notes.push({ t: `Adjusted after a comment: ${fullLabel(eid)}: ${note}`, e: [eid] }); };
   m.prose.forEach(p => pushNote('prose:' + p.id, p.note));
   if (m.flow) { m.flow.nodes.forEach(n => pushNote('flow:' + n.id, n.note)); m.flow.edges.forEach(e => pushNote(`flow:e:${e.from}-${e.to}`, e.note)); }
   if (m.seq) { m.seq.actors.forEach(a => pushNote('seq:actor:' + a.id, a.note)); walkSeq(m.seq.items, it => pushNote(it.type === 'alt' ? 'seq:alt:' + it.id : 'seq:' + it.id, it.note)); }
@@ -2594,36 +2594,36 @@ function criteria(m) {
 }
 function unresolvedLines() {
   const u = S.comments.filter(c => ['open', 'queued', 'question', 'applying'].includes(c.status));
-  if (!u.length) return { warn: false, text: '- 沒有未解決的評論。' };
-  return { warn: true, text: u.map(c => `- #${c.n}（${c.label}）：${c.text}${c.status === 'question' ? `\n  - agent 的問題：${c.question}` : ''}`).join('\n') };
+  if (!u.length) return { warn: false, text: '- No open comments.' };
+  return { warn: true, text: u.map(c => `- #${c.n} (${c.label}): ${c.text}${c.status === 'question' ? `\n  - The agent asks: ${c.question}` : ''}`).join('\n') };
 }
 function handoffFull() {
   const m = S.model, v = S.version, u = unresolvedLines();
   const goal = (m.prose.find(p => p.id === 'p-goal') || {}).text || '';
   const out = (m.prose.find(p => p.id === 'p-out') || {}).text || '';
   return [
-    `# 派工：咖啡手沖課程預約（設計 v${v}）`, '',
-    `> 設計稿：design/coffee-class-booking/design.md · v${v}`,
-    '> 照下面的設計實作；所有區塊都是原文，不必看圖。這份 prompt 不含任何工具專屬指令，可以直接貼進任何 coding agent 或派工框。',
-    u.warn ? '> ⚠ 設計未完全確定：還有未解決的評論（見最後一節）。' : '', '',
-    '## 要做什麼、為什麼', goal, '',
-    '## 範圍外', out, '',
-    '## 設計本體', '',
-    '### 正文（乾淨版）', proseClean(m), '',
-    '### 使用者流程（flow id=user-booking）', '```mermaid', mermaidFlow(m.flow), '```', '',
-    '### Sequence（sequence id=booking）', '```mermaid', mermaidSeq(m.seq), '```', '',
-    '### 資料表（erd id=core · DBML）', '```dbml', dbml(m.er), '```', '',
-    '### API（openapi id=api · OpenAPI 3.1）', '```yaml', openapiYaml(m, v), '```', '',
-    '## 驗收條件', ...criteria(m).map(c => `- [ ] ${c.t}`), '',
-    '## 已知限制與未解決的評論', u.text, '',
-    '## 設計稿位置', `design/coffee-class-booking/（同一個 repo 裡可以直接讀 design.md 原文）· 版本 v${v}`,
+    `# Build: Pour-over class booking (design v${v})`, '',
+    `> Design: design/coffee-class-booking/design.md · v${v}`,
+    '> Build the design below. Every block is the source text, so no picture is needed. This prompt has no tool-specific instructions: paste it into any coding agent.',
+    u.warn ? '> ⚠ The design is not final: some comments are still open (see the last section).' : '', '',
+    '## What to build, and why', goal, '',
+    '## Out of scope', out, '',
+    '## The design', '',
+    '### Document', proseClean(m), '',
+    '### User flow (flow id=user-booking)', '```mermaid', mermaidFlow(m.flow), '```', '',
+    '### Sequence (sequence id=booking)', '```mermaid', mermaidSeq(m.seq), '```', '',
+    '### Tables (erd id=core · DBML)', '```dbml', dbml(m.er), '```', '',
+    '### API (openapi id=api · OpenAPI 3.1)', '```yaml', openapiYaml(m, v), '```', '',
+    '## Acceptance criteria', ...criteria(m).map(c => `- [ ] ${c.t}`), '',
+    '## Known limits and open comments', u.text, '',
+    '## Where the design lives', `design/coffee-class-booking/ (in the same repository, read design.md directly) · version v${v}`,
   ].filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
 }
 function handoffDelta() {
   const v = S.version;
   const rounds = past.filter(r => r.before.version >= HANDOFF_BASE);
   const changes = rounds.flatMap(r => r.after.changes.filter(c => c.kind !== 'question').map(c => ({ ...c, comment: r.after.comments.find(x => x.id === c.src) })));
-  if (!changes.length) return `# 派工（增量）：咖啡手沖課程預約\n\n自上次 handoff（v${HANDOFF_BASE}）以來沒有改動。目前版本 v${v}。`;
+  if (!changes.length) return `# Build (changes only): Pour-over class booking\n\nNothing has changed since the last handoff (v${HANDOFF_BASE}). Current version: v${v}.`;
   const eids = new Set(changes.map(c => c.eid));
   const crit = criteria(S.model).filter(c => c.e.some(e => eids.has(e)));
   const removed = changes.filter(c => c.kind === 'del' && !c.collateral);
@@ -2636,64 +2636,64 @@ function handoffDelta() {
     const k = c.kind + '|' + c.eid; if (g.seen.has(k)) return; g.seen.add(k); g.items.push(c);
   });
   const L = [
-    `# 派工（增量）：咖啡手沖課程預約 v${HANDOFF_BASE} → v${v}`, '',
-    `> 已經依 v${HANDOFF_BASE} handoff 開工的實作，請跟上下面這些改動；沒列到的部分不變。設計稿：design/coffee-class-booking/design.md · v${v}`,
-    u.warn ? '> ⚠ 設計未完全確定：還有未解決的評論。' : '', '',
-    '## 改了什麼（按評論分組）', '',
+    `# Build (changes only): Pour-over class booking v${HANDOFF_BASE} → v${v}`, '',
+    `> Work already started from the v${HANDOFF_BASE} handoff: follow the changes below. Everything else stays. Design: design/coffee-class-booking/design.md · v${v}`,
+    u.warn ? '> ⚠ The design is not final: some comments are still open.' : '', '',
+    '## What changed, by comment', '',
   ];
   groups.forEach(g => {
-    L.push(g.comment ? `### 評論 #${g.comment.n}：${g.comment.text}` : '### 其他改動');
-    ['new', 'mod', 'del'].forEach(k => g.items.filter(c => c.kind === k).forEach(c => L.push(`- ${KIND_WORD[k]}：${c.label || fullLabel(c.eid)}${c.collateral ? '（連帶）' : ''}`)));
+    L.push(g.comment ? `### Comment #${g.comment.n}: ${g.comment.text}` : '### Other changes');
+    ['new', 'mod', 'del'].forEach(k => g.items.filter(c => c.kind === k).forEach(c => L.push(`- ${KIND_WORD[k]}: ${c.label || fullLabel(c.eid)}${c.collateral ? ' (follow-up)' : ''}`)));
     L.push('');
   });
-  L.push('## 受影響的驗收條件', ...crit.map(c => `- [ ] ${c.t}`), ...removed.map(c => `- [ ] 移除 ${c.label}（設計已刪除）`), '', '## 改動後的區塊原文（只列有變的）');
+  L.push('## Acceptance criteria affected', ...crit.map(c => `- [ ] ${c.t}`), ...removed.map(c => `- [ ] Remove ${c.label} (deleted from the design)`), '', '## Source of the changed blocks');
   if (blocks.has('flow')) L.push('```mermaid', mermaidFlow(m.flow), '```');
   if (blocks.has('seq')) L.push('```mermaid', mermaidSeq(m.seq), '```');
   if (blocks.has('er')) L.push('```dbml', dbml(m.er), '```');
   if (blocks.has('api')) L.push('```yaml', openapiYaml(m, v), '```');
-  if (blocks.has('prose')) L.push('', '### 正文（有變的段落）', ...changes.filter(c => c.eid.startsWith('prose:') && c.kind !== 'del').map(c => { const p = findModelEl(m, c.eid); return p ? '> ' + p.text : ''; }));
-  L.push('', '## 未解決的評論', u.text);
+  if (blocks.has('prose')) L.push('', '### Document (changed paragraphs)', ...changes.filter(c => c.eid.startsWith('prose:') && c.kind !== 'del').map(c => { const p = findModelEl(m, c.eid); return p ? '> ' + p.text : ''; }));
+  L.push('', '## Open comments', u.text);
   return L.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
 }
 function changeSummary() {
-  if (!S.changes.length) return `# 本次改動摘要\n\n目前 v${S.version}，這一輪還沒有改動。`;
-  const L = [`# 本次改動摘要：v${S.roundFrom} → v${S.version}`, ''];
+  if (!S.changes.length) return `# What changed\n\nNow at v${S.version}. Nothing has changed in this round.`;
+  const L = [`# What changed: v${S.roundFrom} → v${S.version}`, ''];
   const groups = {}; S.changes.forEach(c => (groups[c.src] = groups[c.src] || []).push(c));
   for (const src in groups) {
     const cm = S.comments.find(c => c.id === src);
-    L.push(`## 評論 #${cm ? cm.n : '?'}：${cm ? cm.text : ''}`);
-    groups[src].forEach(c => L.push(`- ${KIND_WORD[c.kind]}：${c.label || fullLabel(c.eid)}${c.collateral ? '（連帶）' : ''}`));
+    L.push(`## Comment #${cm ? cm.n : '?'}: ${cm ? cm.text : ''}`);
+    groups[src].forEach(c => L.push(`- ${KIND_WORD[c.kind]}: ${c.label || fullLabel(c.eid)}${c.collateral ? ' (follow-up)' : ''}`));
     L.push('');
   }
   return L.join('\n');
 }
 function confluenceHtml() {
   const m = S.model;
-  return [`<h1 style="font-family:Arial;font-size:24px;margin:0 0 12px">咖啡手沖課程預約</h1>`,
+  return [`<h1 style="font-family:Arial;font-size:24px;margin:0 0 12px">Pour-over class booking</h1>`,
     ...m.prose.filter(p => p.kind !== 'block').map(p => p.kind === 'h' ? `<h2 style="font-family:Arial;font-size:18px;margin:20px 0 6px">${esc(p.text)}</h2>` : `<p style="font-family:Arial;font-size:14px;line-height:1.6;margin:0 0 10px">${esc(p.text)}</p>`),
-    `<p><img alt="使用者流程" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA…（flow.png 內嵌）" style="max-width:100%"></p>`,
-    `<p><img alt="Sequence" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA…（sequence.png 內嵌）" style="max-width:100%"></p>`,
-    `<p><img alt="ER" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA…（er.png 內嵌）" style="max-width:100%"></p>`,
+    `<p><img alt="User flow" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA… (flow.png embedded)" style="max-width:100%"></p>`,
+    `<p><img alt="Sequence" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA… (sequence.png embedded)" style="max-width:100%"></p>`,
+    `<p><img alt="ER" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA… (er.png embedded)" style="max-width:100%"></p>`,
     `<table style="border-collapse:collapse;font-family:Arial;font-size:13px">`, ...m.api.ops.map(o => `  <tr><td style="border:1px solid #ccc;padding:4px 8px"><code>${o.method} ${esc(o.path)}</code></td><td style="border:1px solid #ccc;padding:4px 8px">${esc(o.summary)}</td><td style="border:1px solid #ccc;padding:4px 8px">${o.responses.map(r => r.code).join(', ')}</td></tr>`), `</table>`].join('\n');
 }
 const EXPORTS = [
-  { id: 'design', fn: 'design.md', fi: 'MD', d: '乾淨版：結構化區塊、去掉評論與 @id', text: () => designMd(S.model, S.version) },
+  { id: 'design', fn: 'design.md', fi: 'MD', d: 'Clean copy, without comments and ids', text: () => designMd(S.model, S.version) },
   { id: 'openapi', fn: 'openapi.yaml', fi: 'YML', d: 'OpenAPI 3.1', text: () => openapiYaml(S.model, S.version) },
-  { id: 'dbml', fn: 'schema.dbml', fi: 'DB', d: 'ER 的 DBML 原文', text: () => dbml(S.model.er) },
-  { id: 'img', fn: '圖 · SVG / PNG', fi: 'SVG', d: '流程、Sequence、ER 各一張' },
-  { id: 'html', fn: 'design.html', fi: 'HTML', d: '互動 HTML：五個視圖，離線可開' },
-  { id: 'conf', fn: 'confluence.html', fi: 'CF', d: '貼進 Confluence：inline style、圖內嵌 PNG', text: confluenceHtml },
-  { id: 'summary', fn: 'changes.md', fi: 'Δ', d: '改動摘要：給只想看差異的人', text: changeSummary },
-  { id: 'handoff', fn: 'handoff.md', fi: '→', d: '派工 prompt：交給其他 agent 或 Crew Studio', star: true, text: () => UI.delta ? handoffDelta() : handoffFull() },
+  { id: 'dbml', fn: 'schema.dbml', fi: 'DB', d: 'The tables, as DBML', text: () => dbml(S.model.er) },
+  { id: 'img', fn: 'Diagrams · SVG / PNG', fi: 'SVG', d: 'Flow, sequence and ER' },
+  { id: 'html', fn: 'design.html', fi: 'HTML', d: 'All five views, works offline' },
+  { id: 'conf', fn: 'confluence.html', fi: 'CF', d: 'Ready to paste, pictures included', text: confluenceHtml },
+  { id: 'summary', fn: 'changes.md', fi: 'Δ', d: 'What changed, for a quick read', text: changeSummary },
+  { id: 'handoff', fn: 'handoff.md', fi: '→', d: 'The prompt for the agent that builds it', star: true, text: () => UI.delta ? handoffDelta() : handoffFull() },
 ];
 function openExport() {
-  if (UI.applying) { toast('agent 套用中，完成後再匯出'); return; }
+  if (UI.applying) { toast('Wait for the agent to finish, then export'); return; }
   closePopover(); UI.verOpen = false;
   const root = $('#modalRoot');
-  root.innerHTML = `<div class="scrim" id="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label="匯出"><div class="mlist"><h3>匯出</h3><div class="msub">→ design/export/ · v${S.version}</div>${EXPORTS.map(x => `<button class="mitem${x.star ? ' star' : ''}${UI.exportSel === x.id ? ' active' : ''}" data-exp="${x.id}"><span class="fi">${x.fi}</span><span><div class="fn">${esc(x.fn)}</div><div class="fd">${esc(x.d)}</div></span></button>`).join('')}<div style="padding:12px 8px 0"><button class="btn" id="expAll" style="width:100%;justify-content:center">全部寫入 design/export/</button><div class="expall-note">這頁是原型：每個檔案可以預覽、複製；寫檔由本機的 Specfit 做。</div></div></div><div class="mview" id="mview"></div></div></div>`;
+  root.innerHTML = `<div class="scrim" id="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label="Export"><div class="mlist"><h3>Export</h3><div class="msub">→ design/export/ · v${S.version}</div>${EXPORTS.map(x => `<button class="mitem${x.star ? ' star' : ''}${UI.exportSel === x.id ? ' active' : ''}" data-exp="${x.id}"><span class="fi">${x.fi}</span><span><div class="fn">${esc(x.fn)}</div><div class="fd">${esc(x.d)}</div></span></button>`).join('')}<div style="padding:12px 8px 0"><button class="btn" id="expAll" style="width:100%;justify-content:center">Write all to design/export/</button><div class="expall-note">This is a prototype: preview and copy any file here. Specfit itself will write them to disk.</div></div></div><div class="mview" id="mview"></div></div></div>`;
   renderExportView();
   $('#scrim').addEventListener('click', e => { if (e.target.id === 'scrim') closeExport(); });
-  $('#expAll').onclick = () => toast(`原型示範：實際工具會在本機寫入 design/export/（${EXPORTS.length + 3} 個檔案）`);
+  $('#expAll').onclick = () => toast(`Prototype: the real tool writes ${EXPORTS.length + 3} files to design/export/`);
   const act = $('.mitem.active'); if (act) { act.focus({ preventScroll: true }); act.scrollIntoView({ block: 'nearest' }); }
 }
 function closeExport() { $('#modalRoot').innerHTML = ''; }
@@ -2702,15 +2702,15 @@ function renderExportView() {
   $$('.mitem').forEach(b => b.classList.toggle('active', b.dataset.exp === x.id));
   const mv = $('#mview');
   let head = `<div class="mhead"><span class="fn">${esc(x.fn)}</span><span class="muted small">${esc(x.d)}</span><span class="sp"></span>`;
-  if (x.id === 'handoff') head += `<label class="toggle"><input type="checkbox" id="deltaT"${UI.delta ? ' checked' : ''}><span class="sw"></span>只匯出上次之後的改動</label>`;
-  if (x.text) head += `<button class="btn" id="copyBtn">複製</button>`;
-  head += `<button class="mclose" id="mClose" aria-label="關閉（Esc）" title="關閉（Esc）">✕</button></div>`;
+  if (x.id === 'handoff') head += `<label class="toggle"><input type="checkbox" id="deltaT"${UI.delta ? ' checked' : ''}><span class="sw"></span>Only changes since the last one</label>`;
+  if (x.text) head += `<button class="btn" id="copyBtn">Copy</button>`;
+  head += `<button class="mclose" id="mClose" aria-label="Close (Esc)" title="Close (Esc)">✕</button></div>`;
   let body;
-  if (x.text) body = `<textarea class="exptext" id="expText" readonly spellcheck="false" aria-label="${esc(x.fn)} 內容">${esc(x.text())}</textarea>`;
+  if (x.text) body = `<textarea class="exptext" id="expText" readonly spellcheck="false" aria-label="${esc(x.fn)} content">${esc(x.text())}</textarea>`;
   else if (x.id === 'img') {
-    body = `<div class="thumbs">${['flow', 'seq', 'er'].map(v => { const svg = $('svg.diagram', panes[v]); return `<div class="thumb">${svg ? svg.outerHTML.replace(/class="diagram"/, 'class="diagram" preserveAspectRatio="xMidYMid meet"').replace(/ width="\d+" height="\d+"/, '') : '<div class="muted">（無）</div>'}<div class="fn"><span>${v === 'seq' ? 'sequence' : v}.svg</span><span class="muted">+ .png</span></div></div>`; }).join('')}</div><p class="muted small" style="margin-top:12px">API 是文件視圖，不出圖；它在 openapi.yaml 和互動 HTML 裡。</p>`;
+    body = `<div class="thumbs">${['flow', 'seq', 'er'].map(v => { const svg = $('svg.diagram', panes[v]); return `<div class="thumb">${svg ? svg.outerHTML.replace(/class="diagram"/, 'class="diagram" preserveAspectRatio="xMidYMid meet"').replace(/ width="\d+" height="\d+"/, '') : '<div class="muted">(none)</div>'}<div class="fn"><span>${v === 'seq' ? 'sequence' : v}.svg</span><span class="muted">+ .png</span></div></div>`; }).join('')}</div><p class="muted small" style="margin-top:12px">The API view is text, so it has no picture. Find it in openapi.yaml and design.html.</p>`;
   } else {
-    body = `<div class="infobox"><b>design.html</b> — 一個自包含檔案，五個視圖都在，離線可以開，給沒裝 Specfit 的人看。<ul><li>內嵌 v${S.version} 的設計稿與渲染好的 SVG</li><li>可切換視圖、hover 看跨視圖關聯；不能留評論</li><li>本輪改動的高亮保留，可以關掉</li></ul></div>`;
+    body = `<div class="infobox"><b>design.html</b>: one file with all five views. It works offline, for people without Specfit.<ul><li>The v${S.version} design and its diagrams are inside</li><li>Switch views and hover to see links. No commenting</li><li>Changes stay highlighted, and can be turned off</li></ul></div>`;
   }
   mv.innerHTML = head + `<div class="mbody">${body}</div>`;
   $('#mClose').onclick = closeExport;
@@ -2723,14 +2723,14 @@ function copyFromModal(btn) {
   const ta = $('#expText'); if (!ta) return;
   const fallback = () => {
     ta.focus({ preventScroll: true }); ta.select(); ta.classList.add('sel');
-    if (!$('#copyHint')) ta.insertAdjacentHTML('beforebegin', '<div class="copy-hint" id="copyHint">已選取，按 ⌘C 複製</div>');
+    if (!$('#copyHint')) ta.insertAdjacentHTML('beforebegin', '<div class="copy-hint" id="copyHint">Selected, press ⌘C to copy</div>');
   };
   let p = null;
   try { p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(ta.value) : null; } catch (_) { p = null; }
   if (!p) { fallback(); return; }
   p.then(() => {
-    btn.textContent = '已複製 ✓'; btn.classList.add('on');
-    setTimeout(() => { if (btn.isConnected) { btn.textContent = '複製'; btn.classList.remove('on'); } }, 1600);
+    btn.textContent = 'Copied ✓'; btn.classList.add('on');
+    setTimeout(() => { if (btn.isConnected) { btn.textContent = 'Copy'; btn.classList.remove('on'); } }, 1600);
   }, fallback);
 }
 
@@ -2781,8 +2781,8 @@ $('#relHint').addEventListener('click', e => {
 panesEl.addEventListener('click', e => {
   const cj = e.target.closest('[data-copyjson]');
   if (cj) { e.stopPropagation(); const kk = Number(cj.dataset.copyjson), cu = CURLS.find(x => x.k === kk);
-    if (cu) { curlOf(RC ? RC.m : S.model, cu.o, cu.r).then(t => { try { navigator.clipboard.writeText(t).then(() => toast('已複製 curl（含簽章）'), () => toast('瀏覽器不讓複製')); } catch (_) { toast('瀏覽器不讓複製'); } }); return; }
-    const t = JSONSTORE[kk]; try { navigator.clipboard.writeText(t).then(() => toast('已複製 JSON'), () => toast('瀏覽器不讓複製')); } catch (_) { toast('瀏覽器不讓複製'); } return; }
+    if (cu) { curlOf(RC ? RC.m : S.model, cu.o, cu.r).then(t => { try { navigator.clipboard.writeText(t).then(() => toast('curl copied, signature included'), () => toast('The browser blocked copying')); } catch (_) { toast('The browser blocked copying'); } }); return; }
+    const t = JSONSTORE[kk]; try { navigator.clipboard.writeText(t).then(() => toast('JSON copied'), () => toast('The browser blocked copying')); } catch (_) { toast('The browser blocked copying'); } return; }
   const dot = e.target.closest('.cdot');
   if (dot) {
     const c = S.comments.find(x => x.id === dot.dataset.cid); if (!c) return;
@@ -2806,7 +2806,7 @@ $('#sideBody').addEventListener('click', e => {
   const ed = e.target.closest('[data-edit]');
   if (ed) {
     const c = S.comments.find(x => x.id === ed.dataset.edit); const t = $(`[data-text="${c.id}"]`);
-    t.innerHTML = `<input class="edit-in" value="${esc(c.text)}" aria-label="編輯評論 #${c.n}">`;
+    t.innerHTML = `<input class="edit-in" value="${esc(c.text)}" aria-label="Edit comment #${c.n}">`;
     const inp = $('input', t); inp.focus(); inp.select();
     let fin = false;
     const done = keep => { if (fin) return; fin = true; if (keep) c.text = inp.value.trim() || c.text; renderSide(); renderOverlay(); };
@@ -2823,8 +2823,8 @@ $('#sideBody').addEventListener('keydown', e => {
   const inp = e.target.closest('[data-reply]');
   if (inp && e.key === 'Enter' && !e.isComposing && inp.value.trim()) {
     const c = S.comments.find(x => x.id === inp.dataset.reply);
-    c.text = `${c.text}（補充：${inp.value.trim()}）`; c.answered = true; c.status = UI.applying ? 'queued' : 'open'; delete c.question;
-    renderTop(); renderSide(); renderOverlay(); toast(`評論 #${c.n} 已補充，下一輪套用`);
+    c.text = `${c.text} (${inp.value.trim()})`; c.answered = true; c.status = UI.applying ? 'queued' : 'open'; delete c.question;
+    renderTop(); renderSide(); renderOverlay(); toast(`Comment #${c.n} updated, applied next round`);
   }
 });
 $('#sideBody').addEventListener('mouseover', e => {
@@ -2878,4 +2878,4 @@ switchView(UI.view, true);
 renderAll();
 window.__dl = { S: () => S, UI, past: () => past, future: () => future };
 </script>
-</body></html>
+<style>#lang{appearance:none;font:inherit;font-weight:500;color:inherit;cursor:pointer;padding-right:26px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:4px 4px;background-position:calc(100% - 15px) 55%,calc(100% - 11px) 55%;background-repeat:no-repeat}</style></body></html>
