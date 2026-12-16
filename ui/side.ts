@@ -143,13 +143,20 @@ export function renderSide(): void {
   const inp = body.querySelector<HTMLInputElement>('input.edit-in');
   const editing = inp && document.activeElement === inp ? { id: inp.closest<HTMLElement>('[data-text]')!.dataset.text!, value: inp.value, from: inp.selectionStart, to: inp.selectionEnd } : null;
   if (inp) inp.dataset.moving = '1';
-  const top = body.dataset.tab === UI.side ? body.scrollTop : 0;
+  const same = body.dataset.tab === UI.side;
+  const top = same ? body.scrollTop : 0;
+  // The chat follows its newest turn only when the reader was already there, or a turn was added; open step lists stay open.
+  const atBottom = !same || body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+  const open = same && chat ? new Set($$<HTMLDetailsElement>('details[open][data-k]', body).map(d => d.dataset.k)) : new Set<string | undefined>();
+  const turns = String(S.log.lines.length + (S.round || S.chat ? 1 : 0));
+  const grew = body.dataset.turns !== turns;
+  body.dataset.turns = turns;
   body.dataset.tab = UI.side;
   body.innerHTML = UI.side === 'chat' ? chatHTML() : UI.side === 'comments' ? commentsHTML() : changesHTML();
   if (editing) startEdit(editing.id, editing);
   if (chat) {
-    // The conversation reads bottom-up: its newest turn stays in view.
-    body.scrollTop = UI.modelOpen ? 0 : body.scrollHeight;
+    for (const d of $$<HTMLDetailsElement>('details[data-k]', body)) if (open.has(d.dataset.k)) d.open = true;
+    body.scrollTop = UI.modelOpen ? 0 : atBottom || grew ? body.scrollHeight : top;
     renderCtx();
   } else body.scrollTop = top;
 }

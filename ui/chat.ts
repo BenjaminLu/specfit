@@ -17,8 +17,8 @@ import { $, esc, reduced, toast } from './util.ts';
 // The default models' notes, worded in the page's language (a note the captain wrote in specfit.json is shown as is).
 const NOTES: Record<string, [string, string]> = {
   opus: ['Default, the most careful', '預設，最仔細'],
-  sonnet: ['Quicker, for everyday changes', '快一點，適合一般修改'],
-  haiku: ['Quickest, for small changes and questions', '最快，適合小改和問答'],
+  sonnet: ['The quickest, for everyday changes', '最快，適合一般修改'],
+  haiku: ['Light, for simple questions', '輕量，適合簡單問答'],
 };
 const noteOf = (m: { id: string; note: string }) => {
   const n = NOTES[m.id];
@@ -63,11 +63,17 @@ function modelMenu(): string {
 async function pickModel(cli: string, model: string): Promise<void> {
   UI.modelOpen = false;
   try {
-    const config = await api<DocView['config']>('PUT', '/api/config', { cli, model });
+    const { changed, file, ...config } = await api<DocView['config'] & { changed: string[]; file: string }>('PUT', '/api/config', { cli, model });
     if (S.data) S.data.config = config;
     renderSide();
     hooks.renderPill();
-    toast(Tf('Chat and applying comments now use {a}', '之後的對話和套用評論用 {a}', { a: curAgent().label }));
+    // Name what was written, so a switch of CLI that dropped the design's own settings says so.
+    const what = changed.map(c => (c.startsWith('-') ? Tf('removed {k}', '拿掉 {k}', { k: c.slice(1) }) : Tf('set {k}', '設定 {k}', { k: c }))).join(T(', ', '、'));
+    toast(
+      what
+        ? Tf('Chat and applying comments now use {a} · {f}: {w}', '之後的對話和套用評論用 {a} · {f}：{w}', { a: curAgent().label, f: file, w: what })
+        : Tf('Chat and applying comments now use {a}', '之後的對話和套用評論用 {a}', { a: curAgent().label }),
+    );
   } catch (e) {
     renderSide();
     toast(Tf('Not changed: {m}', '沒有換成：{m}', { m: (e as Error).message }));
@@ -108,7 +114,7 @@ function jumpList(items: ChatChange[]): string {
   const more = items.length > 8 ? `<div class="muted small" style="padding-left:2px">${T(`${items.length - 8} more — see This round`, `還有 ${items.length - 8} 處，看「本輪改動」`)}</div>` : '';
   return `<div class="jl">${items
     .slice(0, 8)
-    .map(j => `<button data-jump="${esc(j.target)}" data-kind="${j.kind}"><i class="${j.kind}"></i><span class="w">${esc(fullLabel(j.target))}</span>${j.collateral ? `<em>${T('Linked', '連帶')}</em>` : ''}</button>`)
+    .map(j => `<button data-jump="${esc(j.target)}" data-kind="${esc(j.kind)}"><i class="${esc(j.kind)}"></i><span class="w">${esc(fullLabel(j.target))}</span>${j.collateral ? `<em>${T('Linked', '連帶')}</em>` : ''}</button>`)
     .join('')}</div>${more}`;
 }
 
@@ -118,12 +124,11 @@ function replyHTML(text: string, links: string[]): string {
   const re = /`([^`\n]+)`|(?<![\w-])((?:prose|flow|sequence|erd|openapi|scenario):[\w-]+#[\w.@:>-]+)/g;
   // Agents write a little Markdown: **bold** reads as bold, not as asterisks.
   const prose = (s: string) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  const quote = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   let out = '';
   let last = 0;
   for (const m of text.matchAll(re)) {
     if (m.index < last) continue; // inside an echo already dropped
-    out += prose(text.slice(last, m.index));
-    last = m.index + m[0].length;
     const code = m[1];
     let t = code ?? m[2]!;
     let tail = '';
@@ -133,13 +138,32 @@ function replyHTML(text: string, links: string[]): string {
         t = t.slice(0, -1);
       }
     }
+    let before = text.slice(last, m.index);
+    let end = m.index + m[0].length;
     if (known.has(t)) {
       const label = REG.get(t)?.label ?? t;
-      out += `<button class="tlink" data-jump="${esc(t)}" title="${esc(fullLabel(t))}">${esc(label)}</button>${esc(tail)}`;
-      // "`flow:x#submit`（送出預約）" would read 送出預約（送出預約）: the link already says it.
-      const echo = new RegExp(`^\\s*[（(]\\s*\`?${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`?\\s*[)）]`).exec(text.slice(last));
-      if (!tail && echo) last += echo[0].length;
-    } else out += code !== undefined ? `<code>${esc(code)}</code>` : esc(m[0]);
+      const l = quote(label);
+      // The link shows the element's label, so a label the agent wrote beside it would read twice:
+      // "`flow:x#submit`（送出預約）" and "`POST /bookings`（`openapi:api#postBookings`）" both become one link.
+      const after = tail ? null : new RegExp(`^\\s*[（(]\\s*\`?${l}\`?\\s*[)）]`).exec(text.slice(end));
+      const lead = new RegExp(`\`?${l}\`?\\s*[（(]\\s*$`).exec(before);
+      const close = !tail && lead ? /^\s*[)）]/.exec(text.slice(end)) : null;
+      if (after) end += after[0].length;
+      else if (lead && close) {
+        before = before.slice(0, lead.index);
+        end += close[0].length;
+      }
+      out += `${prose(before)}<button class="tlink" data-jump="${esc(t)}" title="${esc(fullLabel(t))}">${esc(label)}</button>${esc(tail)}`;
+    } else {
+      // `POST /bookings`(`openapi:api#postBookings`): a code span that is the label of the target right after it.
+      const next = code !== undefined ? /^\s*[（(]\s*(`?)((?:prose|flow|sequence|erd|openapi|scenario):[\w-]+#[\w.@:>-]+)\1\s*[)）]/.exec(text.slice(end)) : null;
+      const n = next?.[2];
+      if (n && known.has(n) && (REG.get(n)?.label ?? n) === code) {
+        out += `${prose(before)}<button class="tlink" data-jump="${esc(n)}" title="${esc(fullLabel(n))}">${esc(code)}</button>`;
+        end += next![0].length;
+      } else out += prose(before) + (code !== undefined ? `<code>${esc(code)}</code>` : esc(m[0]));
+    }
+    last = end;
   }
   return out + prose(text.slice(last));
 }
@@ -190,9 +214,9 @@ function userHTML(l: ChatLine): string {
   return `<div class="msg-u">${l.target ? `<span class="ctx" title="${esc(l.target)}">📍 ${esc(fullLabel(l.target))}</span>` : ''}${esc(l.text)}</div>`;
 }
 
-function agentHTML(l: ChatLine): string {
+function agentHTML(l: ChatLine, k: number): string {
   const steps = l.steps ?? [];
-  const head = `<details><summary>${esc(Tf('{m} · {n} steps', '{m} · {n} 個步驟', { m: modelLabel(l), n: steps.length }))}</summary>${steps.map(s => `<div class="stepl">${esc(s)}</div>`).join('')}</details>`;
+  const head = `<details data-k="${k}"><summary>${esc(Tf('{m} · {n} steps', '{m} · {n} 個步驟', { m: modelLabel(l), n: steps.length }))}</summary>${steps.map(s => `<div class="stepl">${esc(s)}</div>`).join('')}</details>`;
   if (l.error) {
     const c = S.data?.config;
     return `<div class="msg-a">${head}<div class="msg-err">${failureHTML({ ...l.error, loginHint: c?.agent.loginHint ?? '', agent: c?.agentName ?? 'agent' }, l.kind === 'apply' ? 'apply' : 'chat')}</div></div>`;
@@ -215,7 +239,7 @@ function agentHTML(l: ChatLine): string {
   const at = d ? d.history.findIndex(h => h.v === d.version) : -1;
   const latest = !!l.version && l.version === d?.version && at > 0 && !S.preview;
   const vrow = l.version
-    ? `<div class="vrow"><span class="vchip">v${l.version}</span>${
+    ? `<div class="vrow"><span class="vchip">v${esc(l.version)}</span>${
         latest
           ? `<button class="btn sm" data-chat="undo">${T('Undo', '撤銷')} <kbd>Z</kbd></button><button class="btn sm" data-chat="changes">${T('See this round', '看本輪改動')}</button>`
           : ''
@@ -253,7 +277,7 @@ export function chatHTML(): string {
       .map((g, i) => `<button class="sug" data-chat="sug" data-i="${i}">${esc(g.text)}${g.sel ? `<small>📍 ${esc(fullLabel(g.sel))}</small>` : ''}</button>`)
       .join('')}</div></div>`;
   }
-  for (const l of lines) s += l.role === 'user' ? userHTML(l) : agentHTML(l);
+  lines.forEach((l, k) => (s += l.role === 'user' ? userHTML(l) : agentHTML(l, k)));
   if (busy() && lines.at(-1)?.role === 'user') {
     const live = (S.chat ?? S.round)?.lines.at(-1) ?? '';
     s += `<div class="msg-a"><div class="working">${S.chat ? T('The agent is working', 'agent 正在處理') : T('The agent is applying the comments', 'agent 正在套用評論')}</div><div class="live" id="liveLine">${esc(live)}</div></div>`;

@@ -2242,8 +2242,8 @@ const CHAT = [];
 const AGENTS = [
   { cli: 'claude', name: 'Claude Code', models: [
     { id: 'opus', label: 'Opus', note: 'default, most careful', pace: 1.35 },
-    { id: 'sonnet', label: 'Sonnet', note: 'faster, for everyday changes', pace: 1 },
-    { id: 'haiku', label: 'Haiku', note: 'fastest, for small edits and questions', pace: 0.55 }] },
+    { id: 'sonnet', label: 'Sonnet', note: 'fastest, for everyday changes', pace: 1 },
+    { id: 'haiku', label: 'Haiku', note: 'light, for simple questions', pace: 1.3 }] },
   { cli: 'codex', name: 'Codex', models: [{ id: '', label: 'Default model', note: 'uses your Codex settings', pace: 1 }] },
 ];
 const MODEL = (() => { let m = null; try { m = JSON.parse(store.get('sf-model') || 'null'); } catch (_) {} return m && AGENTS.some(a => a.cli === m.cli) ? m : { cli: 'claude', model: 'opus' }; })();

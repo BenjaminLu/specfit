@@ -46,11 +46,15 @@ export interface AgentConfig {
   lang: Lang;
 }
 
-/** Claude Code's models, Opus first and the default (captain 2026-12-16). The page words the notes in its own language. */
+/**
+ * Claude Code's models, Opus first and the default (captain 2026-12-16). The notes follow the
+ * measured apply rounds (docs/measurements/2026-12-16-apply-speed*.md): Sonnet was the quickest.
+ * The page words the notes in its own language.
+ */
 export const CLAUDE_MODELS: ModelChoice[] = [
   { id: 'opus', label: 'Opus', note: 'Default, the most careful' },
-  { id: 'sonnet', label: 'Sonnet', note: 'Quicker, for everyday changes' },
-  { id: 'haiku', label: 'Haiku', note: 'Quickest, for small changes and questions' },
+  { id: 'sonnet', label: 'Sonnet', note: 'The quickest, for everyday changes' },
+  { id: 'haiku', label: 'Haiku', note: 'Light, for simple questions' },
 ];
 
 /** The model part of the agent config for a CLI: Claude takes `--model` (default opus), Codex `-m` (its own default). */
@@ -561,6 +565,9 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     const cmd = config.agent.command[0] ?? '';
     const touched = undoForeignChanges(store.dir, filesBefore);
     if (touched.length) return fail('contract', `the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
+    // Before anything else: an answer (copy untouched) or a failed run must not hide a write past the design dir.
+    const outside = gitChanges(gitBefore, gitState(store.dir));
+    if (outside.length) return fail('contract', outside.map(p => `the agent wrote outside the design dir: ${p}`).join('; '));
     if (opts.signal?.aborted) return fail('contract', `${opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason)}; the agent was stopped and design.md is unchanged`);
     if (run.missing) return fail('missingCli', `${cmd} was not found. Install it, then log in: ${config.agent.loginHint}`);
     if (run.timedOut) return fail('timeout', `the agent ran past ${Math.round((opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000)} s and was stopped; design.md is unchanged`);
@@ -581,7 +588,6 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
 
     const end = parseDoc(endMd);
     const problems = spec.check(workDoc, end);
-    for (const p of gitChanges(gitBefore, gitState(store.dir))) problems.push(`the agent wrote outside the design dir: ${p}`);
     if (problems.length) return fail('contract', problems.join('; '));
 
     let doc = spec.finish(end);

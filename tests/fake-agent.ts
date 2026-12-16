@@ -147,12 +147,18 @@ switch (mode) {
     console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Done.\ncollateral: openapi:api#postBookings' }] } }));
     console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Done.\ncollateral: openapi:api#postBookings' }));
     break;
+  case 'chat-outside':
+    // Answers, leaving the working copy alone, but writes past the design dir.
+    writeFileSync('../../../stray.txt', 'agent was here\n');
+    console.log('只是回答。');
+    break;
   case 'chat-answer':
     // A chat question: a plain-text reply that names elements, one of them not in the design. No edit.
     await step();
     console.log('`openapi:api#postBookings` 牽動 `sequence:booking#m4` 和 flow:user-booking#submit。');
     console.log('openapi:api#nope 不在設計裡。');
     console.log('**呼叫點**：`sequence:booking#m4`（`App → Booking API: POST /bookings`）。');
+    console.log('反過來寫：`App → Booking API: POST /bookings`(`sequence:booking#m4`)。');
     break;
   case 'chat-edit': {
     // A chat edit in Claude's stream-json shape: steps as tool calls, the reply as the result.
@@ -164,7 +170,8 @@ switch (mode) {
     write(editM4(read()));
     tool('Edit');
     await step();
-    const reply = '`sequence:booking#m4` 先確認名額，滿了回 409。\ncollateral: openapi:api#postBookings';
+    // It lists m4 too, which is the selected element's own block: not collateral, whatever the agent says.
+    const reply = '`sequence:booking#m4` 先確認名額，滿了回 409。\ncollateral: openapi:api#postBookings\ncollateral: sequence:booking#m4';
     say({ type: 'assistant', message: { content: [{ type: 'text', text: reply }] } });
     say({ type: 'result', subtype: 'success', is_error: false, result: reply });
     break;

@@ -32,7 +32,7 @@ import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs
 import { join } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { applyRound, cliName, defaultConfig, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, type AgentConfig, type ApplyResult } from './agent.ts';
-import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, newConversation, readChat, type ChatLine } from './chat.ts';
+import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
@@ -229,6 +229,11 @@ export function startServer(opts: { root: string; name: string; port?: number })
   const mdPath = join(dir, 'design.md');
   const store = new DesignStore(dir);
   store.ensureIds();
+  try {
+    ignoreChatLogs(join(opts.root, 'design'));
+  } catch (e) {
+    console.error('specfit: could not write design/.gitignore:', e);
+  }
 
   const config = (): AgentConfig & { configError?: string } => {
     try {
@@ -512,20 +517,35 @@ export function startServer(opts: { root: string; name: string; port?: number })
       }
     }
     const agent: Record<string, unknown> = { ...((file.agent as Record<string, unknown> | undefined) ?? {}) };
+    /** What this write changed in the design's own file: `agent.x` set, `-agent.x` removed. */
+    const changed: string[] = [];
     if (!same) {
-      // Another CLI: its own command and login, and none of the old one's flags.
-      const d = defaultConfig(cli).agent;
-      Object.assign(agent, { command: d.command, loginHint: d.loginHint, extraArgs: [] });
-      delete agent.modelFlag;
-      delete agent.models;
+      // Another CLI: its own command. The old CLI's settings that this file itself set go; design/specfit.json's
+      // settings are left alone, not shadowed.
+      agent.command = defaultConfig(cli).agent.command;
+      changed.push('agent.command');
+      for (const k of ['model', 'modelFlag', 'models', 'extraArgs', 'loginHint']) {
+        if (k in agent) {
+          delete agent[k];
+          if (k !== 'model' || !model) changed.push(`-agent.${k}`);
+        }
+      }
     }
-    if (model) agent.model = model;
-    else delete agent.model;
+    if (model) {
+      if (agent.model !== model) changed.push('agent.model');
+      agent.model = model;
+    } else if ('model' in agent && same) {
+      delete agent.model;
+      changed.push('-agent.model');
+    }
     const write = (a: Record<string, unknown>) => atomicWrite(p, `${JSON.stringify({ ...file, agent: a }, null, 2)}\n`);
     write(agent);
     try {
       // A model inherited from design/specfit.json must not follow the agent to a CLI with no list.
-      if (!model && loadConfig(dir).agent.model) write({ ...agent, model: null });
+      if (!model && loadConfig(dir).agent.model) {
+        write({ ...agent, model: null });
+        changed.push('agent.model');
+      }
       loadConfig(dir);
     } catch (e) {
       if (before === null) rmSync(p, { force: true });
@@ -533,7 +553,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
       throw new HttpError(400, e instanceof Error ? e.message : String(e));
     }
     announceConfig();
-    return pageConfig();
+    return { ...pageConfig(), changed, file: `design/${opts.name}/specfit.json` };
   };
 
   // SSE clients, and the hash of design.md as last announced to them.
