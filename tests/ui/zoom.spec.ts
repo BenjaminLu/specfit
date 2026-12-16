@@ -38,7 +38,8 @@ for (const width of [1440, 390]) {
       const line = page.locator(`.pane.show ${sel}`).filter({ hasText: /\S/ }).first();
       const size = () => line.evaluate(e => {
         const r = document.createRange();
-        r.selectNodeContents(e);
+        // the text itself: a paragraph's own box is as high as all its lines
+        r.selectNodeContents(document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode() ?? e);
         return r.getClientRects()[0]?.height ?? 0;
       });
       // the page draws once more when its event stream opens

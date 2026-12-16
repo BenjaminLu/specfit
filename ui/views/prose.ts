@@ -2,8 +2,9 @@
 // its view. Ported from the prototype's renderProse. A heading or paragraph can be
 // edited in place (double-click); main.ts wires that to POST api/prose/:id.
 
-import { isBlock, type Block, type SeqItem } from '../../src/model.ts';
+import { isBlock, plainTitle, type Block, type SeqItem } from '../../src/model.ts';
 import { T } from '../i18n.ts';
+import { blockHTML, codeHTML, inlineHTML, plainText } from '../markdown.ts';
 import { attrs, reg, S, viewName, viewOf, type RC } from '../state.ts';
 import { esc, trunc } from '../util.ts';
 
@@ -44,9 +45,17 @@ function importPanel(): string {
 
 export function renderProse(rc: RC): string {
   const doc = rc.data.doc;
-  let s = `<article class="doc"><div class="doc-kicker mono">${esc(rc.data.path)} · v${rc.version}</div><h1>${esc(doc.title)}</h1>`;
+  let s = `<article class="doc"><div class="doc-kicker mono">${esc(rc.data.path)} · v${rc.version}</div><h1>${inlineHTML(doc.title)}</h1>`;
   if (rc.data.importable && !rc.preview && !S.imp) s += importPanel();
-  for (const n of doc.nodes) {
+  let afterBlock = false;
+  for (const part of doc.parts) {
+    if (part.type === 'text') {
+      s += codeHTML(part.text, afterBlock);
+      afterBlock = false;
+    }
+    if (part.type !== 'node') continue;
+    const n = part.node;
+    afterBlock = isBlock(n);
     if (isBlock(n)) {
       const t = `${n.kind}:${n.id}`;
       const view = viewOf(t);
@@ -60,12 +69,12 @@ export function renderProse(rc: RC): string {
     if (!n.id) continue;
     const t = `prose:doc#${n.id}`;
     if (n.type === 'h') {
-      reg(t, 'prose', `${'#'.repeat(n.depth ?? 2)} ${n.text}`);
+      reg(t, 'prose', `${'#'.repeat(n.depth ?? 2)} ${plainTitle(n.text)}`);
       const tag = (n.depth ?? 2) <= 2 ? 'h3' : 'h4';
-      s += `<${tag} ${attrs(rc, t, 'ph')} data-prose="${esc(n.id)}">${esc(n.text)}</${tag}>`;
+      s += `<${tag} ${attrs(rc, t, 'ph')} data-prose="${esc(n.id)}">${inlineHTML(n.text)}</${tag}>`;
     } else {
-      reg(t, 'prose', `「${trunc(n.text, 14)}」`);
-      s += `<p ${attrs(rc, t, 'pp')} data-prose="${esc(n.id)}">${esc(n.text)}</p>`;
+      reg(t, 'prose', `「${trunc(plainText(n.text).trim(), 14)}」`);
+      s += `<div ${attrs(rc, t, 'pp')} data-prose="${esc(n.id)}">${blockHTML(n.text)}</div>`;
     }
   }
   return `${s}</article>`;

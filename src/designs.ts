@@ -5,6 +5,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDesignName } from './home.ts';
+import { plainTitle } from './model.ts';
 import { parseDoc } from './parse/doc.ts';
 import { liveHolder, SERVER_LOCK } from './round-lock.ts';
 
@@ -39,7 +40,7 @@ function summarize(home: string, name: string): DesignSummary {
     base.updated = statSync(dir).mtime.toISOString(); // what a design.md that cannot be read is dated by
     base.updated = statSync(md).mtime.toISOString();
     const doc = parseDoc(readFileSync(md, 'utf8'));
-    base.title = doc.title || name;
+    base.title = plainTitle(doc.title) || name;
     base.openComments = doc.comments.filter(c => c.status === 'open').length;
     let raw: string | null = null;
     try {

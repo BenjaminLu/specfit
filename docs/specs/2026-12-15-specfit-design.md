@@ -27,7 +27,7 @@ Terms:
 
 **Non-goals**
 - No multi-person collaboration, permissions, or approval flow (it does not matter who owns the PRD; there is no PM sign-off flow).
-- No direct reads or writes to Confluence or any service that needs a login. The captain pastes Confluence content or exports it to a file and drops it in, and pastes the exported result back.
+- No writes to Confluence or any service that needs a login: the captain pastes the exported result back. Reading is limited to one Confluence Cloud page at a time, by its address, with `specfit import` (5.2).
 - No writing code, no code review, no touching PRs, no baton: the outer loop (implementation, AI review, baton's asking until you understand) is all Crew Studio's job. This tool's agent may only change files under `design/`.
 - v1 has no real-time multi-user editing of the design and no cloud hosting.
 - Checking PRs against the design, and Missions (a goal plus several PRs), stay with Crew Studio (captain 2026-12-16: "Just leave the PR comparison to Crew Studio"). Studio can later read Specfit's design files and element ids and do the comparison itself.
@@ -91,7 +91,7 @@ After the user submits an order...
 
 ### 5.2 Import (one-off, may be slow)
 
-- `specfit import <file>`, or drag a file onto the page. Supports `.md`, Confluence's exported `.html` / `.doc`, pasted rich text, and `.docx`.
+- `specfit import <file>`, or drag a file onto the page. Supports `.md`, Confluence's exported `.html` / `.doc`, pasted rich text, and `.docx`. On the command line it also takes the address of a Confluence Cloud page: read once, directly when it is public, else in the captain's own logged-in Chrome through Claude Code. Specfit keeps no login.
 - First convert to Markdown deterministically (keeping headings, tables, and image references). The original is saved separately in `design/source/` and never rewritten.
 - Then the agent (skill `/design-import`) reads the Markdown and fills in the four kinds of structured blocks. Where it cannot infer something, it leaves a "to be confirmed" comment at that spot instead of guessing.
 - For a repo that already has code: during import the agent can read the repo (schema, migrations, routes, existing OpenAPI) to derive the ER and API. Derived elements are labeled with their source (`from: db/schema.sql`) and colored differently on the diagrams from elements the design adds.

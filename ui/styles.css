@@ -437,7 +437,25 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .doc-kicker:before{content:"";width:14px;height:9px;border-radius:2.5px;background:var(--chip);box-shadow:var(--chip-glow);flex:none}
 .doc h1{font:500 clamp(34px,4.6vw,52px)/1.05 var(--serif);letter-spacing:-.03em;margin:0 0 26px;padding-bottom:22px;border-bottom:1px solid var(--line)}
 .doc h3{font-size:16px;font-weight:600;letter-spacing:-.005em;margin:28px 0 6px;padding:2px 8px;margin-left:-8px;border-radius:8px}
-.doc p{margin:0 0 10px;padding:6px 10px;margin-left:-10px;border-radius:10px;color:var(--fg-2);transition:background .2s}
+.doc .pp{margin:0 0 10px;padding:6px 10px;margin-left:-10px;border-radius:10px;color:var(--fg-2);transition:background .2s;overflow-wrap:anywhere}
+.doc .pp>*+*{margin-top:8px}
+.doc b{font-weight:600;color:var(--fg)}
+.doc a{color:var(--accent-text);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--accent-line)}
+.doc code{font:.88em var(--mono);background:var(--surface-2);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.doc ul{list-style:none;margin:0;padding:0}
+.doc li{display:flex;gap:9px;margin:3px 0}
+.doc li .mk{flex:none;min-width:10px;color:var(--muted)}
+.doc li>span:last-child{min-width:0}
+.doc .d1{margin-left:20px}.doc .d2{margin-left:40px}.doc .d3{margin-left:60px}.doc .d4{margin-left:80px}
+.doc blockquote{margin:0;padding-left:14px;border-left:3px solid var(--line-strong)}
+.doc hr{border:0;border-top:1px solid var(--line);margin:8px 0}
+.doc .tbl{overflow-x:auto}
+.doc table{border-collapse:collapse;font-size:.92em;line-height:1.6}
+.doc th,.doc td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top;overflow-wrap:normal;min-width:72px}
+.doc th{font-weight:600;color:var(--fg);background:var(--surface-2)}
+.doc .code{margin:8px 0 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);overflow:hidden}
+.doc .code figcaption{font-size:11px;color:var(--muted);padding:6px 12px;border-bottom:1px solid var(--line)}
+.doc .code pre{font:.8em/1.65 var(--mono);margin:0;padding:10px 12px;max-height:320px;overflow:auto}
 .chip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:8px 0 14px;background:var(--surface-2);box-shadow:var(--edge);font-size:13px;cursor:pointer;transition:border-color .15s}
 .chip:hover{border-color:var(--line-strong)}
 .chip .mono{font-size:11.5px;color:var(--fg)}
@@ -820,7 +838,7 @@ body.max{overflow:hidden}
 .block-error .be-k{color:var(--muted);white-space:nowrap}
 .block-error + .stale{opacity:.6}
 /* prose edited in place (double-click a heading or paragraph) */
-.doc [contenteditable="true"]{outline:1.5px solid var(--accent-line);background:var(--surface);box-shadow:0 0 0 4px var(--accent-bg);color:var(--fg);cursor:text}
+.doc [contenteditable="true"]{white-space:pre-wrap;outline:1.5px solid var(--accent-line);background:var(--surface);box-shadow:0 0 0 4px var(--accent-bg);color:var(--fg);cursor:text}
 /* ER tables can be dragged to a new place; the layout is saved beside design.md */
 .pane[data-view="er"] .el.table{cursor:grab}
 .pane[data-view="er"].dragging .el.table{cursor:grabbing}

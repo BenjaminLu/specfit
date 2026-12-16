@@ -10,7 +10,7 @@
 // A chat message (ui/chat.ts, `A`) is the same kind of round: the edit pill and the
 // live preview while it runs, the conversation for its steps and its reply.
 
-import { isBlock, type ApiBlock, type ErdBlock, type FlowBlock, type SeqBlock } from '../src/model.ts';
+import { isBlock, plainTitle, type ApiBlock, type ErdBlock, type FlowBlock, type SeqBlock } from '../src/model.ts';
 import type { Issue } from '../src/check.ts';
 import {
   closePopover,
@@ -65,7 +65,7 @@ function skeleton(d: DocView): string {
   <div class="brand">
     <a class="wordmark" href="../../" title="${esc(T('All designs', '所有設計'))}"><span class="logo" aria-hidden="true"></span>Specfit</a>
     <span class="brand-sep" aria-hidden="true"></span>
-    <div class="doc-id"><div class="title" id="docTitle">${esc(d.doc.title || d.name)}</div><div class="path" title="${esc(d.path)}">${esc(d.path)}</div>${d.links.length ? `<div class="path" id="docLinks" title="${esc(`${T('Repos and branches the agent reads for import and Discuss', '匯入和討論時 agent 參考的倉庫與分支')}: ${linkText(d)}`)}">${esc(linkText(d))}</div>` : ''}</div>
+    <div class="doc-id"><div class="title" id="docTitle">${esc(plainTitle(d.doc.title) || d.name)}</div><div class="path" title="${esc(d.path)}">${esc(d.path)}</div>${d.links.length ? `<div class="path" id="docLinks" title="${esc(`${T('Repos and branches the agent reads for import and Discuss', '匯入和討論時 agent 參考的倉庫與分支')}: ${linkText(d)}`)}">${esc(linkText(d))}</div>` : ''}</div>
   </div>
   <div class="status" id="status"></div>
   <div class="actions">
@@ -246,7 +246,7 @@ function renderAll(opts: { side?: boolean } = {}): void {
       UI.animSeen[v.id] = d.version;
     }
   }
-  $('#docTitle').textContent = d.doc.title || d.name;
+  $('#docTitle').textContent = plainTitle(d.doc.title) || d.name;
   $('#lgFrom').hidden = !fromCodeOf(d.doc).size;
   UI.relKey = null;
   applyRel();
@@ -897,7 +897,12 @@ function editProse(el: HTMLElement): void {
   if (UI.commenting || S.preview || UI.editingProse) return;
   if (S.round || S.chat) return toast(T('The agent is working; edit the text when the round ends', 'agent 正在處理，這一輪結束再改字'));
   const id = el.dataset.prose!;
-  const before = el.textContent ?? '';
+  // The Markdown itself is edited, and shown again as it reads when nothing is saved.
+  const node = S.data?.doc.nodes.find(n => !isBlock(n) && n.id === id);
+  if (!node || isBlock(node)) return;
+  const before = node.text;
+  const shown = el.innerHTML;
+  el.textContent = before;
   UI.editingProse = id;
   el.contentEditable = 'true';
   el.focus();
@@ -911,7 +916,7 @@ function editProse(el: HTMLElement): void {
     el.removeAttribute('contenteditable');
     UI.editingProse = null;
     if (!save || !text || text === before.trim()) {
-      el.textContent = before;
+      el.innerHTML = shown;
       if (pendingReload) void reload();
       return;
     }
@@ -919,7 +924,7 @@ function editProse(el: HTMLElement): void {
       const r = await api<{ version: number }>('POST', `api/prose/${encodeURIComponent(id)}`, { text });
       toast(T(`Saved as v${r.version}`, `已存成 v${r.version}`));
     } catch (e) {
-      el.textContent = before;
+      el.innerHTML = shown;
       toast(Tf('Not saved: {m}', '沒有存起來：{m}', { m: (e as Error).message }));
     }
     await reload();
@@ -1588,7 +1593,11 @@ function wire(): void {
       editFromDot(dot);
       return;
     }
-    if (UI.commenting) return;
+    if (UI.commenting) {
+      if (t.closest('a[href]')) e.preventDefault(); // the click is a comment on the text
+      return;
+    }
+    if (t.closest('a[href]')) return;
     const tg = t.closest<HTMLElement>('[data-toggle]');
     if (tg) {
       const id = tg.dataset.toggle!;

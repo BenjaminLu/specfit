@@ -32,7 +32,7 @@ Run them from any folder. Designs live in `~/Specfit`; set `SPECFIT_HOME` to kee
 | --- | --- |
 | `specfit` | Opens the home page: every design, when it last changed and how many comments are open, with New and Import. |
 | `specfit <name>` | Opens `~/Specfit/<name>/design.md` in your browser, creating it from a one-line template if it is not there. `--port N` (default 4870), `--no-open`. Ctrl-C stops it. When the design is already open in another Specfit, it opens that one instead. |
-| `specfit import <file>` | Turns a `.md` or `.html` document into a design. `--name N`, else the document's first heading. `--force` replaces a design that already has blocks or open comments. `--repo PATH [--branch B]` links a repo and branch first (see below). |
+| `specfit import <file>` | Turns a `.md` or `.html` document, or a Confluence Cloud page given by its address, into a design. `--name N`, else the document's first heading. `--force` replaces a design that already has blocks or open comments. `--repo PATH [--branch B]` links a repo and branch first (see below). |
 | `specfit link <name> [path]` | Links a design to a git repo and branch on this machine, read-only: `specfit link <name> <path> [--branch B]` adds one (the same repo and branch again changes nothing), `specfit link <name>` lists them, `specfit link <name> --remove <path> [--branch B]` removes one (without `--branch`, every branch of that path). A relative path or `~` is resolved from where you run it. Refused while a round is running in that design. |
 | `specfit export [name]` | Writes the exports to `~/Specfit/<name>/export/` and prints their paths. `--kind K` (repeatable), `--delta`, `--comments`. With no name it exports the only design, or lists them. |
 | `specfit skills install` | Copies Specfit's agent skills into Claude Code (`--claude`, the default) or Codex (`--codex`). `--force` replaces a different version. |
@@ -99,6 +99,16 @@ specfit import docs/prd.md --name booking
 ```
 
 Or press Import on the home page and pick a file (the name is yours, or the document's first heading), or open an empty design and drop a `.md` or `.html` file on it, pick one, or paste text (HTML copied from a web page is converted too).
+
+A page of a Confluence Cloud site can be given by its address, in quotes (command line only):
+
+```bash
+specfit import 'https://acme.atlassian.net/wiki/spaces/ENG/pages/123456/Booking' --name booking
+```
+
+A public page is read directly. Any other is read in your own Chrome, where you are logged in to Confluence: Specfit has Claude Code open the page's API address in a tab, read it and close the tab, which takes about 20 seconds, or 40 when part of the page is in an app's macro. For this, Chrome must be open with the [Claude extension](https://code.claude.com/docs/en/chrome) connected to Claude Code and allowed on your Confluence site. Specfit keeps no login and asks for no token.
+
+It only reads: that one page, not the pages under it, and never writes to Confluence. HTML written in an app's macro (HTML Macro Pro, for example) comes along, with its Mermaid source. Pictures and draw.io diagrams do not: the text keeps the name and link of each. A page read in Chrome can be about 60 KB of HTML at most; a longer one is refused, never cut. For that, or a self-hosted Confluence, copy the page's text and paste it into an empty design, or save it as `.html` and import that.
 
 Specfit converts the document to Markdown as it is and keeps the original in `~/Specfit/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open "To confirm" comment wherever the document does not say. Those are ordinary comments: answer them and apply, like any other.
 

@@ -13,7 +13,7 @@ import { parseOpenapi } from './openapi.ts';
 const BLOCK_KINDS = ['flow', 'sequence', 'erd', 'openapi'] as const;
 type BlockKind = (typeof BLOCK_KINDS)[number];
 
-const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
+export const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
 const HEADING_RE = /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 const ID_LINE_RE = /^<!-- @id (\S+) -->[ \t]*$/;
 const MARKER_RE = /^<!-- @sf-(comment|question)[\s-]/;

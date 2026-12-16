@@ -221,3 +221,6 @@ export interface ElementRef {
 }
 
 export const isBlock = (n: DocNode): n is Block => 'kind' in n;
+
+/** A title as it reads: Markdown's backslash escapes (`\[Draft\]`, from an import) taken off. */
+export const plainTitle = (title: string) => title.replace(/\\([!-/:-@[-`{-~])/g, '$1');

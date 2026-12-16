@@ -9,7 +9,8 @@
 // specfit export [name]: writes the exports to the design's export/ and prints
 // their paths.
 // specfit import <file> [--name n]: imports a .md or .html document as a design
-// (src/importer.ts): the converted text, then the agent's blocks.
+// (src/importer.ts): the converted text, then the agent's blocks. <file> may be the address
+// of a Confluence Cloud page (src/confluence.ts).
 // specfit link <name> [path [--branch B] | --remove path]: links a design to repos and branches on
 // this machine, read-only (src/link.ts); with no path, lists them. Never starts the server.
 // specfit skills install [--claude|--codex] [--force]: copies skills/* into the
@@ -19,6 +20,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { outsideWarning } from '../src/agent.ts';
+import { isUrl, readPage, type Page } from '../src/confluence.ts';
 import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { moveNestedDetailed } from '../src/designs.ts';
@@ -32,7 +34,7 @@ import { installSkills, skillsDir, SkillsInstallError, type SkillsAgent } from '
 
 const USAGE = `usage: specfit [name] [--here] [--port N] [--no-open]
        specfit export [name] [--here] [--kind K]... [--delta] [--comments]
-       specfit import <file> [--here] [--name N] [--force] [--repo PATH [--branch B]]
+       specfit import <file or Confluence page address> [--here] [--name N] [--force] [--repo PATH [--branch B]]
        specfit link <name> [PATH [--branch B] | --remove PATH [--branch B]] [--here]
        specfit skills install [--claude|--codex] [--force]
 
@@ -49,6 +51,8 @@ keep them in another folder; --here uses design/ in the current folder instead.
                    tell as "To confirm". The name is --name, else the document's first heading.
                    --force replaces an existing design that has blocks or open comments.
                    --repo links the design to that repo first (see specfit link).
+                   A page of a Confluence Cloud site can be given by its address, in quotes:
+                   one that needs a login is read in your Chrome, through Claude in Chrome.
   specfit link     link a design to git repos on this machine, each with a branch (the one
                    checked out, or --branch): import then reads the schema, migrations and
                    routes of each branch's latest commit, derives the ER and API, and marks
@@ -193,8 +197,10 @@ async function importCommand(argv: string[]): Promise<never> {
   const flag = here ? ' --here' : '';
   const t0 = performance.now();
   let prep: Prepared;
+  let page: Page | null = null;
   try {
-    prep = prepareImport(readSourceFile(resolve(file)), { home, name, force });
+    if (isUrl(file)) page = await readPage(file, l => console.error(l));
+    prep = prepareImport(page?.input ?? readSourceFile(resolve(file)), { home, name, force });
   } catch (e) {
     die(e instanceof Error ? e.message : String(e));
   }
@@ -204,7 +210,9 @@ async function importCommand(argv: string[]): Promise<never> {
     addLink(prep.dir, link);
     console.log(`Linked ${prep.name} to ${linkedPath(link)} on ${link.branch} (read only).`);
   }
-  console.log(`Converted ${basename(file)} into ${where} (v${prep.version}); the original is in ${tildePath(join(prep.dir, prep.source))}.`);
+  if (page?.images) console.log(`${page.images} picture${page.images === 1 ? ' was' : 's were'} not imported; the text keeps the name and link of each.`);
+  if (page?.macros.length) console.log(`Not imported, as Confluence gives no text for them: ${page.macros.join(', ')}.`);
+  console.log(`Converted ${page ? `"${page.title}"` : basename(file)} into ${where} (v${prep.version}); the original is in ${tildePath(join(prep.dir, prep.source))}.`);
   console.log('The agent is adding the flow, sequence, ER and API…');
   let res: ImportResult;
   try {
@@ -219,7 +227,7 @@ async function importCommand(argv: string[]): Promise<never> {
   }
   const secs = Math.round((performance.now() - t0) / 1000);
   if (!res.ok) {
-    die(`the agent stage did not finish (${res.reason}): ${res.detail}\nThe converted text is kept in ${where} (v${res.version}). To try again: specfit import ${file} --name ${prep.name}${flag}`);
+    die(`the agent stage did not finish (${res.reason}): ${res.detail}\nThe converted text is kept in ${where} (v${res.version}). To try again: specfit import ${page ? `'${file.replace(/'/g, '%27')}'` : file} --name ${prep.name}${flag}`);
   }
   console.log(`${where} v${res.version}: ${res.blocks.length} blocks, ${res.pending} to confirm, in ${secs} s.`);
   for (const e of res.errors) console.log(`  a block does not parse: ${e}`);

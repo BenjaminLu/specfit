@@ -228,6 +228,30 @@ test('prose paragraph inline edit creates a new version', async ({ page, app }) 
   await expect(page.locator('#verPill b')).toHaveText(`v${d.version}`);
 });
 
+test('prose reads as a document; editing it shows its Markdown, and its lines are kept', async ({ page, app }) => {
+  const list = '- **名額** 見 [規則](https://x.test/r)\n- 第二點';
+  const line = app.md().split('\n').findIndex(l => l.includes('@id p-out')) + 1;
+  app.write(app.md().split('\n').map((l, i) => (i === line ? list : l)).join('\n') + '\n```json\n{"a": 1}\n```\n');
+  await open(page, app, 'prose');
+  const p = el(page, 'prose:doc#p-out');
+  await expect(p.locator('li')).toHaveCount(2);
+  await expect(p.locator('b')).toHaveText('名額');
+  await expect(p.locator('a')).toHaveAttribute('href', 'https://x.test/r');
+  await expect(page.locator('.pane.show .code pre')).toHaveText('{"a": 1}');
+  await p.locator('li').nth(1).dblclick();
+  await expect(p).toHaveText(list);
+  await page.keyboard.press('Escape');
+  await expect(p.locator('li')).toHaveCount(2);
+  await p.locator('li').nth(1).dblclick();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('，補一句');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => app.md()).toContain(`${list}，補一句\n`);
+  await expect(p.locator('li')).toHaveCount(2);
+  expect(app.errors).toEqual([]);
+});
+
 test('the Enter that ends a composed word (keyCode 229) saves nothing: prose, a new comment, an edited one', async ({ page, app }) => {
   const composed = (sel: string) => page.locator(sel).evaluate(i => i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true })));
   await open(page, app, 'prose');

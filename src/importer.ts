@@ -100,6 +100,7 @@ const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 interface DomNode {
   nodeName: string;
+  nodeValue?: string | null;
   childNodes: ArrayLike<DomNode>;
   getAttribute?(name: string): string | null;
 }
@@ -116,6 +117,9 @@ function rowsOf(table: DomNode): DomNode[] {
   walk(table);
   return out;
 }
+
+/** The text of a `pre`, line breaks written as `<br>` included. */
+const preText = (n: DomNode): string => (n.nodeName === 'BR' ? '\n' : n.nodeName === '#text' ? (n.nodeValue ?? '') : Array.from(n.childNodes).map(preText).join(''));
 
 let service: TurndownService | undefined;
 function turndown(): TurndownService {
@@ -143,6 +147,21 @@ function turndown(): TurndownService {
       const text = content.trim();
       if (!href || !text) return content;
       return `[${text}](${href})`;
+    },
+  });
+  // A `pre` with no `code` right inside (Confluence's code macro, `<pre class="mermaid">`): fenced, word for word.
+  td.addRule('barePre', {
+    filter: node => node.nodeName === 'PRE' && node.firstChild?.nodeName !== 'CODE',
+    replacement: (_c, node) => {
+      const text = preText(node as unknown as DomNode).replace(/^\n+|\s+$/g, '');
+      if (!text) return '';
+      const el = node as unknown as DomNode;
+      const lang = /\bbrush:\s*([\w+#-]+)/.exec(el.getAttribute?.('data-syntaxhighlighter-params') ?? '')?.[1] ?? /(?:^|\s)(?:(?:language|lang)-([\w+#-]+)|(mermaid)(?=\s|$))/.exec(el.getAttribute?.('class') ?? '')?.slice(1).find(Boolean) ?? '';
+      // A cell is one line, where a fence reads as inline code: the language would be read as part of it.
+      let up = node.parentNode;
+      while (up && up.nodeName !== 'TD' && up.nodeName !== 'TH') up = up.parentNode;
+      const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map(r => r.length + 1)));
+      return `\n\n${fence}${up || ['plain', 'text', 'none'].includes(lang) ? '' : lang}\n${text}\n${fence}\n\n`;
     },
   });
   // `- item`, not turndown's `-   item`; continuation lines indent under the text.
