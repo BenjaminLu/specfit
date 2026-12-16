@@ -1,0 +1,97 @@
+// A reply as HTML. Agents write a little Markdown, so this reads a little: **bold**, `code`,
+// code blocks and - lists, and the targets that resolve become links to the element. All of the
+// text is escaped; anything else stays as it was written.
+
+import { fullLabel, REG } from './state.ts';
+import { esc } from './util.ts';
+
+/** Words with code, links and bold. */
+function inline(text: string, known: Set<string>): string {
+  const re = /`([^`\n]+)`|(?<![\w-])((?:prose|flow|sequence|erd|openapi|scenario):[\w-]+#[\w.@:>-]+)/g;
+  const quote = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const link = (t: string, label: string) => `<button class="tlink" data-jump="${esc(t)}" title="${esc(fullLabel(t))}">${esc(label)}</button>`;
+  // Finished pieces wait behind a mark, so bold is looked for around them and never inside.
+  const done: string[] = [];
+  const put = (html: string) => `${done.push(html) - 1}`;
+  let out = '';
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index < last) continue; // inside an echo already dropped
+    const code = m[1];
+    let t = code ?? m[2]!;
+    let tail = '';
+    if (code === undefined) {
+      while (!known.has(t) && /[.:@>-]$/.test(t)) {
+        tail = t.slice(-1) + tail;
+        t = t.slice(0, -1);
+      }
+    }
+    let before = text.slice(last, m.index);
+    let end = m.index + m[0].length;
+    if (known.has(t)) {
+      const label = REG.get(t)?.label ?? t;
+      const l = quote(label);
+      // The link shows the element's label, so a label the agent wrote beside it would read twice:
+      // "`flow:x#submit` (Submit)" and "`POST /bookings` (`openapi:api#postBookings`)", also in full-width brackets, both become one link.
+      const after = tail ? null : new RegExp(`^\\s*[（(]\\s*\`?${l}\`?\\s*[)）]`).exec(text.slice(end));
+      const lead = new RegExp(`(?:\\*\\*\`?${l}\`?\\*\\*|\`?${l}\`?)\\s*[（(]\\s*$`).exec(before);
+      const close = !tail && lead ? /^\s*[)）]/.exec(text.slice(end)) : null;
+      if (after) end += after[0].length;
+      else if (lead && close) {
+        before = before.slice(0, lead.index);
+        end += close[0].length;
+      }
+      out += esc(before) + put(link(t, label)) + esc(tail);
+    } else {
+      // `POST /bookings`(`openapi:api#postBookings`), also with the first in bold: a code span that is the label of the target right after it.
+      const bold = before.endsWith('**') && text.startsWith('**', end);
+      const next = code !== undefined ? /^\s*[（(]\s*(`?)((?:prose|flow|sequence|erd|openapi|scenario):[\w-]+#[\w.@:>-]+)\1\s*[)）]/.exec(text.slice(bold ? end + 2 : end)) : null;
+      const n = next?.[2];
+      if (n && known.has(n) && (REG.get(n)?.label ?? n) === code) {
+        out += esc(bold ? before.slice(0, -2) : before) + put(link(n, code));
+        end += next![0].length + (bold ? 2 : 0);
+      } else out += esc(before) + (code !== undefined ? put(`<code>${esc(code)}</code>`) : esc(m[0]));
+    }
+    last = end;
+  }
+  out += esc(text.slice(last));
+  return out.replace(/(?<![\w*])\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*(?!\*)/g, '<b>$1</b>').replace(/(\d+)/g, (_, i: string) => done[Number(i)]!);
+}
+
+/** `links`: the targets that resolve. */
+export function replyHTML(text: string, links: string[]): string {
+  const known = new Set(links);
+  const lines = text.replace(/[\r]/g, '').split('\n');
+  let out = '';
+  let para: string[] = [];
+  let items: { sub: boolean; text: string }[] = [];
+  const flush = () => {
+    const p = para.join('\n').replace(/^(?:[ \t]*\n)+|\s+$/g, '');
+    if (p) out += `<p>${inline(p, known)}</p>`;
+    if (items.length) out += `<ul>${items.map(i => `<li${i.sub ? ' class="sub"' : ''}>${inline(i.text, known)}</li>`).join('')}</ul>`;
+    para = [];
+    items = [];
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (/^\s*```/.test(line)) {
+      flush();
+      const from = ++i;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i]!)) i++;
+      out += `<pre>${esc(lines.slice(from, i).join('\n'))}</pre>`;
+      continue;
+    }
+    const li = /^(\s*)[-*]\s+(\S.*)$/.exec(line);
+    if (li) {
+      if (para.length) flush();
+      items.push({ sub: li[1]!.length > 1, text: li[2]! });
+    } else if (items.length && /^\s+\S/.test(line)) items.at(-1)!.text += `\n${line.trim()}`;
+    else if (items.length && !line.trim() && /^\s*[-*]\s+\S/.test(lines.slice(i).find(l => l.trim()) ?? '')) continue;
+    else {
+      if (items.length) flush();
+      para.push(line);
+    }
+  }
+  flush();
+  return out;
+}
