@@ -57,8 +57,14 @@ const installed = () =>
 
 export const sdkState = (): 'ready' | 'absent' | 'noCli' => (!claudePath() ? 'noCli' : installed() ? 'ready' : 'absent');
 
-/** Installs the SDK; `onLine` gets what bun prints. Throws with bun's last lines when it fails, and then the state is `absent`. */
-export async function installSdk(onLine: (l: string) => void): Promise<void> {
+let installing: Promise<void> | null = null;
+/**
+ * Installs the SDK; `onLine` gets what bun prints. Throws with bun's last lines when it fails, and then the state is
+ * `absent`. Called again meanwhile (from another design), it is the same install.
+ */
+export const installSdk = (onLine: (l: string) => void): Promise<void> => (installing ??= install(onLine).finally(() => (installing = null)));
+
+async function install(onLine: (l: string) => void): Promise<void> {
   const dir = sdkDir();
   mkdirSync(dir, { recursive: true });
   // The designs folder may be in a git repo.
@@ -165,6 +171,9 @@ function inbox() {
   };
 }
 
+/** What the CLI says when it is told to resume a session it does not have. */
+const NO_SESSION = /no conversation found/i;
+
 interface Live { push(text: string): void; close(): void }
 
 /**
@@ -175,7 +184,7 @@ interface Live { push(text: string): void; close(): void }
 export function openSdkSession(...[{ system, model, resume, handlers }]: Parameters<OpenSession>): Session {
   let session = resume; // the native session of the last turn that ended well
   let live: Live | null = null;
-  let turn: { resolve(e: TurnEnd): void; asked: boolean } | null = null;
+  let turn: { resolve(e: TurnEnd): void; ended: Promise<TurnEnd>; askedBack: boolean; spoke: boolean; asked: boolean } | null = null;
   let closed = false;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let silent: ReturnType<typeof setTimeout> | undefined;
@@ -193,7 +202,11 @@ export function openSdkSession(...[{ system, model, resume, handlers }]: Paramet
     if (!e.ok) drop();
     t?.resolve(e);
   };
-  const failed = (detail: string, login = false) => finish({ ok: false, reason: login || NOT_LOGGED_IN.test(detail) ? 'login' : 'agent', detail });
+  const failed = (detail: string, login = false) => {
+    const gone = !!session && NO_SESSION.test(detail);
+    if (gone) session = null;
+    finish({ ok: false, reason: gone ? 'gone' : login || NOT_LOGGED_IN.test(detail) ? 'login' : 'agent', detail });
+  };
   const heard = () => {
     clearTimeout(silent);
     if (turn) silent = setTimeout(() => finish({ ok: false, reason: 'timeout', detail: `no output for ${Math.round(limits.silentMs / 60_000)} minutes` }), limits.silentMs);
@@ -238,7 +251,7 @@ export function openSdkSession(...[{ system, model, resume, handlers }]: Paramet
                 answer(here(() => showRound(a.questions)), 'Shown. End your turn now, without any text.'),
               ),
               sdk.tool('propose_comments', 'Show the person the comment drafts made from the decisions. Call it only when asked to. Every decision is in one draft or in noChange.', shape.drafts, async (a: { drafts: Draft[]; noChange: { decision: string; reason: string }[] }) =>
-                answer(here(() => handlers.onDrafts(a.drafts, a.noChange)), 'Shown. End your turn now.'),
+                answer(here(() => handlers.onDrafts(a.drafts, a.noChange)), 'Shown. Name in a line or two what is still open, if anything, and end your turn.'),
               ),
             ],
           }),
@@ -255,13 +268,21 @@ export function openSdkSession(...[{ system, model, resume, handlers }]: Paramet
       if (m.type === 'assistant' && !m.parent_tool_use_id) {
         // With `error` set, the text is the CLI's, not the agent's; it comes again in the result.
         if (m.error) login ||= m.error === 'authentication_failed' || m.error === 'oauth_org_not_allowed';
-        // After a round, text only says that the cards are there, which the skill asks it not to write.
-        else if (!turn?.asked) for (const b of m.message?.content ?? []) if (b.type === 'text' && b.text?.trim()) handlers.onText(b.text);
+        // After a round, text only says that the cards are there, which the skill asks it not to write;
+        // unless the person asked something and this is the first text of the turn: then it is the answer.
+        else if (turn && (!turn.asked || (turn.askedBack && !turn.spoke))) {
+          for (const b of m.message?.content ?? []) {
+            if (b.type !== 'text' || !b.text?.trim()) continue;
+            if (!turn.asked) turn.spoke = true;
+            handlers.onText(b.text);
+          }
+        }
       }
       if (m.type !== 'result') return;
       if (m.is_error || !m.session_id) return failed(m.result || m.errors?.join('\n') || 'the agent failed', login);
       session = m.session_id;
       finish({ ok: true, session });
+      clearTimeout(idle);
       idle = setTimeout(drop, limits.idleMs);
     };
     void (async () => {
@@ -281,14 +302,17 @@ export function openSdkSession(...[{ system, model, resume, handlers }]: Paramet
     return me;
   };
 
-  return {
-    send: text =>
+  const self: Session = {
+    send: (text, { askedBack = false } = {}) =>
       new Promise(resolve => {
         if (closed) return resolve({ ok: false, reason: 'stopped', detail: 'the session is closed' });
+        if (turn?.asked) return resolve(turn.ended.then(e => (e.ok ? self.send(text, { askedBack }) : e)));
         if (turn) return resolve({ ok: false, reason: 'agent', detail: 'a turn is running already' });
         const state = sdkState();
         if (state !== 'ready') return resolve({ ok: false, reason: 'missing', detail: state === 'noCli' ? 'claude is not on the PATH' : 'the Claude Agent SDK is not installed' });
-        const mine = (turn = { resolve, asked: false });
+        const { promise: ended, resolve: end } = Promise.withResolvers<TurnEnd>();
+        const mine = (turn = { resolve: end, ended, askedBack, spoke: false, asked: false });
+        resolve(ended);
         clearTimeout(idle);
         heard();
         void (async () => {
@@ -311,4 +335,5 @@ export function openSdkSession(...[{ system, model, resume, handlers }]: Paramet
       drop();
     },
   };
+  return self;
 }

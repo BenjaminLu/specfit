@@ -40,6 +40,11 @@ describe('checkRound', () => {
     expect(checkRound([q('new', { dependsOn: ['done'], options: [opt('a', { targets: ['flow:main#b'] }), opt('b')] })], d(), known)).toBeNull();
   });
 
+  test('a second round in one turn may only ask open questions again', () => {
+    expect(checkRound([q('open')], d(), known, true)).toBeNull();
+    expect(checkRound([q('open'), q('new')], d(), known, true)).toContain('new');
+  });
+
   test.each<[string, Question[], string]>([
     ['an unknown target', [q('new', { targets: ['flow:main#a', 'flow:main#zz'] })], 'flow:main#zz'],
     ['an unknown target on an option', [q('new', { options: [opt('a'), opt('b', { targets: ['erd:x#y'] })] })], 'erd:x#y'],
@@ -240,6 +245,15 @@ describe('installSdk and sdkState', () => {
     expect(readFileSync(join(dir, 'home', '.specfit', '.gitignore'), 'utf8')).toBe('*\n');
   });
 
+  test('two installs at once are one', async () => {
+    script('claude', 'exit 0');
+    script('bun', `echo x >> runs; sleep 0.1; ${unpack()}`);
+    await Promise.all([installSdk(() => {}), installSdk(() => {})]);
+    expect(readFileSync(join(sdkDir(), 'runs'), 'utf8')).toBe('x\n');
+    await installSdk(() => {});
+    expect(readFileSync(join(sdkDir(), 'runs'), 'utf8')).toBe('x\nx\n');
+  });
+
   test('a failed install leaves the state absent, and says why', async () => {
     script('claude', 'exit 0');
     script('bun', `${unpack()}\necho 'no network' >&2; exit 1`);
@@ -382,6 +396,66 @@ describe('openSdkSession', () => {
     runs[0]!.emit(ok());
     await next;
     expect(seen.text).toEqual(['Because.']);
+    s.close();
+  });
+
+  const say = (text: string) => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } });
+
+  test.each<[string, boolean, string[]]>([
+    ['before', true, ['Because.']],
+    ['after', false, ['Because.']],
+  ])('the answer to what the person asked back is shown when it comes %s the round', async (_n, textFirst, want) => {
+    const s = open();
+    const t = s.send('why?', { askedBack: true });
+    await until(() => runs[0]?.sent.length);
+    if (textFirst) {
+      runs[0]!.emit(say('Because.'));
+      await until(() => seen.text.length);
+    }
+    await runs[0]!.call('ask_round', { questions: [q('A')] });
+    runs[0]!.emit(say(textFirst ? 'The question is on the card.' : 'Because.'));
+    runs[0]!.emit(ok());
+    await t;
+    expect(seen.text).toEqual(want);
+    s.close();
+  });
+
+  test('a message sent after the round, while the turn is still ending, waits for it', async () => {
+    const s = open();
+    const t1 = s.send('one');
+    await until(() => runs[0]?.sent.length);
+    expect(await s.send('too early')).toMatchObject({ ok: false, detail: 'a turn is running already' });
+    await runs[0]!.call('ask_round', { questions: [q('A')] });
+    const t2 = s.send('two');
+    await Bun.sleep(20);
+    expect(runs[0]!.sent).toEqual(['one']);
+    runs[0]!.emit(ok());
+    expect((await t1).ok).toBe(true);
+    await until(() => runs[0]!.sent.length === 2);
+    await runs[0]!.call('ask_round', { questions: [q('B')] });
+    const t3 = s.send('three');
+    s.stop(); // also what waits for the turn
+    expect([await t2, await t3]).toMatchObject([{ reason: 'stopped' }, { reason: 'stopped' }]);
+    s.close();
+  });
+
+  test.each<[string, (r: Run) => void]>([
+    ['an error result', r => r.emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: s0'], session_id: 'x' })],
+    ['a process that dies', r => {
+      r.options.stderr('No conversation found with session ID: s0\n');
+      r.exit('Claude Code process exited with code 1');
+    }],
+  ])('a native session that is not there any more (%s) is gone, and the next message starts a new one', async (_n, die) => {
+    const s = open('s0');
+    const t1 = s.send('one');
+    await until(() => runs[0]?.sent.length);
+    die(runs[0]!);
+    expect(await t1).toMatchObject({ ok: false, reason: 'gone' });
+    const t2 = s.send('first again');
+    await until(() => runs[1]?.sent.length);
+    expect(runs[1]!.options.resume).toBeUndefined();
+    runs[1]!.emit(ok('s1'));
+    expect(await t2).toEqual({ ok: true, session: 's1' });
     s.close();
   });
 

@@ -93,7 +93,8 @@ Call `propose_comments` with:
   to change first. `text` says what to change and why, in one or two sentences that make sense without this
   discussion.
 - No draft for changes that only follow in other views: applying a comment makes those.
-- `noChange` for every decision the design already satisfies, with the reason.
+- `noChange` for every decision the design already satisfies, with the reason. A decision that a later answer overturned
+  goes there too: the draft carries the newer one, and the reason names it.
 
 Every decided question is in exactly one draft or in `noChange`. Skipped and open questions are in neither, and neither
 are decisions that already became a comment.

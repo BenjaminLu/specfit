@@ -11,13 +11,15 @@ export interface Handlers {
   onDrafts(d: Draft[], noChange: { decision: string; reason: string }[]): string | null;
   onText(text: string): void;
 }
-export type TurnEnd = { ok: true; session: string } | { ok: false; reason: 'missing' | 'login' | 'agent' | 'stopped' | 'timeout'; detail: string };
+export type TurnEnd = { ok: true; session: string } | { ok: false; reason: 'missing' | 'login' | 'gone' | 'agent' | 'stopped' | 'timeout'; detail: string };
 /**
  * One turn at a time. `stop` ends the running turn, and the next `send` goes on from the last turn
  * that ended well; before the first such turn there is nothing to go on from, so the next message
- * must be a `firstMessage` again.
+ * must be a `firstMessage` again. So it must after `gone`: the native session is not there any more.
+ * A message sent once the round is shown, while its turn is still ending, waits for that end, and
+ * fails with it. `askedBack`: the message is the person's own question, whose answer is never dropped.
  */
-export interface Session { send(text: string): Promise<TurnEnd>; stop(): void; close(): void }
+export interface Session { send(text: string, opts?: { askedBack?: boolean }): Promise<TurnEnd>; stop(): void; close(): void }
 export type OpenSession = (o: { system: string; model?: string; resume: string | null; handlers: Handlers }) => Session;
 
 /** The first id in `ids` that comes twice. */
@@ -25,8 +27,11 @@ const twice = (ids: string[]) => ids.find((id, i) => ids.indexOf(id) !== i);
 const unknown = (ids: string[], known: Set<string>) => ids.find(id => !known.has(id));
 const noSuch = (target: string) => `${target} is not an element of the design; use a target that is in the current text`;
 
-/** Why this round cannot be shown, or null. A question that is still open may be asked again under its id. */
-export function checkRound(qs: Question[], d: Discussion, known: Set<string>): string | null {
+/**
+ * Why this round cannot be shown, or null. A question that is still open may be asked again under its id.
+ * `again`: this turn has shown a round already, so it may only do that.
+ */
+export function checkRound(qs: Question[], d: Discussion, known: Set<string>, again = false): string | null {
   if (qs.length < 1 || qs.length > 4) return `a round has 1 to 4 questions, not ${qs.length}`;
   const dup = twice(qs.map(q => q.id));
   if (dup !== undefined) return `the question id ${dup} is twice in this round`;
@@ -34,6 +39,7 @@ export function checkRound(qs: Question[], d: Discussion, known: Set<string>): s
   for (const q of qs) {
     const at = `question ${q.id}`;
     const old = status.get(q.id);
+    if (again && old !== 'open') return `${at} is new, and this turn has shown a round already; ask it in the next one`;
     if (old && old !== 'open') return `${at} is already ${old}; a new question needs a new id`;
     if (q.options.length < 2 || q.options.length > 4) return `${at} needs 2 to 4 options, not ${q.options.length}`;
     const key = twice(q.options.map(o => o.key));
