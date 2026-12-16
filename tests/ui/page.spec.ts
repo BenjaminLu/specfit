@@ -228,6 +228,27 @@ test('prose paragraph inline edit creates a new version', async ({ page, app }) 
   await expect(page.locator('#verPill b')).toHaveText(`v${d.version}`);
 });
 
+test.describe('a long path', () => {
+  test.use({ lang: 'en', locale: 'en-US' });
+  test('is cut short, with the whole of it in its title; the status stays whole', async ({ page, app }) => {
+    const long = `/Users/someone/${'a-long-folder/'.repeat(8)}coffee/design.md`;
+    await page.route('**/api/doc', async route => {
+      const r = await route.fetch();
+      await route.fulfill({ response: r, json: { ...(await r.json()), path: long } });
+    });
+    for (const width of [1440, 1280, 1100, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page, app);
+      await expect(page.locator('#statBtn')).toContainText('1 inconsistent');
+      expect(await page.locator('#statBtn').evaluate(b => b.scrollWidth - b.clientWidth), `${width}`).toBeLessThanOrEqual(0);
+      await expect(page.locator('.doc-id .path').first()).toHaveAttribute('title', long);
+      expect((await page.locator('.doc-id').boundingBox())!.width, `${width}`).toBeGreaterThan(60);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      expect(await page.locator('.actions').evaluate(a => a.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+    }
+  });
+});
+
 test('version menu previews v1 read-only and comment mode is disabled there', async ({ page, app }) => {
   await open(page, app, 'sequence');
   app.write(app.md().replace('  submit --> done\n', '  submit --> done\n  done --> browse\n'));

@@ -55,6 +55,8 @@ const ICONS: Record<ViewId, string> = {
   api: '<svg viewBox="0 0 20 20"><path d="M7 4c-2 0-2 1.5-2 3s-1 3-2 3c1 0 2 1.5 2 3s0 3 2 3M13 4c2 0 2 1.5 2 3s1 3 2 3c-1 0-2 1.5-2 3s0 3-2 3"/></svg>',
 };
 
+const linkText = (d: DocView) => d.links.map(l => `${l.folder} · ${l.branch}`).join('  ·  ');
+
 function skeleton(d: DocView): string {
   const marker = (id: string) => `<marker id="ah-${id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-${id}" d="M0 0L10 5L0 10z"/></marker>`;
   return `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${['n', 'new', 'mod', 'bad'].map(marker).join('')}</defs></svg>
@@ -62,7 +64,7 @@ function skeleton(d: DocView): string {
   <div class="brand">
     <a class="wordmark" href="../../" title="${esc(T('All designs', '所有設計'))}"><span class="logo" aria-hidden="true"></span>Specfit</a>
     <span class="brand-sep" aria-hidden="true"></span>
-    <div class="doc-id"><div class="title" id="docTitle">${esc(d.doc.title || d.name)}</div><div class="path">${esc(d.path)}</div>${d.links.length ? `<div class="path" id="docLinks" title="${esc(T('Repos and branches the agent reads when importing', '匯入時 agent 參考的倉庫與分支'))}">${esc(d.links.map(l => `${l.folder} · ${l.branch}`).join('  ·  '))}</div>` : ''}</div>
+    <div class="doc-id"><div class="title" id="docTitle">${esc(d.doc.title || d.name)}</div><div class="path" title="${esc(d.path)}">${esc(d.path)}</div>${d.links.length ? `<div class="path" id="docLinks" title="${esc(`${T('Repos and branches the agent reads when importing', '匯入時 agent 參考的倉庫與分支')}: ${linkText(d)}`)}">${esc(linkText(d))}</div>` : ''}</div>
   </div>
   <div class="status" id="status"></div>
   <div class="actions">
