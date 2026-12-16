@@ -243,13 +243,15 @@ test('a long list folds after eight, and one that was opened stays open', async 
   await open(page, app);
   await say(page, 'many');
   const list = last(page).locator('.jl');
-  await expect(list.locator('> button')).toHaveCount(8);
+  // what was removed comes first, and is no link
+  await expect(list.locator('> :first-child')).toHaveText(/刪除流程 · 選時段含 2 項/);
+  await expect(list.locator('> div.del')).toHaveCount(1);
+  await expect(list.locator('> button')).toHaveCount(7);
   await expect(list.locator('summary')).toHaveText('還有 5 處');
-  await list.locator('summary').click();
   await page.reload();
   // the removed step is named, though this page never drew it
+  await expect(list.locator('> div.del')).toHaveText(/刪除流程 · 選時段含 2 項/);
   await list.locator('summary').click();
-  await expect(list.locator('div.del')).toHaveText(/刪除流程 · 選時段含 2 項/);
   await page.locator('#sideBody').evaluate(() => fetch('api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 'sequence:booking#m4', text: 'x' }) }));
   await expect(page.locator('#tcComments')).toHaveText('1');
   await expect(list.locator('details')).toHaveAttribute('open', '');
