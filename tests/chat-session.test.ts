@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { defaultConfig, DesignGoneError, roundRunning, StoppedError, type AgentConfig } from '../src/agent.ts';
 import { appendChat, currentConversation, newConversation, readChat } from '../src/chat.ts';
 import { applyEdits, chatSessions, chatTurn, editProblems, type ChatSessions, type Edit } from '../src/chat-session.ts';
-import { parseDoc } from '../src/parse/doc.ts';
+import { assignIds } from '../src/ids.ts';
+import { parseDoc, serializeDoc } from '../src/parse/doc.ts';
 import { startServer } from '../src/server.ts';
 import { DesignStore } from '../src/store.ts';
 import { fakeChat, type ChatStep } from './fake-chat.ts';
@@ -37,6 +38,19 @@ describe('applyEdits', () => {
 
   test('a file with CRLF line breaks keeps them', () => {
     expect(applyEdits('a\r\nb\r\nc\r\n', [{ old: 'a\nb', new: 'a\nx\nb' }])).toEqual({ text: 'a\r\nx\r\nb\r\nc\r\n' });
+  });
+
+  test('a CRLF design that Specfit added an id to is still one: plain and CRLF quotes match, and it keeps its breaks', () => {
+    const md = serializeDoc(assignIds(parseDoc('# Title\r\n\r\nOne.\r\nTwo.\r\n\r\nThree.\r\n')).doc);
+    expect(md).toContain('-->\nOne.\r\nTwo.');
+    for (const old of ['One.\nTwo.\n', 'One.\r\nTwo.\r\n']) {
+      expect(applyEdits(md, [{ old, new: 'New.\nLines.\n' }])).toEqual({ text: md.replace('One.\r\nTwo.\r\n', 'New.\r\nLines.\r\n') });
+    }
+    const id = /<!-- @id p-1 -->/.exec(md)![0];
+    expect(applyEdits(md, [{ old: `${id}\nOne.\nTwo.`, new: `${id}\nOnly.` }, { old: '\nThree.', new: '\nFour.' }])).toMatchObject({ text: expect.stringContaining(`${id}\r\nOnly.\r\n`) });
+    expect(applyEdits(md, [{ old: `${id}\nOne.`, new: `${id}\nOne.` }])).toEqual({ refused: ['the edits change nothing'] });
+    // and the other way round: one CRLF does not make a file CRLF
+    expect(applyEdits('a\r\nb\nc\nd\n', [{ old: 'a\nb\nc', new: 'x\ny' }])).toEqual({ text: 'x\ny\nd\n' });
   });
 
   test.each<[string, Edit[], string]>([
@@ -331,12 +345,26 @@ describe('chatTurn', () => {
     expect(fenced(fake.sent[1]!, 'design')).not.toBeNull();
   });
 
-  test('an agent that lost the text gets the design again with the next message', async () => {
-    start(says('a'), h => void h.onEdits([{ old: 'from memory', new: 'x' }]), says('b'));
-    await turn('one');
-    await turn('two');
+  test('an agent that lost the text gets the design as it is now with the refusal, and goes on in the same turn', async () => {
+    const answers: string[] = [];
+    const miss: ChatStep = h => {
+      const r = h.onEdits([{ old: 'from memory', new: 'x' }]);
+      expect(r.ok).toBe(false);
+      answers.push(r.text);
+    };
+    start(both(edit(OUT, 'First.'), miss, edit('First.', 'Second.')), miss, both(h => void answers.push(h.onEdits([{ old: 'a', new: 'b' }]).text)));
+    expect(await turn('one')).toMatchObject({ ok: true, version: 2 });
+    expect(answers[0]).toContain('its old text is not in the design');
+    expect(fenced(answers[0]!, 'design')).toBe(COFFEE.replace(OUT, 'First.').trimEnd());
+    expect(md()).toContain('Second.');
+    // refused, and the turn ends there: it has the text, so the next message need not bring it
+    expect(await turn('two')).toMatchObject({ ok: true, version: null });
+    expect(fenced(answers[1]!, 'design')).toBe(md().trimEnd());
     await turn('three');
-    expect(fake.sent.map(m => fenced(m, 'design') !== null)).toEqual([true, false, true]);
+    expect(fake.sent.map(m => fenced(m, 'design') !== null)).toEqual([true, false, false]);
+    // another refusal does not repeat the design
+    expect(answers[2]).toContain('more than once');
+    expect(fenced(answers[2]!, 'design')).toBeNull();
   });
 
   test('a log from before, and a forged session in one', async () => {
@@ -563,6 +591,83 @@ describe('chat over the server', () => {
     expect((await get()).lines.at(-1).error.reason).toBe('stopped');
     expect((await get()).queue.held).toBe(true);
     expect(fake.sent).toEqual([]);
+  });
+
+  test('a message that finds the design locked by another process is kept: in the log, or first in the held queue', async () => {
+    start(() => 'hang', says('b'), says('c'));
+    const holder = Bun.spawn(['sleep', '30']);
+    const lock = () => writeFileSync(join(dir, '.round.lock'), JSON.stringify({ pid: holder.pid, at: new Date().toISOString() }));
+    try {
+      lock();
+      const sub = await subscribe();
+      await say('direct');
+      await idle();
+      expect((await get()).lines).toMatchObject([{ role: 'user', text: 'direct' }, { role: 'agent', error: { reason: 'busy' } }]);
+      expect(sub.of('chat:error')[0]).toMatchObject({ reason: 'busy', line: { error: { reason: 'busy' } } });
+      rmSync(join(dir, '.round.lock'));
+      await say('one');
+      await say('two');
+      await say('three');
+      await send('POST', 'chat/stop');
+      await idle();
+      lock();
+      await send('POST', 'chat/queue/resume');
+      await until(() => sub.of('chat:error').length === 3);
+      expect((await get()).queue).toMatchObject({ held: true, items: [{ text: 'two' }, { text: 'three' }] });
+      expect((await get()).lines).toHaveLength(4);
+      rmSync(join(dir, '.round.lock'));
+      await send('POST', 'chat/queue/resume');
+      await until(async () => (await get()).lines.length === 8);
+      expect((await get()).lines.filter((l: any) => l.role === 'user').map((l: any) => l.text)).toEqual(['direct', 'one', 'two', 'three']);
+      sub.close();
+    } finally {
+      holder.kill();
+    }
+  });
+
+  test("the reply is in the page's language, each message in its own, unless a specfit.json sets one", async () => {
+    const g = gate();
+    start(g.step);
+    const speak = (lang?: string) => send('POST', 'chat', { text: 'x', view: 'flow', lang });
+    expect((await speak('fr')).status).toBe(400);
+    expect((await get()).lines).toEqual([]);
+    await speak('en');
+    await speak('zh-CN');
+    await speak();
+    g.open();
+    await until(() => fake.sent.length === 3);
+    await idle();
+    writeFileSync(join(dir, 'specfit.json'), JSON.stringify({ lang: 'zh-CN' }));
+    await speak('en');
+    await idle();
+    expect(fake.sent.map(m => /Write your reply in (\w+ ?\w*)/.exec(m)![1])).toEqual(['English', 'Simplified Chinese', 'Traditional Chinese', 'Simplified Chinese']);
+  });
+
+  test('a round of its own takes the page\'s language too', async () => {
+    const echo = 'console.log(process.argv.join(" ").match(/Write your reply in (\\w+)/)[1])';
+    writeFileSync(join(dir, 'specfit.json'), JSON.stringify({ agent: { command: [process.execPath, '-e', echo] } }));
+    start();
+    await send('POST', 'chat', { text: 'x', view: 'flow', lang: 'en' });
+    await idle();
+    expect((await get()).lines.at(-1)).toMatchObject({ role: 'agent', text: 'English' });
+  });
+
+  test('a stop that names a message ends that one only', async () => {
+    const g = gate();
+    start(g.step, () => 'hang');
+    const first = (await say('one')).body.at;
+    await say('two');
+    await say('three');
+    g.open();
+    await until(async () => (await get('doc')).chat?.text === 'two');
+    const second = (await get('doc')).chat.at;
+    expect(second).not.toBe(first);
+    expect((await send('POST', 'chat/stop', { at: first })).body.queue).toMatchObject({ held: false, items: [{ text: 'three' }] });
+    expect((await get('doc')).chat.text).toBe('two');
+    expect((await send('POST', 'chat/stop', { at: 5 })).status).toBe(400);
+    expect((await send('POST', 'chat/stop', { at: second })).body.queue.held).toBe(true);
+    await idle();
+    expect((await get()).lines.at(-1).error.reason).toBe('stopped');
   });
 
   test('which way chat runs, and when that changes', async () => {

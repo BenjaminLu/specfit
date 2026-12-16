@@ -70,7 +70,7 @@ export interface ChatLine {
   asked?: number;
   /**
    * On the reply of a session's turn: the native session, to go on from, and the hash of the design
-   * as the agent knows it (absent: it does not know it). For the next message; the page has no use for it.
+   * as the agent knows it. For the next message; the page has no use for it.
    */
   session?: { id: string; seen?: string };
   /** Why the round failed; design.md is then unchanged. */
@@ -271,7 +271,7 @@ export function chatMessage(msg: ChatMessage, start: Snapshot, lang: Lang, o: { 
     ...(turns.length ? [o.turnsAre, ...fence('conversation', turns), ''] : []),
     ...(flagged.length
       ? [
-          'Specfit flags these elements as inconsistent between views. When you edit, fix the ones on the path of your change (the same flow, sequence or API call it changes); leave the rest. When you only answer, you may mention them:',
+          'Specfit flags these elements as inconsistent between views. When you edit, fix the ones on the path of your change (the same flow, sequence or API call it changes); leave the rest and mention them in your reply:',
           ...fence('issues', flagged),
           '',
         ]
@@ -354,6 +354,8 @@ export async function chatRound(store: DesignStore, config: AgentConfig, msg: Ch
 /** Ends a message's round: its reply, or why it failed, goes into the log and is the result. */
 export function endChat(store: DesignStore, config: AgentConfig, msg: ChatMessage, r: Awaited<ReturnType<typeof editRound>>, session?: ChatLine['session']): ChatResult {
   const at = new Date().toISOString();
+  // Another process has the design: the message never started, and what becomes of it is the caller's to say.
+  if (!r.ok && r.reason === 'busy') return r;
   if (!r.ok) {
     const line: ChatLine = { role: 'agent', text: '', error: { reason: r.reason, detail: r.detail }, ...modelOf(config), at };
     // With the design gone, its log is too: writing here would start one in whatever folder took its place.

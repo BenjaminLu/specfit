@@ -7,7 +7,7 @@
 // Until `confirm` adds comments, nothing here writes design.md, and the round lock is
 // neither taken nor looked at: a discussion goes on while comments are applied.
 
-import { cliName, defaultConfig, skillText, writtenLang, type AgentConfig, type Lang } from '../agent.ts';
+import { cliName, defaultConfig, replyLang, sentLang, skillText, type AgentConfig, type Lang } from '../agent.ts';
 import { checkDoc } from '../check.ts';
 import { HttpError } from '../http.ts';
 import { targetsOf } from '../ids.ts';
@@ -163,7 +163,7 @@ export function discussController(o: {
   const compose = (t: Turn, l: Live): string => {
     const d = currentDiscussion(o.dir)!;
     const { doc, md, version } = o.store.read();
-    const lang = writtenLang(o.dir) ?? pageLang ?? o.config().lang;
+    const lang = replyLang(o.dir, pageLang, o.config());
     t.version = version;
     const out: string[] = [];
     if (l.native === null) {
@@ -272,9 +272,7 @@ export function discussController(o: {
 
     /** The page's language, sent with what starts a turn: the agent writes in it unless a specfit.json sets `lang`. */
     speak(lang: unknown): void {
-      if (lang === undefined) return;
-      if (lang !== 'en' && lang !== 'zh-TW' && lang !== 'zh-CN') throw new HttpError(400, 'lang must be en, zh-TW or zh-CN');
-      pageLang = lang;
+      pageLang = sentLang(lang) ?? pageLang;
     },
 
     install(): DiscussState {

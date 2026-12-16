@@ -30,7 +30,7 @@
 // conversation too. A message sent while any round runs waits in a queue in memory, and is sent
 // when its turn comes; after a turn that was stopped or failed the queue is held until
 // POST /api/chat/queue/resume or the next message. DELETE /api/chat/queue/:id takes one out, and
-// POST /api/chat/stop ends the turn. `chat:queue` says what changed of the queue and the way chat runs. PUT /api/config picks the agent and its
+// POST /api/chat/stop ends the turn (`at`, the start of the one meant, keeps a late stop from ending the next). `chat:queue` says what changed of the queue and the way chat runs. PUT /api/config picks the agent and its
 // model; any change to a specfit.json, from there or by hand, goes out as `config`.
 //
 // GET /api/discuss gives the discussion about this design, and POST /api/discuss/… moves it on
@@ -53,9 +53,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
-import { applyRound, cliName, defaultConfig, DesignGoneError, installCleanup, loadConfig, outsideWarning, readWorking, StoppedError, unrestricted, WorkingCopyError, writtenLang, type AgentConfig, type ApplyResult } from './agent.ts';
+import { applyRound, cliName, defaultConfig, DesignGoneError, installCleanup, loadConfig, outsideWarning, readWorking, replyLang, sentLang, StoppedError, unrestricted, WorkingCopyError, writtenLang, type AgentConfig, type ApplyResult, type Lang } from './agent.ts';
 import { chatSessions, chatTurn, type OpenChatSession } from './chat-session.ts';
-import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
+import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, userLine, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { groupChanges } from './export/changes.ts';
 import { discussController, type DiscussAgent } from './discuss/controller.ts';
@@ -511,10 +511,13 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     text: string;
     target?: string;
     view: string;
+    /** The page's language. */
+    lang?: Lang;
   }
+  interface Queued extends Message { id: string; at: string }
   const sessions = chatSessions(opts.chat);
   /** The messages waiting for their turn, oldest first. `held`: they wait for the person; `cleared`: how many the last New chat dropped. */
-  let queue: (Message & { id: string; at: string })[] = [];
+  let queue: Queued[] = [];
   let held = false;
   let cleared = 0;
   let queued = 0;
@@ -534,8 +537,10 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     broadcast('chat:queue', info);
   };
 
-  const runMessage = (m: Message): { conversation: string; at: string; known: string[] } => {
-    const cfg = config();
+  /** Starts a message; `waited`: the place in the queue it comes from. */
+  const runMessage = (m: Message, waited?: Queued): { conversation: string; at: string; known: string[] } => {
+    const own = config();
+    const cfg = { ...own, lang: replyLang(dir, m.lang, own) };
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
     const conversation = ensureConversation(dir);
     const startDoc = store.read().doc;
@@ -579,7 +584,17 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
         if (res.ok) {
           warnOutside(res.outside);
           endRound(r, 'chat:done', { line: res.line, version: res.version, diff: res.diff, links: res.links, outside: res.outside, timing: res.timing });
-        } else failed({ reason: res.reason, detail: res.detail, line: res.line ?? null });
+          return;
+        }
+        let line = res.line ?? null;
+        // Another process has the design, so the message never started: it waits on, or the log keeps it with the reason.
+        if (res.reason === 'busy' && waited) queue = [waited, ...queue];
+        else if (res.reason === 'busy') {
+          log(conversation, userLine(msg));
+          line = { role: 'agent', text: '', error: { reason: res.reason, detail: res.detail }, at: new Date().toISOString() };
+          log(conversation, line);
+        }
+        failed({ reason: res.reason, detail: res.detail, line });
       })
       .catch((e: unknown) => {
         console.error('specfit: the chat round failed:', e);
@@ -595,7 +610,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   function nextMessage(): void {
     if (!closed && intact() && !round && !held && queue.length) {
       try {
-        runMessage(queue[0]!);
+        runMessage(queue[0]!, queue[0]);
         queue = queue.slice(1);
       } catch (e) {
         console.error('specfit: the next message could not start:', e);
@@ -617,9 +632,10 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       if (typeof b.target !== 'string' || !/^[^\s"]+$/.test(b.target)) throw new HttpError(400, 'target must be one target string');
       target = b.target;
     }
+    const lang = sentLang(b.lang);
     const { configError } = config();
     if (configError) throw new HttpError(400, `specfit.json: ${configError}`);
-    const m = { text, ...(target ? { target } : {}), view };
+    const m = { text, ...(target ? { target } : {}), view, ...(lang ? { lang } : {}) };
     cleared = 0;
     if (!round && !queue.length) {
       const r = runMessage(m);
@@ -633,7 +649,10 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     return { conversation: ensureConversation(dir), queued: item, ...chatInfo() };
   };
 
-  const stopChat = () => {
+  /** Ends the running message and holds the queue. `at` names the one meant: once it has ended, a late stop does nothing. */
+  const stopChat = (at?: unknown) => {
+    if (at !== undefined && typeof at !== 'string') throw new HttpError(400, 'at must be the time the message started');
+    if (at !== undefined && (round?.kind !== 'chat' || round.at !== at)) return chatInfo();
     held = queue.length > 0;
     if (round?.kind === 'chat') round.stop.abort(new StoppedError('stopped'));
     announceChat();
@@ -999,7 +1018,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       POST: async req => json(sendChat(await body(req)), 202),
     }],
     [/^\/api\/chat\/new$/, { POST: () => json(newChat()) }],
-    [/^\/api\/chat\/stop$/, { POST: () => json(stopChat(), 202) }],
+    [/^\/api\/chat\/stop$/, { POST: async req => json(stopChat(req.body ? (await body(req)).at : undefined), 202) }],
     [/^\/api\/chat\/queue\/resume$/, { POST: () => json(resumeQueue(), 202) }],
     [/^\/api\/chat\/queue\/([^/]+)$/, { DELETE: (_, m) => json(unqueue(segment(m[1]!))) }],
     [/^\/api\/discuss$/, { GET: () => json(discuss.state()) }],

@@ -9,7 +9,7 @@
 import type { ChatChange, ChatLine } from '../src/chat.ts';
 import { foldChanges, labelsOf, type ChangeRow } from './chat-changes.ts';
 import { numOf } from './comment-mode.ts';
-import { T, Tf } from './i18n.ts';
+import { getLang, T, Tf } from './i18n.ts';
 import { install } from './discuss.ts';
 import { replyHTML } from './reply.ts';
 import { KIND, renderSide, setSide, undo } from './side.ts';
@@ -494,7 +494,7 @@ function sendChat(raw: string, typed = true): void {
 async function post(m: { text: string; target?: string; view: string }): Promise<void> {
   const seen = counters.events;
   try {
-    const r = await ask<{ conversation: string; at: string; known: string[]; queued: unknown }>('POST', 'api/chat', m);
+    const r = await ask<{ conversation: string; at: string; known: string[]; queued: unknown }>('POST', 'api/chat', { ...m, lang: getLang() });
     // The stream usually says so first; a round that already ended must not come back.
     if (!r.queued && counters.events === seen) {
       hooks.beginChat({ ...m, conversation: r.conversation, at: r.at, known: r.known, lines: [] });
