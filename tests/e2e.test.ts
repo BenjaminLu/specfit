@@ -6,7 +6,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -21,7 +21,9 @@ const SAY = 'SAY-SENTINEL-b40e';
 let root: string;
 const design = (...p: string[]) => join(root, 'design', ...p);
 const md = () => readFileSync(design('coffee', 'design.md'), 'utf8');
-const git = (...a: string[]) => spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' });
+/** git with none of this machine's config: a global excludesFile could hide what Specfit leaves behind. */
+const git = (...a: string[]) =>
+  spawnSync('git', ['-C', root, '-c', 'core.excludesFile=/dev/null', ...a], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
 
 /** Points design/specfit.json at the fake agent in `mode`; extra env goes on the command line through env(1). */
 const useFake = (mode: string, env: Record<string, string> = {}) =>
@@ -224,5 +226,44 @@ describe('end to end', () => {
     }
     expect(existsSync(design('solo', '.server.lock'))).toBe(false);
     expect(readdirSync(design('solo')).filter(f => f.includes('.lock'))).toEqual([]);
+  }, 30_000);
+
+  test('Ctrl-C twice during a slow round: exit 1 at once, the agent and its child gone, no lock and no .apply/ left', async () => {
+    mkdirSync(design('sig'), { recursive: true });
+    cpSync(join(import.meta.dir, '../fixtures/coffee/design.md'), design('sig', 'design.md'));
+    const pids = join(root, 'sig-pids');
+    writeFileSync(design('sig', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=stubborn', `FAKE_PIDS=${pids}`, process.execPath, fake], loginHint: 'fake login' } }));
+    const child = spawn(process.execPath, [bin, 'sig', '--no-open', '--port', '0'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout!.on('data', d => (out += d));
+    child.stderr!.on('data', d => (out += d));
+    const exited = new Promise<number | null>(res => child.on('exit', (code, sig) => res(code ?? (sig ? -1 : null))));
+    const t0 = performance.now();
+    while (!/http:\/\/127\.0\.0\.1:\d+/.test(out) && performance.now() - t0 < 8000) await Bun.sleep(20);
+    const url = /http:\/\/127\.0\.0\.1:\d+/.exec(out)![0];
+    const h = { 'content-type': 'application/json', origin: url };
+    expect((await fetch(`${url}/api/comments`, { method: 'POST', headers: h, body: JSON.stringify({ target: 'sequence:booking#m4', text: '改一下' }) })).status).toBe(201);
+    expect((await fetch(`${url}/api/apply`, { method: 'POST', headers: h })).status).toBe(202);
+    while (!existsSync(pids) && performance.now() - t0 < 8000) await Bun.sleep(20);
+    const [agent, grandchild] = readFileSync(pids, 'utf8').split(' ').map(Number);
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(alive(agent!)).toBe(true);
+    // The first signal stops the round through the server: the agent ignores SIGTERM, so that takes a second.
+    child.kill('SIGTERM');
+    await Bun.sleep(200);
+    expect(child.exitCode).toBe(null);
+    child.kill('SIGTERM');
+    expect(await exited).toBe(1);
+    for (let i = 0; i < 40 && (alive(agent!) || alive(grandchild!)); i++) await Bun.sleep(25);
+    expect([alive(agent!), alive(grandchild!)]).toEqual([false, false]);
+    expect(readdirSync(design('sig')).filter(f => f.includes('.lock') || f === '.apply')).toEqual([]);
+    expect(readFileSync(design('sig', 'design.md'), 'utf8')).not.toContain('(seats checked)');
   }, 30_000);
 });
