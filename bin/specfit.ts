@@ -241,7 +241,7 @@ if (!existsSync(mdPath)) {
   console.log(`Created ${tildePath(mdPath)}`);
 }
 
-const server = startServer({ home, name, port: opts.port });
+const server = startServer({ home, name, port: opts.port, here: opts.here });
 console.log(`Specfit: ${name} at ${server.url}  (Ctrl-C to stop)`);
 if (opts.open) openBrowser(server.url);
 

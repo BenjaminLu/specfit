@@ -19,6 +19,8 @@ export interface DocView {
   name: string;
   /** Where its design.md is: from `~` under the home folder, else absolute. */
   path: string;
+  /** The server was started with --here. */
+  here: boolean;
   doc: DesignDoc;
   issues: Issue[];
   version: number;
@@ -247,8 +249,7 @@ export const hooks = {
   beginChat: (_r: ChatRound) => {},
 };
 
-/** Same-origin JSON call; throws the server's error text. */
-/** A request to this design's server: `path` is relative (`api/doc`) to the page's address, /d/<name>/. */
+/** JSON call to this design's server: `path` is relative (`api/doc`) to the page's address, /d/<name>/. Throws the server's error text. */
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(path, {
     method,

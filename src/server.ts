@@ -6,14 +6,15 @@
 // own origin. Both checks come before any routing, so they cover every route.
 //
 // A design is opened (src/design-app.ts) on the first request for it and stays open
-// until the server stops. The name in the address is checked before it is used as a
+// until the server stops, or a request finds its folder gone or replaced. The name in the address is checked before it is used as a
 // path, and only a folder that already holds a design.md is opened: no address makes one.
 
 import { existsSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { fail, startDesign, type DesignApp } from './design-app.ts';
 import { isDesignName, tildePath } from './home.ts';
+import { folderId } from './store.ts';
 
 export const DEFAULT_PORT = 4870;
 const PORT_TRIES = 20;
@@ -43,29 +44,67 @@ const homePage = () =>
     headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
   });
 
-export function startServer(opts: { home: string; name?: string; port?: number }): SpecfitServer {
-  // Keyed by the folder's real path: on a disk that ignores case, /d/Coffee/ and
-  // /d/coffee/ are one design and must share its one round.
-  const apps = new Map<string, DesignApp>();
-  const open = (name: string): DesignApp | null => {
-    let dir: string;
+/** `here`: `home` is the current folder's design/ (--here), which the commands the page suggests then say too. */
+export function startServer(opts: { home: string; name?: string; port?: number; here?: boolean }): SpecfitServer {
+  /** The open designs, by their folder's real path, so every way to write a name leads to one app and its one round. */
+  const apps = new Map<string, { app: DesignApp; id: string }>();
+  /** Apps on their way out: a design is not opened again before the last one there has let go of it. */
+  const closing = new Map<string, Promise<void>>();
+  let stopped = false;
+
+  /** The design `name` on disk, under the folder's own name: a disk that ignores case has `Coffee` open `coffee`. */
+  const locate = (name: string): { dir: string; name: string } | null => {
     try {
-      dir = realpathSync(join(opts.home, name));
+      const dir = realpathSync(join(opts.home, name));
+      if (!existsSync(join(dir, 'design.md'))) return null;
+      const own = basename(dir).normalize('NFC');
+      return { dir, name: dirname(dir) === realpathSync(opts.home) && isDesignName(own) ? own : name };
     } catch {
       return null;
     }
-    let app = apps.get(dir);
-    if (!app) {
-      if (!existsSync(join(dir, 'design.md'))) return null;
-      app = startDesign({ home: opts.home, name });
-      apps.set(dir, app);
+  };
+  /** Whether the app's design is still there: the same folder, with its design.md and its history. */
+  const current = (dir: string, id: string) => {
+    try {
+      return folderId(dir) === id && realpathSync(dir) === dir && existsSync(join(dir, 'design.md')) && existsSync(join(dir, 'history.json'));
+    } catch {
+      return false;
     }
+  };
+  const start = (at: { dir: string; name: string }): DesignApp => {
+    const app = startDesign({ home: opts.home, name: at.name, here: opts.here });
+    apps.set(at.dir, { app, id: folderId(at.dir)! });
     return app;
+  };
+  /** Closes the designs that were deleted, moved or made again since they were opened. */
+  const closeStale = () => {
+    for (const [dir, { app, id }] of apps) {
+      if (current(dir, id)) continue;
+      apps.delete(dir);
+      const done = app
+        .stop({ gone: true })
+        .catch(e => console.error('specfit:', e))
+        .finally(() => closing.delete(dir));
+      closing.set(dir, done);
+    }
+  };
+  const open = async (name: string): Promise<DesignApp | null> => {
+    for (;;) {
+      if (stopped) return null;
+      closeStale();
+      const at = locate(name);
+      if (!at) return null;
+      const last = closing.get(at.dir);
+      if (!last) return apps.get(at.dir)?.app ?? start(at);
+      await last;
+    }
   };
 
   if (opts.name !== undefined) {
     if (!isDesignName(opts.name)) throw new Error(`not a design name: ${opts.name}`);
-    if (!open(opts.name)) throw new Error(`no design at ${tildePath(join(opts.home, opts.name))}`);
+    const at = locate(opts.name);
+    if (!at) throw new Error(`no design at ${tildePath(join(opts.home, opts.name))}`);
+    start(at);
   }
 
   const handle = async (req: Request, srv: BunServer<undefined>): Promise<Response> => {
@@ -80,7 +119,7 @@ export function startServer(opts: { home: string; name?: string; port?: number }
     const name = m && designName(m[1]!);
     if (!name) return fail(404, 'not found');
     try {
-      const app = open(name);
+      const app = await open(name);
       if (!app) return fail(404, `no design ${name}`);
       // The page's URLs are relative to /d/<name>/, so it needs the slash.
       if (!m[2]) return new Response(null, { status: 302, headers: { location: designPath(name) + search } });
@@ -92,7 +131,7 @@ export function startServer(opts: { home: string; name?: string; port?: number }
   };
 
   const serve = (port: number) => Bun.serve({ hostname: HOST, port, maxRequestBodySize: MAX_BODY_BYTES, fetch: handle });
-  const stopApps = () => Promise.all([...apps.values()].map(a => a.stop()));
+  const stopApps = () => Promise.all([...[...apps.values()].map(a => a.app.stop()), ...closing.values()]);
   const first = opts.port ?? DEFAULT_PORT;
   let srv: BunServer<undefined> | undefined;
   for (let p = first; !srv; p++) {
@@ -111,6 +150,7 @@ export function startServer(opts: { home: string; name?: string; port?: number }
   return {
     url: `http://${HOST}:${server.port}${opts.name === undefined ? '/' : designPath(opts.name)}`,
     async stop() {
+      stopped = true;
       await stopApps();
       await server.stop(true);
     },

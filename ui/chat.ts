@@ -188,6 +188,7 @@ export function failureHTML(e: RoundFailure, kind: 'apply' | 'chat' | 'import' =
     const lead = T('The document went in as text, but the agent did not finish the diagrams. Drop the file again to retry.', '文件已經以原文放進來，但 agent 沒有畫完圖。再拖一次檔案就會重試。');
     if (e.reason === 'notLoggedIn') return `${lead} ${Tf('{cli} is not logged in. Log in yourself in a terminal: {login}.', '{cli} 沒有登入。請自己在終端機登入：{login}。', { cli, login })}`;
     if (e.reason === 'stale') return `${lead} ${T('You changed design.md meanwhile: your edit is kept.', '你在這段時間改了 design.md：你的修改保留了。')}`;
+    if (e.reason === 'gone') return failureHTML(e);
     if (e.reason === 'missingCli') return `${lead} ${Tf('{cli} was not found. Install it and log in ({login}), or set agent.command in {file}.', '找不到 {cli}。安裝後登入（{login}），或在 {file} 設定 agent.command。', { cli, login, file })}`;
     return `${lead} ${d}`;
   }
@@ -209,6 +210,8 @@ export function failureHTML(e: RoundFailure, kind: 'apply' | 'chat' | 'import' =
       return Tf('The agent took too long and was stopped; design.md is unchanged. {d}', 'agent 太久沒做完，已經停掉，design.md 沒變。{d}', { d });
     case 'contract':
       return Tf('The agent did not follow the rules, so the round was undone; design.md is unchanged. {d}', 'agent 沒照規則改，這一輪退回了，design.md 沒變。{d}', { d });
+    case 'gone':
+      return T('The design folder was deleted or replaced during the round, so its result was discarded.', '設計資料夾在這一輪進行中被刪除或換掉了，這一輪的結果已捨棄。');
     case 'busy':
       return Tf('Another Specfit process was using this design, so the round did not start; design.md is unchanged. {d}', '另一個 Specfit 程序正在用這份設計，這一輪沒有開始，design.md 沒變。{d}', { d });
     case 'agent':

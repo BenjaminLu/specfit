@@ -327,7 +327,8 @@ export async function chatRound(store: DesignStore, config: AgentConfig, msg: Ch
   const at = new Date().toISOString();
   if (!r.ok) {
     const line: ChatLine = { role: 'agent', text: '', error: { reason: r.reason, detail: r.detail }, ...modelOf(config), at };
-    appendChat(store.dir, msg.conversation, line);
+    // With the design gone, its log is too: writing here would start one in whatever folder took its place.
+    if (r.reason !== 'gone') appendChat(store.dir, msg.conversation, line);
     return { ...r, line };
   }
   const run = r.run!;

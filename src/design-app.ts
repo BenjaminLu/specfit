@@ -44,7 +44,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import type { Server as BunServer } from 'bun';
-import { applyRound, cliName, defaultConfig, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, type AgentConfig, type ApplyResult } from './agent.ts';
+import { applyRound, cliName, defaultConfig, DesignGoneError, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, type AgentConfig, type ApplyResult } from './agent.ts';
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { groupChanges } from './export/changes.ts';
@@ -55,7 +55,7 @@ import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { ImportError, importStage, prepareImport, type ImportErrorCode, type ImportInput } from './importer.ts';
-import { atomicWrite, DesignStore, StaleError, type VersionEntry } from './store.ts';
+import { atomicWrite, DesignStore, folderId, StaleError, type VersionEntry } from './store.ts';
 
 const DEBOUNCE_MS = 80;
 /** A change is taken once two reads this far apart agree, so a half-written file is not recorded. */
@@ -109,7 +109,8 @@ export interface DesignApp {
   handle(req: Request, path: string, srv: BunServer<undefined>): Promise<Response>;
   /** Whether the agent is at work on this design. */
   busy(): boolean;
-  stop(): Promise<void>;
+  /** With `gone`, the design is no longer at its path: a round in progress is stopped first, and nothing of it is written. */
+  stop(opts?: { gone?: boolean }): Promise<void>;
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -218,8 +219,8 @@ async function importFormInput(req: Request): Promise<ImportInput> {
   throw new HttpError(400, 'send a file, or the text to import');
 }
 
-/** Opens the design `home`/`name`: its folder must exist, and the caller has checked the name. */
-export function startDesign(opts: { home: string; name: string }): DesignApp {
+/** Opens the design `home`/`name`: its folder must exist, and the caller has checked the name. `here`: the command was given --here. */
+export function startDesign(opts: { home: string; name: string; here?: boolean }): DesignApp {
   const dir = join(opts.home, opts.name);
   const mdPath = join(dir, 'design.md');
   const store = new DesignStore(dir);
@@ -267,8 +268,14 @@ export function startDesign(opts: { home: string; name: string }): DesignApp {
     poll?: ReturnType<typeof setInterval>;
     /** Stops the agent: the preview found a working copy it will not read. */
     stop: AbortController;
+    /** Settles once the round has ended and been reported. */
+    done?: Promise<void>;
   }
   let round: Round | null = null;
+  const folder = folderId(dir);
+  let gone = false;
+  /** Whether this design is still the one at its path; a round that outlives it writes nothing there. */
+  const intact = () => !gone && folderId(dir) === folder;
   const roundState = () => (round?.kind === 'apply' ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
   const chatState = () => (round?.kind === 'chat' ? { ...round.msg!, known: [...round.known], at: round.at, lines: round.lines } : null);
   const importState = () => (round?.kind === 'import' ? { file: round.file!, repo: round.repo ?? [], at: round.at, lines: round.lines } : null);
@@ -305,6 +312,7 @@ export function startDesign(opts: { home: string; name: string }): DesignApp {
     return {
       name: opts.name,
       path: tildePath(mdPath),
+      here: !!opts.here,
       doc,
       issues: checkDoc(doc),
       version,
@@ -387,7 +395,7 @@ export function startDesign(opts: { home: string; name: string }): DesignApp {
     if (round !== r) return;
     round = null;
     try {
-      changed();
+      if (intact()) changed();
     } catch (e) {
       console.error('specfit:', e);
     }
@@ -396,6 +404,7 @@ export function startDesign(opts: { home: string; name: string }): DesignApp {
   const trimLine = (l: string) => (l.length > MAX_LINE ? `${l.slice(0, MAX_LINE)}…` : l);
   /** A log write that fails is said on stderr; it never fails the round. */
   const log = (conversation: string, line: ChatLine) => {
+    if (!intact()) return;
     try {
       appendChat(dir, conversation, line);
     } catch (e) {
@@ -420,7 +429,7 @@ export function startDesign(opts: { home: string; name: string }): DesignApp {
       if (logged && round === r) log(conversation, res ? applyEndLine(res, cfg, r.lines) : { role: 'agent', kind: 'apply', text: '', error: { reason, detail }, at: new Date().toISOString() });
       endRound(r, event, data);
     };
-    applyRound(store, cfg, {
+    r.done = applyRound(store, cfg, {
       signal: r.stop.signal,
       onStart: (ids, work) => {
         r.ids = ids;
@@ -471,7 +480,7 @@ export function startDesign(opts: { home: string; name: string }): DesignApp {
     const r: Round = { kind: 'chat', msg, ids: [], known: new Set(startDoc.comments.map(c => c.id)), at: new Date().toISOString(), lines: [], stop: new AbortController() };
     round = r;
     const fail = { loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command) };
-    chatRound(store, cfg, msg, {
+    r.done = chatRound(store, cfg, msg, {
       signal: r.stop.signal,
       onStart: work => {
         broadcast('chat:start', { ...msg, line: readChat(dir, conversation).at(-1) ?? null, known: [...r.known], at: r.at });
@@ -504,7 +513,7 @@ export function startDesign(opts: { home: string; name: string }): DesignApp {
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; import when it is done`);
     if (!importable(store.read().doc)) {
-      throw new HttpError(409, `${tildePath(dir)} already has diagrams or comments, so the page will not import over it; import into a new design with: specfit import <file> --name <new name>`);
+      throw new HttpError(409, `${tildePath(dir)} already has diagrams or comments, so the page will not import over it; import into a new design with: specfit import <file> --name <new name>${opts.here ? ' --here' : ''}`);
     }
     let prep: ReturnType<typeof prepareImport>;
     try {
@@ -522,7 +531,7 @@ export function startDesign(opts: { home: string; name: string }): DesignApp {
       console.error('specfit:', e);
     }
     const fail = { loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), file: prep.source };
-    importStage(prep, {
+    r.done = importStage(prep, {
       config: cfg,
       signal: r.stop.signal,
       onRepo: files => (r.repo = files),
@@ -858,7 +867,8 @@ export function startDesign(opts: { home: string; name: string }): DesignApp {
   return {
     handle,
     busy: () => round !== null,
-    async stop() {
+    async stop(how = {}) {
+      gone = !!how.gone;
       watcher.close();
       parentWatcher?.close();
       clearTimeout(timer);
@@ -872,6 +882,10 @@ export function startDesign(opts: { home: string; name: string }): DesignApp {
         }
       }
       clients.clear();
+      if (gone && round) {
+        round.stop.abort(new DesignGoneError());
+        await round.done;
+      }
     },
   };
 }

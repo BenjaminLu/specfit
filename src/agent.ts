@@ -27,7 +27,7 @@ import { assignIds, targetsOf } from './ids.ts';
 import { isBlock, type Comment, type DesignDoc, type Part, type Question } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { releaseHeldLocks, takeRoundLock } from './round-lock.ts';
-import { DesignStore, insertComment, localMinute, removeComment, StaleError, storeWrote } from './store.ts';
+import { DesignStore, insertComment, folderId, foreignSince, localMinute, removeComment, StaleError, storeWrote } from './store.ts';
 
 export type Lang = 'zh-TW' | 'zh-CN' | 'en';
 /** A model the captain can pick for the agent: its id (the value after `modelFlag`), a name and what it is good for. */
@@ -479,7 +479,7 @@ export type ApplyResult = (
       /** Blocks the agent left unparseable: kept, and reported here. */
       errors: string[];
     }
-  | { ok: false; reason: 'stale' | 'contract' | 'agent' | 'timeout' | 'notLoggedIn' | 'missingCli' | 'busy'; detail: string }
+  | { ok: false; reason: 'stale' | 'contract' | 'agent' | 'timeout' | 'notLoggedIn' | 'missingCli' | 'busy' | 'gone'; detail: string }
 ) & { timing: { firstByteMs: number | null; firstLineMs: number | null; totalMs: number } };
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -509,6 +509,9 @@ function roundPrompt(round: Comment[], lang: Lang, issues: Issue[]): string {
 }
 
 const running = new Set<string>();
+
+/** Abort a round with this when its design is gone from under it: nothing of the round is written any more. */
+export class DesignGoneError extends Error {}
 
 /** Whether a round (apply or chat) is running in this design dir. */
 export const roundRunning = (dir: string) => running.has(dir);
@@ -574,6 +577,7 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
   running.add(store.dir);
   const applyDir = join(store.dir, APPLY_DIR);
   const work = join(applyDir, WORKING_FILE);
+  let replaced = false;
   try {
     // A round that died with Specfit (SIGKILL) may have left its working dir.
     rmSync(applyDir, { recursive: true, force: true });
@@ -594,6 +598,8 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
       mkdirSync(dirname(p), { recursive: true });
       writeFileSync(p, bytes, { flag: 'wx' });
     }
+    const folder = folderId(store.dir);
+    const since = Date.now();
     const gitBefore = gitState(store.dir);
     const siblings = new Set(running);
     const filesBefore = designFiles(store.dir);
@@ -602,10 +608,13 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     const run = await runAgent({ dir: applyDir, skill: spec.skill, prompt, config, timeoutMs: opts.timeoutMs, onLine: opts.onLine, signal: opts.signal });
     ({ firstByteMs, firstLineMs } = run);
     const cmd = config.agent.command[0] ?? '';
+    // Deleted, or deleted and made again: what is at that path now is not this round's to change, or to put back.
+    replaced = folderId(store.dir) !== folder;
+    if (replaced || opts.signal?.reason instanceof DesignGoneError) return fail('gone', 'the design folder was deleted or replaced during the round; the result was discarded');
     const touched = undoForeignChanges(store.dir, filesBefore);
     if (touched.length) return fail('contract', `the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
     // Before anything else: an answer (copy untouched) or a failed run must not hide a write past the design dir.
-    const outside = gitChanges(gitBefore, gitState(store.dir), store.dir, siblings);
+    const outside = gitChanges(gitBefore, gitState(store.dir), { dir: store.dir, since, siblings });
     if (outside.length) return fail('contract', outside.map(p => `the agent wrote outside the design dir: ${p}`).join('; '));
     if (opts.signal?.aborted) return fail('contract', `${opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason)}; the agent was stopped and design.md is unchanged`);
     if (run.missing) return fail('missingCli', `${cmd} was not found. Install it, then log in: ${config.agent.loginHint}`);
@@ -654,7 +663,7 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     }
     return { ok: true, start, run, workDoc, version, final: parseDoc(finalMd), timing: timing() };
   } finally {
-    rmSync(applyDir, { recursive: true, force: true });
+    if (!replaced) rmSync(applyDir, { recursive: true, force: true });
     liveDirs.delete(applyDir);
     running.delete(store.dir);
     lock.release();
@@ -1047,18 +1056,26 @@ function gitState(dir: string): GitState | null {
 
 /**
  * The repo files that changed during the round in `dir`, outside it, and that this Specfit
- * did not write. One server has many designs open: what it wrote in another one meanwhile
- * (a comment, a version, an export), and the working dir of a round there (`running`, the
- * rounds at the start; those at the end are added), are not this agent's doing.
+ * did not write. One server has many designs open, and what it wrote in another one
+ * meanwhile (a comment, a version, an export) is not this agent's doing; but when it wrote
+ * over content that arrived `since` the round started and was not its own, the file is
+ * still reported.
+ *
+ * Known gap, accepted: the working dir of a round in another design (the `siblings` running
+ * at the start, and those running now) is left out altogether. File state cannot say which
+ * of two agents wrote there, so an agent that reaches into it goes unreported, and the
+ * other round commits that text if it passes its own checks.
  */
-function gitChanges(before: GitState | null, after: GitState | null, dir: string, runningBefore: Set<string>): string[] {
+function gitChanges(before: GitState | null, after: GitState | null, { dir, since, siblings }: { dir: string; since: number; siblings: Set<string> }): string[] {
   if (!before || !after) return [];
+  if (!before.designRel) return []; // the design folder is the repo: everything in it is inside
   const home = dirname(dir);
   const homeRel = dirname(before.designRel);
-  const workDirs = [...runningBefore, ...running].map(d => join(d, APPLY_DIR) + sep);
+  const workDirs = [...siblings, ...running].map(d => join(d, APPLY_DIR) + sep);
   const ours = (p: string) => {
     const path = join(home, relative(homeRel, p)); // as the stores name it: the repo root is a resolved path
     if (workDirs.some(d => path.startsWith(d))) return true;
+    if (foreignSince(path, since)) return false;
     try {
       return storeWrote(path, createHash('sha256').update(readFileSync(join(before.root, p))).digest('hex'));
     } catch {

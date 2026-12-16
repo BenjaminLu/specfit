@@ -663,6 +663,134 @@ describe('many designs on one server', () => {
     expect(err.data.detail).toContain('home/b/design.md');
   });
 
+  test("in a git repo, an agent's write into another design is reported even after Specfit wrote that file too", async () => {
+    spawnSync('git', ['init', '-q', root]);
+    agent('b', 'happy');
+    open();
+    await call('b', 'GET', '/api/doc');
+    for (const [plant, over] of [
+      ['printf planted >> ../../b/design.md', () => call('b', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: 'from the page' })],
+      [`printf '{"lang":"en"}' > ../../b/specfit.json`, () => call('b', 'PUT', '/api/config', { cli: 'codex' })],
+    ] as const) {
+      const go = join(home(), 'a', '.apply', 'go');
+      writeFileSync(join(home(), 'a', 'specfit.json'), JSON.stringify({ agent: { command: ['sh', '-c', `${plant}; touch go; sleep 1`], loginHint: '' } }));
+      const sub = await subscribe(on('a'));
+      await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下' });
+      expect((await call('a', 'POST', '/api/apply', {})).status).toBe(202);
+      while (!existsSync(go)) await Bun.sleep(10);
+      expect((await over()).status).toBeLessThan(300);
+      const err = await ended(sub);
+      sub.close();
+      expect(err.data.reason).toBe('contract');
+      expect(err.data.detail).toContain(plant.includes('design.md') ? 'home/b/design.md' : 'home/b/specfit.json');
+    }
+  });
+
+  test('in a git repo, a hand edit from before the round, picked up during it, is not blamed on the agent', async () => {
+    spawnSync('git', ['init', '-q', root]);
+    agent('a', 'comment-meanwhile', { FAKE_WAIT: '600' });
+    open();
+    const sub = await subscribe(on('a'));
+    await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下' });
+    await Bun.sleep(20);
+    expect((await call('a', 'POST', '/api/apply', {})).status).toBe(202);
+    // b was written by hand earlier (beforeEach) and is opened only now, under another letter case where the disk allows it.
+    const b = existsSync(join(home(), 'B')) ? 'B' : 'b';
+    expect((await call(b, 'POST', '/api/comments', { target: 'sequence:booking#m4', text: 'x' })).status).toBe(201);
+    expect((await ended(sub)).data).toMatchObject({ ok: true });
+    sub.close();
+  });
+
+  const remake = (name: string, md: string) => {
+    rmSync(join(home(), name), { recursive: true });
+    put(name, md);
+  };
+  const seesEdit = async (name: string) => {
+    const sub = await subscribe(on(name));
+    writeFileSync(join(home(), name, 'design.md'), file(name) + '\nBy hand.\n');
+    expect(await sub.waitFor(1, 2000)).toHaveLength(1);
+    sub.close();
+    expect((await call(name, 'GET', '/api/doc')).body.history.at(-1).note).toBe('manual edit');
+  };
+
+  test('a design deleted and made again while the server runs is opened afresh', async () => {
+    open();
+    const old = await subscribe(on('a'));
+    await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: 'old' });
+    remake('a', '# New\n');
+    const d = await call('a', 'GET', '/api/doc');
+    expect(d).toMatchObject({ status: 200, body: { doc: { title: 'New', comments: [] } } });
+    old.close();
+    await seesEdit('a');
+
+    // Gone is 404, and asking for it makes no folder.
+    rmSync(join(home(), 'a'), { recursive: true });
+    expect((await call('a', 'GET', '/api/doc')).status).toBe(404);
+    expect(existsSync(join(home(), 'a'))).toBe(false);
+    put('a', '# Third\n');
+    expect((await call('a', 'GET', '/api/doc')).body.doc.title).toBe('Third');
+    await seesEdit('a');
+
+    // Emptied in place: the folder is the same one, its history is not there.
+    for (const f of ['history.json', '.history']) rmSync(join(home(), 'a', f), { recursive: true });
+    writeFileSync(join(home(), 'a', 'design.md'), '# Fourth\n');
+    expect((await call('a', 'GET', '/api/doc')).body.doc.title).toBe('Fourth');
+    await seesEdit('a');
+  });
+
+  for (const kind of ['apply', 'chat'] as const) {
+    for (const asked of [true, false]) {
+      test(`a round (${kind}) in a folder that was deleted and made again writes nothing into the new one${asked ? '' : ', even when nobody asks for the design meanwhile'}`, async () => {
+        agent('a', 'comment-meanwhile', { FAKE_WAIT: '700' });
+        open();
+        await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下' });
+        const sub = await subscribe(on('a'));
+        const body = kind === 'apply' ? {} : { text: '改一下', view: 'sequence' };
+        expect((await call('a', 'POST', `/api/${kind}`, body)).status).toBe(202);
+        await Bun.sleep(150);
+        remake('a', '# New\n');
+        if (asked) {
+          const t0 = performance.now();
+          expect((await call('a', 'GET', '/api/doc')).body).toMatchObject({ doc: { title: 'New' }, apply: null, chat: null, version: 1 });
+          expect(performance.now() - t0).toBeLessThan(550); // the round was stopped, not waited out
+        }
+        await Bun.sleep(1000);
+        sub.close();
+        expect(file('a')).toBe('# New\n');
+        expect(readdirSync(join(home(), 'a')).sort()).toEqual(asked ? ['.history', 'design.md', 'history.json'] : ['design.md']);
+        const d = await call('a', 'GET', '/api/doc');
+        expect(d.body.history).toHaveLength(1);
+        expect((await call('a', 'GET', '/api/chat')).body.lines).toEqual([]);
+        // The design is free for a round of its own.
+        agent('a', 'comment-meanwhile', { FAKE_WAIT: '10' });
+        const again = await subscribe(on('a'));
+        expect((await call('a', 'POST', '/api/chat', { text: 'x', view: 'prose' })).status).toBe(202);
+        const t1 = performance.now();
+        while (!again.events.some(e => e.event === 'chat:done') && performance.now() - t1 < 5000) await Bun.sleep(20);
+        again.close();
+        expect(again.events.some(e => e.event === 'chat:done')).toBe(true);
+      });
+    }
+  }
+
+  test('the import hint names the folder this server works on: --here only when it was started so', async () => {
+    const form = () => {
+      const f = new FormData();
+      f.set('text', '# x\n');
+      f.set('format', 'markdown');
+      return f;
+    };
+    for (const here of [true, false]) {
+      server = startServer({ home: home(), port: 0, here });
+      const r = await fetch(`${on('a')}api/import`, { method: 'POST', headers: { origin: origin() }, body: form() });
+      expect(r.status).toBe(409);
+      expect(((await r.json()) as { error: string }).error.endsWith(`specfit import <file> --name <new name>${here ? ' --here' : ''}`)).toBe(true);
+      expect((await call('a', 'GET', '/api/doc')).body.here).toBe(here);
+      await server.stop();
+      server = undefined;
+    }
+  });
+
   test('unknown or invalid design is 404', async () => {
     open();
     const before = readdirSync(home());
@@ -708,7 +836,7 @@ describe('many designs on one server', () => {
     await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: 'x' });
     expect(await sub.waitFor(1, 1000)).toHaveLength(1);
     sub.close();
-    expect((await call('A', 'GET', '/api/doc')).body.name).toBe((await call('a', 'GET', '/api/doc')).body.name);
+    expect((await call('A', 'GET', '/api/doc')).body.name).toBe('a'); // the folder's own name
   });
 
   test('startServer refuses a design that is not there, and makes no folder', () => {

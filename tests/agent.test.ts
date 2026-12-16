@@ -424,6 +424,15 @@ describe('applyRound', () => {
     expect(r.detail).toContain('stray.txt');
   });
 
+  test('a design folder that is itself a git repo: the round goes through', async () => {
+    spawnSync('git', ['init', '-q', dir]);
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const r = await run('happy', s);
+    if (!r.ok) throw new Error(r.detail);
+    expect(r.resolved).toEqual(['c1']);
+  });
+
   test('no open comments → ok, nothing run, version unchanged', async () => {
     const s = new DesignStore(dir);
     const v = s.read().version;

@@ -544,7 +544,7 @@ export async function importStage(prep: Prepared, opts: Omit<ImportOpts, 'home' 
     },
   });
   const base = { name: prep.name, source: prep.source };
-  if (!r.ok) return { ok: false, ...base, version: store.history().length ? store.read().version : prep.version, reason: r.reason, detail: r.detail, timing: r.timing };
+  if (!r.ok) return { ok: false, ...base, version: r.reason !== 'gone' && store.history().length ? store.read().version : prep.version, reason: r.reason, detail: r.detail, timing: r.timing };
   const doc = r.final ?? r.start.doc;
   return {
     ok: true,

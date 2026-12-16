@@ -1216,7 +1216,9 @@ function importFile(f: File): void {
     return toast(
       S.data?.importable
         ? T('The agent is busy; import when it is done', 'agent 正在忙，等它結束再匯入')
-        : T('This design already has diagrams; import into a new one with: specfit import <file> --name <name>', '這份設計已經有圖了；要匯入新的，用：specfit import <檔案> --name <名稱>'),
+        : Tf('This design already has diagrams; import into a new one with: specfit import <file> --name <name>{here}', '這份設計已經有圖了；要匯入新的，用：specfit import <檔案> --name <名稱>{here}', {
+            here: S.data?.here ? ' --here' : '',
+          }),
     );
   }
   if (UI.view !== 'prose') switchView('prose');

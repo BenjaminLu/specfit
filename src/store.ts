@@ -3,7 +3,7 @@
 // the cursor), so the captain can undo any of them.
 
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
@@ -50,6 +50,26 @@ export const storeWrote = (path: string, hash: string) => lastWrite.get(resolve(
 /** Records a write Specfit made to `path` itself. */
 export const recordWrite = (path: string, data: string | Uint8Array) => void lastWrite.set(resolve(path), sha(data));
 
+// When this process last wrote over a file whose content someone else had put there, and
+// when that content had arrived. Once overwritten it leaves no other trace.
+const overForeign = new Map<string, number>();
+
+/** True when Specfit wrote over content that someone else had put into `path` at `since` (epoch ms) or later. */
+export const foreignSince = (path: string, since: number) => (overForeign.get(resolve(path)) ?? -Infinity) >= since;
+
+/** Notes content in `path` that Specfit is about to replace and did not write. */
+function noteForeign(path: string): void {
+  const st = lstatSync(path, { throwIfNoEntry: false });
+  // ctime, not mtime: a writer cannot set it back.
+  if (st?.isFile() && !storeWrote(path, sha(readFileSync(path)))) overForeign.set(resolve(path), st.ctimeMs);
+}
+
+/** The identity of the folder at `path`, which a folder made again under that name does not share; null when there is none. */
+export function folderId(path: string): string | null {
+  const st = statSync(path, { throwIfNoEntry: false });
+  return st?.isDirectory() ? `${st.dev}:${st.ino}:${st.birthtimeMs}` : null;
+}
+
 /** Writes through a temp file and records the write, so an agent round does not take it for the agent's. */
 export function atomicWrite(path: string, text: string): void {
   const tmp = `${path}.${process.pid}.tmp`;
@@ -61,6 +81,7 @@ export function atomicWrite(path: string, text: string): void {
   } finally {
     closeSync(fd);
   }
+  noteForeign(path);
   recordWrite(path, text);
   renameSync(tmp, path);
 }
