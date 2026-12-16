@@ -3,6 +3,7 @@
 // registry the renderers fill (`REG`). Modules call each other through `hooks`, which
 // main.ts fills, so no module imports main.
 
+import type { ChatLine } from '../src/chat.ts';
 import type { Issue } from '../src/check.ts';
 import type { Comment, DesignDoc } from '../src/model.ts';
 import type { ChangeGroup, ErLayout } from '../src/server.ts';
@@ -23,11 +24,34 @@ export interface DocView {
   /** An apply version's changes, grouped by the comment they answer. */
   changes: ChangeGroup[] | null;
   history: VersionEntry[];
-  config: { lang: string; configError?: string; agentName: string; unrestricted: boolean; agent: { loginHint: string; command: string[] } };
+  config: {
+    lang: string;
+    configError?: string;
+    /** The CLI the command runs (claude, codex, or another), and its name on the page. */
+    cli: string;
+    agentName: string;
+    unrestricted: boolean;
+    agent: { loginHint: string; command: string[]; model?: string; models?: { id: string; label: string; note: string }[] };
+    /** The agents the model menu offers, with their models. */
+    agents: { cli: string; name: string; models: { id: string; label: string; note: string }[] }[];
+  };
   related: Record<string, string[]>;
   layout: ErLayout;
   /** The apply round in progress. */
   apply: Round | null;
+  /** The chat message in progress. */
+  chat: ChatRound | null;
+}
+
+/** A chat message the agent is working on: the message, when it started, the comments there then, the agent's output so far. */
+export interface ChatRound {
+  text: string;
+  target?: string;
+  view: string;
+  conversation: string;
+  at: string;
+  known: string[];
+  lines: string[];
 }
 
 /** An apply round: its comments, when it started, the agent's output so far. */
@@ -70,10 +94,17 @@ export const S: {
   /** The agent's working copy during a round (S.data with its doc swapped), until the round ends. */
   live: DocView | null;
   round: Round | null;
-} = { data: null, preview: null, live: null, round: null };
+  /** The chat message in progress (it holds the one round, as an apply round does). */
+  chat: ChatRound | null;
+  /** The current conversation (GET /api/chat). */
+  log: { conversation: string | null; lines: ChatLine[] };
+} = { data: null, preview: null, live: null, round: null, chat: null, log: { conversation: null, lines: [] } };
+
+/** Round events seen on the stream, so a late POST answer cannot restart a round that already ended. */
+export const counters = { events: 0 };
 
 /** Whether the captain can edit or delete comment `id` now: not while a round holds it. */
-export const editable = (c: Comment) => c.status === 'open' && !S.round?.known.includes(c.id);
+export const editable = (c: Comment) => c.status === 'open' && !S.round?.known.includes(c.id) && !S.chat?.known.includes(c.id);
 
 /** A comment as the page shows it: during a round, its comments are applying and the other open ones wait for the next. */
 export function statusOf(c: Comment): Comment['status'] | 'queued' {
@@ -83,7 +114,8 @@ export function statusOf(c: Comment): Comment['status'] | 'queued' {
 
 export const UI = {
   view: 'seq' as ViewId,
-  side: 'comments' as 'chat' | 'comments' | 'changes',
+  side: 'chat' as 'chat' | 'comments' | 'changes',
+  modelOpen: false,
   sel: null as string | null,
   commenting: false,
   pinned: null as string | null,
@@ -143,6 +175,8 @@ export function noteText(note: string): string {
     const n = m[1]!.split(',').length;
     return T(`Applied ${n} comment${n > 1 ? 's' : ''}`, `套用 ${n} 則評論`);
   }
+  const chat = /^chat: ([\s\S]*)$/.exec(note);
+  if (chat) return `${T('Chat: ', '對話：')}${chat[1]}`;
   return note;
 }
 
@@ -174,6 +208,9 @@ export const hooks = {
   reload: async () => {},
   setSide: (_t: typeof UI.side) => {},
   clearRel: () => {},
+  renderPill: () => {},
+  markSel: () => {},
+  beginChat: (_r: ChatRound) => {},
 };
 
 /** Same-origin JSON call; throws the server's error text. */

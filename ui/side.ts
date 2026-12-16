@@ -1,10 +1,11 @@
-// The right-hand panel, ported from the prototype: 對話 (a stub until the agent chat
-// arrives), 評論 (the comments in design.md, editable; during a round, its comments are
+// The right-hand panel, ported from the prototype: 對話 (the agent chat, ui/chat.ts;
+// open on load), 評論 (the comments in design.md, editable; during a round, its comments are
 // applying and new ones wait for the next) and 本輪改動 (what the current version
 // changed against the one before, grouped by comment after an apply round, with undo /
 // redo through the server).
 
 import type { Comment } from '../src/model.ts';
+import { chatHTML, renderCtx } from './chat.ts';
 import { deleteComment, findEl, numOf, showHoverOn, curPane, hideHover, popOpen, targetLabel, updateComment } from './comment-mode.ts';
 import { T, Tf } from './i18n.ts';
 import { api, editable, fullLabel, hooks, noteText, S, statusOf, UI, type Mark } from './state.ts';
@@ -128,20 +129,15 @@ function changesHTML(): string {
   return s;
 }
 
-function chatHTML(): string {
-  return `<div class="chat-stub"><b>${T('Chat with your agent comes next', '和 agent 對話，下一步加入')}</b>${T(
-    'Soon you will click an element and just say what to change. For now, press <kbd>C</kbd> to circle elements and leave comments.',
-    '之後點一下圖上的元素，直接說要改什麼就好。現在先按 <kbd>C</kbd> 圈元素留評論。',
-  )}</div>`;
-}
-
 export function renderSide(): void {
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === UI.side));
   const doc = S.data?.doc;
   $('#tcComments').textContent = String((doc?.comments.filter(c => c.status !== 'applied').length ?? 0) + (doc?.questions.length ?? 0));
   $('#tcChanges').textContent = String(Object.keys(S.data?.diff ?? {}).length);
-  $('.side').classList.toggle('chat', UI.side === 'chat');
-  $('#btnAgent').classList.toggle('on', UI.side === 'chat');
+  const chat = UI.side === 'chat';
+  $('.side').classList.toggle('chat', chat);
+  $('#composer').hidden = !chat;
+  $('#btnAgent').classList.toggle('on', chat);
   const body = $('#sideBody');
   // A comment being edited in place survives the redraw: its text, caret and focus, and the panel's scroll.
   const inp = body.querySelector<HTMLInputElement>('input.edit-in');
@@ -151,7 +147,11 @@ export function renderSide(): void {
   body.dataset.tab = UI.side;
   body.innerHTML = UI.side === 'chat' ? chatHTML() : UI.side === 'comments' ? commentsHTML() : changesHTML();
   if (editing) startEdit(editing.id, editing);
-  body.scrollTop = top;
+  if (chat) {
+    // The conversation reads bottom-up: its newest turn stays in view.
+    body.scrollTop = UI.modelOpen ? 0 : body.scrollHeight;
+    renderCtx();
+  } else body.scrollTop = top;
 }
 
 /** Turns comment `id`'s text into an input; Enter or leaving it saves, Esc cancels. `keep` restores a draft across a redraw. */
@@ -188,11 +188,12 @@ export function focusCard(id: string): void {
   if (card && !matchMedia('(max-width: 860px)').matches) card.scrollIntoView({ block: 'nearest' });
 }
 
-const busy = () => toast(T('The agent is applying; undo or redo when the round ends', 'agent 套用中，這一輪結束再撤銷或重做'));
+const busy = () =>
+  toast(S.chat ? T('The agent is working on your message; undo or redo when it is done', 'agent 正在處理你的訊息，這一輪結束再撤銷或重做') : T('The agent is applying; undo or redo when the round ends', 'agent 套用中，這一輪結束再撤銷或重做'));
 
 export async function undo(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));
-  if (S.round) return busy();
+  if (S.round || S.chat) return busy();
   try {
     const r = await api<{ version: number }>('POST', '/api/undo');
     toast(T(`Undone · back to v${r.version}`, `已撤銷 · 回到 v${r.version}`));
@@ -204,7 +205,7 @@ export async function undo(): Promise<void> {
 
 export async function redo(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));
-  if (S.round) return busy();
+  if (S.round || S.chat) return busy();
   try {
     const r = await api<{ version: number }>('POST', '/api/redo');
     toast(T(`Redone · v${r.version}`, `已重做 · v${r.version}`));

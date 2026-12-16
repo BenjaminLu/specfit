@@ -1,19 +1,26 @@
 // Measures real apply rounds: the captain's agent CLI (Claude Code, default config)
 // applying 1, 2, 2, 3 and 5 comments, each on a fresh temp copy of fixtures/coffee/.
-// Spends real agent tokens. Writes docs/measurements/2026-12-16-apply-speed.md and
-// prints the same table.
+// Spends real agent tokens. Writes docs/measurements/2026-12-16-apply-speed.md (with
+// --model, 2026-12-16-apply-speed-<model>.md) and prints the same table.
 //
-//   bun scripts/measure-apply.ts [--variant effort-low]   (repeatable; default: default)
+//   bun scripts/measure-apply.ts [--variant effort-low] [--model sonnet]
+//
+// --variant is repeatable (default: default). --model runs every variant with that
+// model (`agent.model`, passed as `--model <id>`); without it, the default config's
+// model (opus).
 
 import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyRound, defaultConfig, type AgentConfig } from '../src/agent.ts';
+import { applyRound, defaultConfig, modelArgs, type AgentConfig } from '../src/agent.ts';
 import { checkDoc } from '../src/check.ts';
 import { DesignStore, localMinute } from '../src/store.ts';
 
 const repo = join(import.meta.dir, '..');
-const out = join(repo, 'docs/measurements/2026-12-16-apply-speed.md');
+const arg = (name: string) => process.argv.flatMap((a, i, all) => (a === name ? [all[i + 1]!] : []));
+const model = arg('--model').at(-1);
+if (model !== undefined && !/^[\w][\w.:/-]*$/.test(model)) throw new Error(`--model needs a model name, got ${model}`);
+const out = join(repo, `docs/measurements/2026-12-16-apply-speed${model ? `-${model}` : ''}.md`);
 
 const COMMENTS: [string, string][] = [
   ['sequence:booking#m4', '送出前要先確認還有名額，滿了回 409'],
@@ -119,29 +126,31 @@ function summary(rows: Row[], label: string): string {
   );
 }
 
-const variants = process.argv.flatMap((a, i, all) => (a === '--variant' ? [all[i + 1]!] : []));
+const variants = arg('--variant');
 const chosen = variants.length ? variants : ['default'];
 const sections: string[] = [];
 for (const v of chosen) {
   const spec = VARIANTS[v];
   if (!spec) throw new Error(`unknown variant ${v}; known: ${Object.keys(VARIANTS).join(', ')}`);
   const config = spec.config();
+  if (model) config.agent.model = model;
+  const label = `${spec.label}${model ? `, model ${model}` : ''}`;
   const rows: Row[] = [];
   for (const [i, count] of ROUNDS.entries()) {
     process.stderr.write(`round ${i + 1} (${v}): ${count} comment(s)\n`);
     rows.push(await round(i + 1, count, config));
   }
   const t = table(rows);
-  console.log(`\n## ${spec.label}\n\n${t}\n\n${summary(rows, spec.label)}\n`);
+  console.log(`\n## ${label}\n\n${t}\n\n${summary(rows, label)}\n`);
   for (const r of rows) console.log(`round ${r.n} result: ${r.dir}/design.md`);
   sections.push(
-    `## ${spec.label}\n\nCommand: \`${config.agent.command.join(' ')} <prompt>\`\n\n${t}\n\n${summary(rows, spec.label)}\n`,
+    `## ${label}\n\nCommand: \`${[...config.agent.command, ...modelArgs(config.agent)].join(' ')} <prompt>\`\n\n${t}\n\n${summary(rows, label)}\n`,
   );
 }
 
 const doc = `# Apply speed, ${localMinute(new Date()).slice(0, 10)}
 
-Real apply rounds through Claude Code (model: the CLI's default) on fresh copies of \`fixtures/coffee/\`, run by \`bun scripts/measure-apply.ts\`.
+Real apply rounds through Claude Code (model: ${model ?? `${defaultConfig('claude').agent.model}, the default config's`}) on fresh copies of \`fixtures/coffee/\`, run by \`bun scripts/measure-apply.ts\`.
 Each round with n comments uses the first n of these, in this order:
 
 ${COMMENTS.map(([t, c]) => `- \`${t}\`: ${c}`).join('\n')}

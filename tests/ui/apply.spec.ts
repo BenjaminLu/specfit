@@ -77,6 +77,7 @@ test('⇧A: progress strip with streamed lines, a live preview of the working co
 test('previews never touch the side panel: an inline edit of a queued comment keeps its text, focus and the scroll', async ({ page, app }) => {
   useFake(app, 'two', { FAKE_STEP: '1500' });
   await open(page, app, 'sequence');
+  await page.locator('.tab[data-tab="comments"]').click();
   for (let i = 1; i <= 8; i++) await seed(page, 'sequence:booking#m4', `第 ${i} 則：送出前要先確認還有名額`);
   await seed(page, ...PROTO[1]);
   await expect(page.locator('#applyCount')).toHaveText('9');
@@ -118,7 +119,9 @@ test('after the round: mint / amber marks, the changes tab grouped by comment, a
   await page.keyboard.press('Shift+A');
   await roundOver(page);
 
-  await expect(page.locator('.tab[data-tab="changes"]')).toHaveClass(/active/);
+  // the chat tab (open on load) keeps the round in the conversation; 本輪改動 groups it by comment
+  await expect(page.locator('.tab[data-tab="chat"]')).toHaveClass(/active/);
+  await page.locator('.tab[data-tab="changes"]').click();
   await expect(el(page, 'sequence:booking#m4')).toHaveClass(/st-mod/);
   await expect(el(page, 'sequence:booking#m4')).toContainText('(seats checked)');
   const groups = page.locator('#sideBody .ch-group');
@@ -154,6 +157,7 @@ test('a deletion shows a dashed ghost', async ({ page, app }) => {
   await expect(page.locator('.pane.show .ghost-svg [data-geid="erd:core#bookings"]')).toHaveCount(1);
   // one ghost for the table (its fields go with it) and one for its relation
   await expect(page.locator('.pane.show .ghost-tag')).toHaveText(['已刪除', '已刪除']);
+  await page.locator('.tab[data-tab="changes"]').click();
   await expect(page.locator('#sideBody .ch.del').first()).toContainText('bookings');
 });
 

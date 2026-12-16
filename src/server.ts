@@ -20,12 +20,19 @@
 // its final commit. While it runs, comments can still be added (they wait for the
 // next round); edits that would change what the round started from (undo, redo, a
 // prose edit, editing or deleting one of its comments) are refused 409.
+//
+// POST /api/chat sends one chat message (src/chat.ts) the same way: 202, then
+// `chat:start`, `chat:line`, `chat:preview`, then `chat:done` or `chat:error`. Chat
+// and apply share the one round: either is 409 busy while the other runs, and an
+// apply round goes into the conversation too. PUT /api/config picks the agent and its
+// model; any change to a specfit.json, from there or by hand, goes out as `config`.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, watch } from 'node:fs';
+import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { applyRound, cliName, defaultConfig, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, type AgentConfig, type ApplyResult } from './agent.ts';
+import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, newConversation, readChat, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
@@ -230,15 +237,23 @@ export function startServer(opts: { root: string; name: string; port?: number })
       return { ...defaultConfig(), configError: e instanceof Error ? e.message : String(e) };
     }
   };
-  /** What the page needs to know about the agent: its name, how to log in, and whether its command is sandboxed. */
+  /** What the page needs to know about the agent: its name and CLI, its models, how to log in, and whether its command is sandboxed. */
   const pageConfig = () => {
     const c = config();
     const cmd = cliName(c.agent.command);
-    return { ...c, agentName: cmd === 'claude' ? 'Claude Code' : cmd === 'codex' ? 'Codex' : cmd, unrestricted: unrestricted(c) };
+    // The model menu: Claude Code with its models (the captain's list when it runs Claude), and Codex, which runs its own default.
+    const agents = [
+      { cli: 'claude', name: 'Claude Code', models: (cmd === 'claude' ? c.agent.models : undefined) ?? defaultConfig('claude').agent.models ?? [] },
+      { cli: 'codex', name: 'Codex', models: (cmd === 'codex' ? c.agent.models : undefined) ?? [] },
+    ];
+    return { ...c, cli: cmd, agentName: cmd === 'claude' ? 'Claude Code' : cmd === 'codex' ? 'Codex' : cmd, unrestricted: unrestricted(c), agents };
   };
 
-  // The apply round in progress, if any.
+  // The round in progress, if any: an apply round or a chat message.
   interface Round {
+    kind: 'apply' | 'chat';
+    /** The chat message: its text, selected element, view and conversation. */
+    msg?: { text: string; target?: string; view: string; conversation: string };
     ids: string[];
     /** Every comment in design.md when the round started: changing any of them makes the round stale. */
     known: Set<string>;
@@ -249,9 +264,11 @@ export function startServer(opts: { root: string; name: string; port?: number })
     stop: AbortController;
   }
   let round: Round | null = null;
-  const roundState = () => (round ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
+  const roundState = () => (round?.kind === 'apply' ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
+  const chatState = () => (round?.kind === 'chat' ? { ...round.msg!, known: [...round.known], at: round.at, lines: round.lines } : null);
+  const doing = () => (round?.kind === 'chat' ? 'working on a chat message' : 'applying comments');
   const notDuringRound = (what: string) => {
-    if (round) throw new HttpError(409, `the agent is applying comments; ${what} when the round ends`);
+    if (round) throw new HttpError(409, `the agent is ${doing()}; ${what} when the round ends`);
   };
   /** A comment the round started with is frozen until it ends; one added since is the captain's to change. */
   const notInRound = (id: string, what: string) => {
@@ -292,6 +309,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
       related,
       layout: readLayout(),
       apply: roundState(),
+      chat: chatState(),
     };
   };
 
@@ -348,51 +366,72 @@ export function startServer(opts: { root: string; name: string; port?: number })
         const doc = parseDoc(text);
         if (!drawable(doc, blocks)) return;
         sent = text;
-        if (round === r) broadcast('apply:preview', previewOf(base, doc));
+        if (round === r) broadcast(`${r.kind}:preview`, previewOf(base, doc));
       } catch (e) {
         console.error('specfit: preview failed:', e);
       }
     }, PREVIEW_POLL_MS);
   };
 
+  /** Ends round `r` (once): the page reads the committed state, then hears how it ended. */
+  const endRound = (r: Round, event: string, data: unknown) => {
+    clearInterval(r.poll);
+    if (round !== r) return;
+    round = null;
+    try {
+      changed();
+    } catch (e) {
+      console.error('specfit:', e);
+    }
+    broadcast(event, data);
+  };
+  const trimLine = (l: string) => (l.length > MAX_LINE ? `${l.slice(0, MAX_LINE)}…` : l);
+  /** A log write that fails is said on stderr; it never fails the round. */
+  const log = (conversation: string, line: ChatLine) => {
+    try {
+      appendChat(dir, conversation, line);
+    } catch (e) {
+      console.error('specfit: could not write the chat log:', e);
+    }
+  };
+
   const startRound = (): { ids: string[]; known: string[] } => {
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
-    if (round) throw new HttpError(409, 'busy: a round is already running; new comments wait for the next one');
+    if (round) throw new HttpError(409, `busy: ${round.kind === 'chat' ? 'the agent is working on a chat message; apply when it is done' : 'a round is already running; new comments wait for the next one'}`);
     const startDoc = store.read().doc;
     if (!startDoc.comments.some(c => c.status === 'open')) throw new HttpError(409, 'no open comment to apply');
     installCleanup();
-    const r: Round = { ids: [], known: new Set(startDoc.comments.map(c => c.id)), at: new Date().toISOString(), lines: [], stop: new AbortController() };
+    const conversation = ensureConversation(dir);
+    const r: Round = { kind: 'apply', ids: [], known: new Set(startDoc.comments.map(c => c.id)), at: new Date().toISOString(), lines: [], stop: new AbortController() };
     round = r;
-    const end = (event: 'apply:done' | 'apply:error', data: unknown) => {
-      clearInterval(r.poll);
-      if (round !== r) return;
-      round = null;
-      try {
-        changed();
-      } catch (e) {
-        console.error('specfit:', e);
-      }
-      broadcast(event, data);
+    let logged = false;
+    const end = (event: 'apply:done' | 'apply:error', data: unknown, res?: ApplyResult) => {
+      // The conversation is the record of what was done: the round's result goes in it too.
+      const { reason, detail } = data as { reason: string; detail: string };
+      if (logged && round === r) log(conversation, res ? applyEndLine(res, cfg, r.lines) : { role: 'agent', kind: 'apply', text: '', error: { reason, detail }, at: new Date().toISOString() });
+      endRound(r, event, data);
     };
     applyRound(store, cfg, {
       signal: r.stop.signal,
       onStart: (ids, work) => {
         r.ids = ids;
+        log(conversation, applyStartLine(ids));
+        logged = true;
         broadcast('apply:start', { ids, known: [...r.known], at: r.at });
         watchWorkingCopy(r, work);
       },
       onLine: l => {
-        const line = l.length > MAX_LINE ? `${l.slice(0, MAX_LINE)}…` : l;
+        const line = trimLine(l);
         r.lines = [...r.lines, line].slice(-KEEP_LINES);
         broadcast('apply:line', { line });
       },
     })
       .then((res: ApplyResult) => {
         if (res.ok) {
-          end('apply:done', res);
+          end('apply:done', res, res);
         } else {
-          end('apply:error', { reason: res.reason, detail: res.detail, loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), timing: res.timing });
+          end('apply:error', { reason: res.reason, detail: res.detail, loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), timing: res.timing }, res);
         }
       })
       .catch((e: unknown) => {
@@ -402,6 +441,99 @@ export function startServer(opts: { root: string; name: string; port?: number })
     // applyRound runs synchronously up to the agent's start, so the ids are known here
     // (empty when it ended before starting one; its result then follows over SSE).
     return { ids: r.ids, known: [...r.known] };
+  };
+
+  const startChat = (b: Record<string, unknown>): { conversation: string; at: string; known: string[] } => {
+    const text = nonEmptyText(b.text, 'text');
+    if (text.length > 20_000) throw new HttpError(400, 'text is longer than 20000 characters');
+    const view = b.view;
+    if (typeof view !== 'string' || !(CHAT_VIEWS as readonly string[]).includes(view)) throw new HttpError(400, `view must be one of ${CHAT_VIEWS.join(', ')}`);
+    let target: string | undefined;
+    if (b.target !== undefined && b.target !== null && b.target !== '') {
+      if (typeof b.target !== 'string' || !/^[^\s"]+$/.test(b.target)) throw new HttpError(400, 'target must be one target string');
+      target = b.target;
+    }
+    const cfg = config();
+    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; send this when it is done`);
+    const conversation = ensureConversation(dir);
+    const startDoc = store.read().doc;
+    installCleanup();
+    const msg = { text, ...(target ? { target } : {}), view, conversation };
+    const r: Round = { kind: 'chat', msg, ids: [], known: new Set(startDoc.comments.map(c => c.id)), at: new Date().toISOString(), lines: [], stop: new AbortController() };
+    round = r;
+    const fail = { loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command) };
+    chatRound(store, cfg, msg, {
+      signal: r.stop.signal,
+      onStart: work => {
+        broadcast('chat:start', { ...msg, line: readChat(dir, conversation).at(-1) ?? null, known: [...r.known], at: r.at });
+        watchWorkingCopy(r, work);
+      },
+      onLine: l => {
+        const line = trimLine(l);
+        r.lines = [...r.lines, line].slice(-KEEP_LINES);
+        broadcast('chat:line', { line });
+      },
+    })
+      .then(res => {
+        if (res.ok) endRound(r, 'chat:done', { line: res.line, version: res.version, diff: res.diff, links: res.links, timing: res.timing });
+        else endRound(r, 'chat:error', { reason: res.reason, detail: res.detail, line: res.line ?? null, ...fail });
+      })
+      .catch((e: unknown) => {
+        console.error('specfit: the chat round failed:', e);
+        const detail = e instanceof Error ? e.message : String(e);
+        const line: ChatLine = { role: 'agent', text: '', error: { reason: 'internal', detail }, at: new Date().toISOString() };
+        if (round === r) log(conversation, line);
+        endRound(r, 'chat:error', { reason: 'internal', detail, line, ...fail });
+      });
+    return { conversation, at: r.at, known: [...r.known] };
+  };
+
+  /** Picks the agent and its model: writes design/<name>/specfit.json, only with a model the agent lists. */
+  const putConfig = (b: Record<string, unknown>) => {
+    const cli = b.cli;
+    if (cli !== 'claude' && cli !== 'codex') throw new HttpError(400, 'cli must be claude or codex');
+    const model = b.model === undefined || b.model === null || b.model === '' ? null : b.model;
+    if (model !== null && typeof model !== 'string') throw new HttpError(400, 'model must be a string');
+    const cur = config();
+    if (cur.configError) throw new HttpError(400, `specfit.json: ${cur.configError}`);
+    const same = cliName(cur.agent.command) === cli;
+    const models = (same ? cur : defaultConfig(cli)).agent.models ?? [];
+    if (models.length && !models.some(m => m.id === model)) throw new HttpError(400, `model must be one of ${models.map(m => m.id).join(', ')}`);
+    if (!models.length && model) throw new HttpError(400, `${cli} lists no models in specfit.json; it runs its own default`);
+    const p = join(dir, 'specfit.json');
+    const before = existsSync(p) ? readFileSync(p, 'utf8') : null;
+    let file: Record<string, unknown> = {};
+    if (before !== null) {
+      try {
+        file = JSON.parse(before) as Record<string, unknown>;
+      } catch {
+        throw new HttpError(400, `design/${opts.name}/specfit.json is not valid JSON; fix it by hand first`);
+      }
+    }
+    const agent: Record<string, unknown> = { ...((file.agent as Record<string, unknown> | undefined) ?? {}) };
+    if (!same) {
+      // Another CLI: its own command and login, and none of the old one's flags.
+      const d = defaultConfig(cli).agent;
+      Object.assign(agent, { command: d.command, loginHint: d.loginHint, extraArgs: [] });
+      delete agent.modelFlag;
+      delete agent.models;
+    }
+    if (model) agent.model = model;
+    else delete agent.model;
+    const write = (a: Record<string, unknown>) => atomicWrite(p, `${JSON.stringify({ ...file, agent: a }, null, 2)}\n`);
+    write(agent);
+    try {
+      // A model inherited from design/specfit.json must not follow the agent to a CLI with no list.
+      if (!model && loadConfig(dir).agent.model) write({ ...agent, model: null });
+      loadConfig(dir);
+    } catch (e) {
+      if (before === null) rmSync(p, { force: true });
+      else atomicWrite(p, before);
+      throw new HttpError(400, e instanceof Error ? e.message : String(e));
+    }
+    announceConfig();
+    return pageConfig();
   };
 
   // SSE clients, and the hash of design.md as last announced to them.
@@ -424,6 +556,31 @@ export function startServer(opts: { root: string; name: string; port?: number })
     announced = r.hash;
     broadcast('doc', { version: r.version, hash: r.hash });
     return r.version;
+  };
+
+  // Both specfit.json files, as last announced: a change to either goes out as `config`.
+  const configPaths = [join(dir, 'specfit.json'), join(opts.root, 'design', 'specfit.json')];
+  const configKey = () =>
+    configPaths
+      .map(p => {
+        try {
+          return readFileSync(p, 'utf8');
+        } catch {
+          return '';
+        }
+      })
+      .join('\0');
+  let configAnnounced = configKey();
+  function announceConfig(): void {
+    const k = configKey();
+    if (k === configAnnounced) return;
+    configAnnounced = k;
+    broadcast('config', pageConfig());
+  }
+  let configTimer: ReturnType<typeof setTimeout> | undefined;
+  const onConfigEvent = () => {
+    clearTimeout(configTimer);
+    configTimer = setTimeout(announceConfig, DEBOUNCE_MS);
   };
 
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -458,11 +615,22 @@ export function startServer(opts: { root: string; name: string; port?: number })
       console.error(`specfit: could not read ${mdPath}:`, e);
     }
   };
-  const watcher = watch(dir, () => {
+  const watcher = watch(dir, (_, file) => {
+    if (file === 'specfit.json' || file === null) onConfigEvent();
     clearTimeout(timer);
     timer = setTimeout(onFileChange, DEBOUNCE_MS);
   });
   watcher.on('error', e => console.error(`specfit: stopped watching ${dir}:`, e));
+  // design/specfit.json sits one level up, beside the other designs.
+  let parentWatcher: FSWatcher | undefined;
+  try {
+    parentWatcher = watch(join(opts.root, 'design'), (_, file) => {
+      if (file === 'specfit.json' || file === null) onConfigEvent();
+    });
+    parentWatcher.on('error', e => console.error('specfit: stopped watching design/specfit.json:', e));
+  } catch (e) {
+    console.error('specfit: cannot watch design/specfit.json:', e);
+  }
 
   const events = (req: Request, srv: BunServer<undefined>) => {
     srv.timeout(req, 0);
@@ -560,6 +728,18 @@ export function startServer(opts: { root: string; name: string; port?: number })
       return json({ version: changed() });
     } }],
     [/^\/api\/apply$/, { POST: () => json(startRound(), 202) }],
+    [/^\/api\/chat$/, {
+      GET: () => {
+        const conversation = currentConversation(dir);
+        return json({ conversation, lines: conversation ? readChat(dir, conversation) : [] });
+      },
+      POST: async req => json(startChat(await body(req)), 202),
+    }],
+    [/^\/api\/chat\/new$/, { POST: () => {
+      if (round) throw new HttpError(409, `busy: the agent is ${doing()}; start a new conversation when it is done`);
+      return json({ conversation: newConversation(dir) });
+    } }],
+    [/^\/api\/config$/, { GET: () => json(pageConfig()), PUT: async req => json(putConfig(await body(req))) }],
     // Wired in Task 7.
     [/^\/api\/import$/, { POST: () => fail(501, 'import is not wired yet') }],
   ];
@@ -608,7 +788,9 @@ export function startServer(opts: { root: string; name: string; port?: number })
     url: `http://${HOST}:${server.port}`,
     async stop() {
       watcher.close();
+      parentWatcher?.close();
       clearTimeout(timer);
+      clearTimeout(configTimer);
       clearInterval(round?.poll);
       for (const c of clients) {
         try {

@@ -1,4 +1,7 @@
-// Applies the captain's open comments through the captain's own agent CLI.
+// Runs the captain's own agent CLI on the design: applying the open comments
+// (applyRound) and answering a chat message (editRound, through src/chat.ts). Both
+// are the same working-copy round (workingRound) with their own prompt and contract
+// check, and share one lock per design.
 //
 // A round never lets the agent touch design.md: the agent runs in `.apply/`, a
 // fresh dir inside the design dir that holds only a working copy
@@ -23,17 +26,42 @@ import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { DesignStore, insertComment, removeComment, StaleError, storeWrote } from './store.ts';
 
 export type Lang = 'zh-TW' | 'zh-CN' | 'en';
+/** A model the captain can pick for the agent: its id (the value after `modelFlag`), a name and what it is good for. */
+export interface ModelChoice {
+  id: string;
+  label: string;
+  note: string;
+}
 export interface AgentConfig {
   /**
-   * The prompt is passed as the last argument, after `extraArgs`; the command runs in
-   * the round's working dir. `extraArgs` adds flags to the command without replacing
-   * it, e.g. `["--model", "sonnet"]` or `["--settings", "/path/to/settings.json"]`
-   * (Claude's `--restricted` ignores the captain's own settings). The last flag must
-   * take exactly one value, so a variadic flag cannot swallow the prompt.
+   * The prompt is passed as the last argument, after `extraArgs` and the model flag;
+   * the command runs in the round's working dir. `extraArgs` adds flags to the command
+   * without replacing it, e.g. `["--settings", "/path/to/settings.json"]` (Claude's
+   * `--restricted` ignores the captain's own settings). `model`, when set, goes in as
+   * `[...modelFlag, model]` right before the prompt; `models` is what the page offers.
+   * The last flag must take exactly one value, so a variadic flag cannot swallow the
+   * prompt.
    */
-  agent: { command: string[]; loginHint: string; extraArgs?: string[] };
+  agent: { command: string[]; loginHint: string; extraArgs?: string[]; model?: string; modelFlag?: string[]; models?: ModelChoice[] };
   lang: Lang;
 }
+
+/** Claude Code's models, Opus first and the default (captain 2026-12-16). The page words the notes in its own language. */
+export const CLAUDE_MODELS: ModelChoice[] = [
+  { id: 'opus', label: 'Opus', note: 'Default, the most careful' },
+  { id: 'sonnet', label: 'Sonnet', note: 'Quicker, for everyday changes' },
+  { id: 'haiku', label: 'Haiku', note: 'Quickest, for small changes and questions' },
+];
+
+/** The model part of the agent config for a CLI: Claude takes `--model` (default opus), Codex `-m` (its own default). */
+function modelDefaults(cli: string): Pick<AgentConfig['agent'], 'model' | 'modelFlag' | 'models'> {
+  if (cli === 'claude') return { model: 'opus', modelFlag: ['--model'], models: CLAUDE_MODELS.map(m => ({ ...m })) };
+  if (cli === 'codex') return { modelFlag: ['-m'] };
+  return {};
+}
+
+/** `[...modelFlag, model]` when a model is set; nothing otherwise. */
+export const modelArgs = (a: AgentConfig['agent']): string[] => (a.model ? [...(a.modelFlag ?? ['--model']), a.model] : []);
 
 export const APPLY_DIR = '.apply';
 export const WORKING_FILE = 'design.working.md';
@@ -73,7 +101,7 @@ export function readWorking(path: string): string | null {
 const MAX_COMMENTS = 20;
 const MAX_PROMPT_BYTES = 200 * 1024;
 const DEFAULT_TIMEOUT_MS = 300_000;
-const DELETE_INTENT = /刪|删|delete|remove|不要|拿掉/i;
+export const DELETE_INTENT = /刪|删|delete|remove|不要|拿掉/i;
 // Only words that clearly say the CLI has no login. A 401/403 or "invalid API key"
 // can also come from settings `--restricted` ignored (Bedrock, Vertex, apiKeyHelper,
 // a model the account lacks), so those are an `agent` failure with the CLI's own text.
@@ -88,7 +116,7 @@ const NOT_LOGGED_IN = /not logged in|login required|please run \/login|run `?cod
  * cannot swallow the prompt. stream-json gives progress lines while it works.
  */
 export function defaultConfig(agent: 'claude' | 'codex' = 'claude', lang: Lang = 'zh-TW'): AgentConfig {
-  if (agent === 'codex') return { agent: { command: ['codex', 'exec', '--sandbox', 'workspace-write', '-C', '.'], loginHint: 'codex login' }, lang };
+  if (agent === 'codex') return { agent: { command: ['codex', 'exec', '--sandbox', 'workspace-write', '-C', '.'], loginHint: 'codex login', ...modelDefaults('codex') }, lang };
   return {
     agent: {
       command: [
@@ -96,6 +124,7 @@ export function defaultConfig(agent: 'claude' | 'codex' = 'claude', lang: Lang =
         '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
       ],
       loginHint: 'claude, then /login',
+      ...modelDefaults('claude'),
     },
     lang,
   };
@@ -103,9 +132,18 @@ export function defaultConfig(agent: 'claude' | 'codex' = 'claude', lang: Lang =
 
 const strings = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === 'string');
 
-/** `design/specfit.json`, overridden by `design/<name>/specfit.json`, over the Claude default. Throws on a malformed file. */
+/**
+ * `design/specfit.json`, overridden by `design/<name>/specfit.json`, over the Claude
+ * default. The model fields (`model`, `modelFlag`, `models`) default to the CLI the
+ * command ends up running, so a Codex command never inherits Claude's `--model opus`,
+ * and a command Specfit does not know gets no model flag unless the file sets one.
+ * Throws on a malformed file.
+ */
 export function loadConfig(designDir: string): AgentConfig {
-  let cfg = defaultConfig();
+  const base = defaultConfig();
+  let agent: Partial<AgentConfig['agent']> = {};
+  let lang = base.lang;
+  let last = 'the default';
   for (const p of [join(designDir, '..', 'specfit.json'), join(designDir, 'specfit.json')]) {
     if (!existsSync(p)) continue;
     const j = JSON.parse(readFileSync(p, 'utf8')) as Partial<AgentConfig>;
@@ -114,15 +152,36 @@ export function loadConfig(designDir: string): AgentConfig {
     if (a.command !== undefined && (!strings(a.command) || !a.command.length || !a.command[0])) throw new Error(`${where}: agent.command must be a non-empty list of strings`);
     if (a.extraArgs !== undefined && !strings(a.extraArgs)) throw new Error(`${where}: agent.extraArgs must be a list of strings`);
     if (a.loginHint !== undefined && typeof a.loginHint !== 'string') throw new Error(`${where}: agent.loginHint must be a string`);
-    if (j.lang !== undefined && !['zh-TW', 'zh-CN', 'en'].includes(j.lang)) throw new Error(`${where}: lang must be zh-TW, zh-CN or en`);
-    if (a.extraArgs) {
-      const why = unsafeArg(a.extraArgs);
-      if (why) throw new Error(`${where}: agent.extraArgs ${why}; change agent.command itself if you mean it`);
+    if (a.model !== undefined && a.model !== null && (typeof a.model !== 'string' || !/^[\w][\w.:/[\]-]*$/.test(a.model))) throw new Error(`${where}: agent.model must be a model name (letters, digits, . : / - _)`);
+    if (a.modelFlag !== undefined && (!strings(a.modelFlag) || !a.modelFlag.length || !a.modelFlag[0]!.startsWith('-'))) throw new Error(`${where}: agent.modelFlag must be a list of strings starting with a flag, e.g. ["--model"]`);
+    if (a.models !== undefined && (!Array.isArray(a.models) || !a.models.every(m => m && typeof m === 'object' && typeof m.id === 'string' && typeof m.label === 'string' && typeof m.note === 'string'))) {
+      throw new Error(`${where}: agent.models must be a list of {id, label, note} strings`);
     }
-    cfg = { agent: { ...cfg.agent, ...a }, lang: j.lang ?? cfg.lang };
-    const swallow = swallowingFlag([...cfg.agent.command, ...(cfg.agent.extraArgs ?? [])]);
-    if (swallow) throw new Error(`${where}: ${swallow} takes several values and would swallow the prompt; end with a flag that takes one value (e.g. --model opus)`);
+    if (j.lang !== undefined && !['zh-TW', 'zh-CN', 'en'].includes(j.lang)) throw new Error(`${where}: lang must be zh-TW, zh-CN or en`);
+    for (const [field, args] of [['extraArgs', a.extraArgs], ['modelFlag', a.modelFlag]] as const) {
+      const why = args && unsafeArg(args);
+      if (why) throw new Error(`${where}: agent.${field} ${why}; change agent.command itself if you mean it`);
+    }
+    // "model": null means no model flag at all: the CLI's own default.
+    if ((a as { model?: unknown }).model === null) a.model = undefined;
+    agent = { ...agent, ...a };
+    lang = j.lang ?? lang;
+    last = where;
   }
+  const command = agent.command ?? base.agent.command;
+  const cli = cliName(command);
+  const known = cli === 'claude' || cli === 'codex' ? defaultConfig(cli) : null;
+  const cfg: AgentConfig = {
+    agent: { ...base.agent, ...(known ? { loginHint: known.agent.loginHint } : {}), model: undefined, modelFlag: undefined, models: undefined, ...modelDefaults(cli), ...agent, command },
+    lang,
+  };
+  for (const k of ['model', 'modelFlag', 'models', 'extraArgs'] as const) if (cfg.agent[k] === undefined) delete cfg.agent[k];
+  const unsafe = unsafeArg(modelArgs(cfg.agent));
+  if (unsafe) throw new Error(`${last}: agent.modelFlag with agent.model ${unsafe}`);
+  // Checked without the model flag too: the model can be cleared (Codex, "model": null), and the rule must hold then.
+  const own = [...cfg.agent.command, ...(cfg.agent.extraArgs ?? [])];
+  const swallow = swallowingFlag(own) ?? swallowingFlag([...own, ...modelArgs(cfg.agent)]);
+  if (swallow) throw new Error(`${last}: ${swallow} takes several values and would swallow the prompt; end with a flag that takes one value (e.g. --model opus)`);
   return cfg;
 }
 
@@ -165,7 +224,9 @@ function swallowingFlag(argv: string[]): string | null {
   return name && VARIADIC.has(name) ? name : null;
 }
 
-export function skillText(skill: 'design-apply' | 'design-import'): string {
+export type Skill = 'design-apply' | 'design-chat' | 'design-import';
+
+export function skillText(skill: Skill): string {
   const md = readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8');
   return md.replace(/^---\n[\s\S]*?\n---\n/, '').trim();
 }
@@ -179,6 +240,8 @@ export interface RunResult {
   missing: boolean;
   /** Readable stdout lines (stream-json events turned into text). */
   lines: string[];
+  /** The agent's final message, when the CLI reports one apart from its progress (Claude's stream-json result). */
+  reply: string | null;
   /** What the CLI itself reported as an error (a stream-json error result), as opposed to the agent's text. */
   errorLines: string[];
   firstByteMs: number | null;
@@ -242,10 +305,10 @@ export function installCleanup(): void {
   process.on('unhandledRejection', fatal);
 }
 
-/** Runs the agent with the skill text and `prompt` as its last argument, in its own process group. */
+/** Runs the agent with the skill text and `prompt` as its last argument (after the model flag), in its own process group. */
 export function runAgent(opts: {
   dir: string;
-  skill: 'design-apply' | 'design-import';
+  skill: Skill;
   prompt: string;
   config: AgentConfig;
   timeoutMs?: number;
@@ -254,7 +317,7 @@ export function runAgent(opts: {
   signal?: AbortSignal;
 }): Promise<RunResult> {
   const full = `${skillText(opts.skill)}\n\n${opts.prompt}`;
-  const [cmd, ...args] = [...opts.config.agent.command, ...(opts.config.agent.extraArgs ?? [])];
+  const [cmd, ...args] = [...opts.config.agent.command, ...(opts.config.agent.extraArgs ?? []), ...modelArgs(opts.config.agent)];
   const t0 = performance.now();
   const lines: string[] = [];
   const errorLines: string[] = [];
@@ -263,13 +326,14 @@ export function runAgent(opts: {
   let firstLineMs: number | null = null;
   let timedOut = false;
   let missing = false;
+  let reply: string | null = null;
 
   return new Promise(resolve => {
     let child: ChildProcess;
     const done = (exitCode: number) => {
       clearTimeout(timer);
       clearTimeout(killTimer);
-      resolve({ ok: exitCode === 0 && !timedOut && !missing, exitCode, stderrTail: stderr.slice(-4000), timedOut, missing, lines, errorLines, firstByteMs, firstLineMs, totalMs: performance.now() - t0 });
+      resolve({ ok: exitCode === 0 && !timedOut && !missing, exitCode, stderrTail: stderr.slice(-4000), timedOut, missing, lines, reply, errorLines, firstByteMs, firstLineMs, totalMs: performance.now() - t0 });
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
@@ -302,7 +366,8 @@ export function runAgent(opts: {
     if (opts.signal?.aborted) onAbort();
     else opts.signal?.addEventListener('abort', onAbort, { once: true });
 
-    const emit = (r: { text: string[]; error: boolean }) => {
+    const emit = (r: { text: string[]; error: boolean; reply?: string }) => {
+      if (r.reply !== undefined) reply = r.reply;
       if (r.error) errorLines.push(...r.text);
       for (const l of r.text) {
         firstLineMs ??= performance.now() - t0;
@@ -349,7 +414,7 @@ export function runAgent(opts: {
 }
 
 /** One stdout line as text: Claude stream-json events become what they say or do; other lines pass through. */
-function readable(line: string): { text: string[]; error: boolean } {
+function readable(line: string): { text: string[]; error: boolean; reply?: string } {
   const plain = (text: string[]) => ({ text, error: false });
   if (!line.startsWith('{')) return plain(line.trim() ? [line] : []);
   let ev: { type?: unknown; is_error?: boolean; result?: unknown; message?: { content?: { type: string; text?: string; name?: string; input?: { file_path?: string } }[] } };
@@ -369,6 +434,7 @@ function readable(line: string): { text: string[]; error: boolean } {
     );
   }
   if (ev.type === 'result' && ev.is_error) return { text: String(ev.result ?? 'agent error').split('\n'), error: true };
+  if (ev.type === 'result' && typeof ev.result === 'string') return { text: [], error: false, reply: ev.result };
   return plain([]);
 }
 
@@ -414,26 +480,61 @@ function roundPrompt(round: Comment[], lang: Lang, issues: Issue[]): string {
 
 const running = new Set<string>();
 
-/** Applies up to 20 open comments in one agent run; see the file comment. */
-export async function applyRound(
-  store: DesignStore,
-  config: AgentConfig,
-  opts: {
-    timeoutMs?: number;
-    onLine?(l: string): void;
-    /** Called once the working copy is written, just before the agent starts: the round's comment ids and the working copy's path. */
-    onStart?(ids: string[], workPath: string): void;
-    /** Aborting stops the agent and fails the round as `contract`, with the abort reason as the detail. */
-    signal?: AbortSignal;
-  } = {},
-): Promise<ApplyResult> {
+/** Whether a round (apply or chat) is running in this design dir. */
+export const roundRunning = (dir: string) => running.has(dir);
+
+export type FailReason = Extract<ApplyResult, { ok: false }>['reason'];
+type Fail = { ok: false; reason: FailReason; detail: string };
+type Timing = ApplyResult['timing'];
+export type Snapshot = ReturnType<DesignStore['read']>;
+
+export interface RoundOpts {
+  timeoutMs?: number;
+  onLine?(l: string): void;
+  /** Aborting stops the agent and fails the round as `contract`, with the abort reason as the detail. */
+  signal?: AbortSignal;
+}
+
+/** What makes a round an apply round or a chat round; everything else is the shared working-copy round. */
+interface RoundSpec {
+  skill: Skill;
+  /** The version note of the commit. */
+  note(): string;
+  /** From the design at the start: the working copy and the prompt, or why the round ends before the agent runs. */
+  prepare(start: Snapshot): { workMd: string; prompt: string } | { stop: Fail | 'nothing' };
+  /** A working copy that comes back as it went out is an answer: no version, no validation. */
+  unchangedIsAnswer?: boolean;
+  /** Contract problems of the agent's edit (empty when it keeps the rules). */
+  check(work: DesignDoc, end: DesignDoc): string[];
+  /** The validated working copy, made ready to commit. */
+  finish(end: DesignDoc): DesignDoc;
+}
+
+type RoundOk = {
+  ok: true;
+  start: Snapshot;
+  /** Null when the round ended before the agent ran (nothing to do). */
+  run: RunResult | null;
+  workDoc: DesignDoc | null;
+  /** Null when nothing was committed (nothing to do, or an answer). */
+  version: number | null;
+  final: DesignDoc | null;
+};
+
+/**
+ * One working-copy round, shared by apply and chat: under the design's one-round
+ * lock, write the working copy into a fresh `.apply/`, run the agent there, undo
+ * whatever it changed elsewhere, validate its copy and commit it with the hash the
+ * round started from (stale when design.md changed meanwhile). See the file comment.
+ */
+async function workingRound(store: DesignStore, config: AgentConfig, spec: RoundSpec, opts: RoundOpts & { onStart?(workPath: string): void }): Promise<(RoundOk | Fail) & { timing: Timing }> {
   const t0 = performance.now();
   let firstByteMs: number | null = null;
   let firstLineMs: number | null = null;
   const timing = () => ({ firstByteMs, firstLineMs, totalMs: performance.now() - t0 });
-  const fail = (reason: Extract<ApplyResult, { ok: false }>['reason'], detail: string): ApplyResult => ({ ok: false, reason, detail, timing: timing() });
+  const fail = (reason: FailReason, detail: string) => ({ ok: false as const, reason, detail, timing: timing() });
 
-  if (running.has(store.dir)) throw new Error(`an apply round is already running in ${store.dir}`);
+  if (running.has(store.dir)) throw new Error(`a round is already running in ${store.dir}`);
   running.add(store.dir);
   const applyDir = join(store.dir, APPLY_DIR);
   const work = join(applyDir, WORKING_FILE);
@@ -441,29 +542,21 @@ export async function applyRound(
     // A round that died with Specfit (SIGKILL) may have left its working dir.
     rmSync(applyDir, { recursive: true, force: true });
     const start = store.read();
-    const open = start.doc.comments.filter(c => c.status === 'open').sort(byTarget);
-    let round = open.slice(0, MAX_COMMENTS);
-    const issues = checkDoc(start.doc);
-    const skillBytes = Buffer.byteLength(skillText('design-apply'));
-    while (round.length && skillBytes + Buffer.byteLength(roundPrompt(round, config.lang, issues)) > MAX_PROMPT_BYTES) round = round.slice(0, -1);
-    if (!open.length) return { ok: true, version: start.version, diff: new Map(), resolved: [], questions: [], collateral: [], errors: [], timing: timing() };
-    if (!round.length) return fail('contract', `comment ${open[0]!.id} is too long for one prompt (${MAX_PROMPT_BYTES / 1024} KB)`);
-    const ids = new Set(round.map(c => c.id));
-
-    // The working copy: this round's comments marked applying, their old questions gone.
-    const workParts = start.doc.parts
-      .filter(p => !(p.type === 'question' && ids.has(p.question.for)))
-      .map((p): Part => (p.type === 'comment' && ids.has(p.comment.id) ? { type: 'comment', comment: { ...p.comment, status: 'applying' } } : p));
-    const workMd = serializeDoc({ ...start.doc, parts: workParts });
+    const prep = spec.prepare(start);
+    if ('stop' in prep) {
+      if (prep.stop === 'nothing') return { ok: true, start, run: null, workDoc: null, version: null, final: null, timing: timing() };
+      return { ...prep.stop, timing: timing() };
+    }
+    const { workMd, prompt } = prep;
     const workDoc = parseDoc(workMd);
     mkdirSync(applyDir);
     liveDirs.add(applyDir);
     writeFileSync(work, workMd);
     const gitBefore = gitState(store.dir);
     const filesBefore = designFiles(store.dir);
-    opts.onStart?.(round.map(c => c.id), work);
+    opts.onStart?.(work);
 
-    const run = await runAgent({ dir: applyDir, skill: 'design-apply', prompt: roundPrompt(round, config.lang, issues), config, timeoutMs: opts.timeoutMs, onLine: opts.onLine, signal: opts.signal });
+    const run = await runAgent({ dir: applyDir, skill: spec.skill, prompt, config, timeoutMs: opts.timeoutMs, onLine: opts.onLine, signal: opts.signal });
     ({ firstByteMs, firstLineMs } = run);
     const cmd = config.agent.command[0] ?? '';
     const touched = undoForeignChanges(store.dir, filesBefore);
@@ -483,13 +576,16 @@ export async function applyRound(
       if (endMd === workMd) return fail('agent', `${cmd} exited with code ${run.exitCode}: ${lastLines(run.stderrTail || run.lines.join('\n'))}`);
     }
     if (endMd === null) return fail('contract', `the agent deleted ${WORKING_FILE}`);
+    const answer = { ok: true as const, start, run, workDoc, version: null, final: null, timing: timing() };
+    if (spec.unchangedIsAnswer && endMd === workMd) return answer;
 
     const end = parseDoc(endMd);
-    const { problems, resolved } = validate(workDoc, end, round);
+    const problems = spec.check(workDoc, end);
     for (const p of gitChanges(gitBefore, gitState(store.dir))) problems.push(`the agent wrote outside the design dir: ${p}`);
     if (problems.length) return fail('contract', problems.join('; '));
 
-    let doc = finish(end, round, resolved);
+    let doc = spec.finish(end);
+    if (spec.unchangedIsAnswer && serializeDoc(doc) === start.md) return answer;
     // Comments the captain added through Specfit during the run go into the result as they are.
     const liveMd = readFileSync(join(store.dir, 'design.md'), 'utf8');
     let expectHash = start.hash;
@@ -506,32 +602,137 @@ export async function applyRound(
     const finalMd = serializeDoc(doc);
     let version: number;
     try {
-      version = store.writeMd(finalMd, `apply ${round.map(c => c.id).join(',')}`, { expectHash });
+      version = store.writeMd(finalMd, spec.note(), { expectHash });
     } catch (e) {
       if (e instanceof StaleError) return fail('stale', "design.md was edited during the round; the captain's edit is kept and the agent's changes were discarded");
       throw e;
     }
-    const final = parseDoc(finalMd);
-    const before = new Set(start.doc.questions.map(q => q.id));
-    const errored = new Set(workDoc.nodes.filter(isBlock).filter(b => b.error).map(b => `${b.kind}:${b.id}`));
-    return {
-      ok: true,
-      version,
-      diff: diffDocs(start.doc, final),
-      resolved,
-      questions: final.questions.filter(q => ids.has(q.for) && !before.has(q.id)),
-      collateral: collateralOf(run.lines),
-      errors: final.nodes
-        .filter(isBlock)
-        .filter(b => b.error && !errored.has(`${b.kind}:${b.id}`))
-        .map(b => `${b.kind}:${b.id} line ${b.error!.line}: ${b.error!.message}`),
-      timing: timing(),
-    };
+    return { ok: true, start, run, workDoc, version, final: parseDoc(finalMd), timing: timing() };
   } finally {
     rmSync(applyDir, { recursive: true, force: true });
     liveDirs.delete(applyDir);
     running.delete(store.dir);
   }
+}
+
+/** Blocks that newly fail to parse in `final`, as "kind:id line n: message". */
+export function newErrors(work: DesignDoc, final: DesignDoc): string[] {
+  const errored = new Set(work.nodes.filter(isBlock).filter(b => b.error).map(b => `${b.kind}:${b.id}`));
+  return final.nodes
+    .filter(isBlock)
+    .filter(b => b.error && !errored.has(`${b.kind}:${b.id}`))
+    .map(b => `${b.kind}:${b.id} line ${b.error!.line}: ${b.error!.message}`);
+}
+
+/** Applies up to 20 open comments in one agent run; see the file comment. */
+export async function applyRound(
+  store: DesignStore,
+  config: AgentConfig,
+  opts: RoundOpts & {
+    /** Called once the working copy is written, just before the agent starts: the round's comment ids and the working copy's path. */
+    onStart?(ids: string[], workPath: string): void;
+  } = {},
+): Promise<ApplyResult> {
+  let round: Comment[] = [];
+  let ids = new Set<string>();
+  let resolved: string[] = [];
+  const r = await workingRound(
+    store,
+    config,
+    {
+      skill: 'design-apply',
+      note: () => `apply ${round.map(c => c.id).join(',')}`,
+      prepare: start => {
+        const open = start.doc.comments.filter(c => c.status === 'open').sort(byTarget);
+        round = open.slice(0, MAX_COMMENTS);
+        const issues = checkDoc(start.doc);
+        const skillBytes = Buffer.byteLength(skillText('design-apply'));
+        while (round.length && skillBytes + Buffer.byteLength(roundPrompt(round, config.lang, issues)) > MAX_PROMPT_BYTES) round = round.slice(0, -1);
+        if (!open.length) return { stop: 'nothing' };
+        if (!round.length) return { stop: { ok: false, reason: 'contract', detail: `comment ${open[0]!.id} is too long for one prompt (${MAX_PROMPT_BYTES / 1024} KB)` } };
+        ids = new Set(round.map(c => c.id));
+        // The working copy: this round's comments marked applying, their old questions gone.
+        const workParts = start.doc.parts
+          .filter(p => !(p.type === 'question' && ids.has(p.question.for)))
+          .map((p): Part => (p.type === 'comment' && ids.has(p.comment.id) ? { type: 'comment', comment: { ...p.comment, status: 'applying' } } : p));
+        return { workMd: serializeDoc({ ...start.doc, parts: workParts }), prompt: roundPrompt(round, config.lang, issues) };
+      },
+      check: (work, end) => {
+        const v = validate(work, end, round);
+        resolved = v.resolved;
+        return v.problems;
+      },
+      finish: end => finish(end, round, resolved),
+    },
+    { ...opts, onStart: work => opts.onStart?.(round.map(c => c.id), work) },
+  );
+  if (!r.ok) return r;
+  if (!r.run || r.version === null || !r.final || !r.workDoc) {
+    return { ok: true, version: r.start.version, diff: new Map(), resolved: [], questions: [], collateral: [], errors: [], timing: r.timing };
+  }
+  const before = new Set(r.start.doc.questions.map(q => q.id));
+  return {
+    ok: true,
+    version: r.version,
+    diff: diffDocs(r.start.doc, r.final),
+    resolved,
+    questions: r.final.questions.filter(q => ids.has(q.for) && !before.has(q.id)),
+    collateral: collateralOf(r.run.lines),
+    errors: newErrors(r.workDoc, r.final),
+    timing: r.timing,
+  };
+}
+
+/**
+ * A chat round: the captain's message, with the selected element and the view, goes
+ * to the agent with a working copy of the whole design. A copy that comes back as it
+ * went out is an answer and makes no version; an edit goes through the same rules as
+ * an apply round (ids kept, comment markers untouched, only the design dir) and is
+ * committed as one version. src/chat.ts builds the prompt and keeps the log.
+ */
+export async function editRound(
+  store: DesignStore,
+  config: AgentConfig,
+  opts: RoundOpts & {
+    note: string;
+    /** The prompt, from the design at the start, or why it cannot fit in one. */
+    prompt(start: Snapshot): string | { tooLong: string };
+    /** Targets a delete-intent message may remove. */
+    deletable: string[];
+    onStart?(workPath: string): void;
+  },
+): Promise<(RoundOk | Fail) & { timing: Timing }> {
+  return workingRound(
+    store,
+    config,
+    {
+      skill: 'design-chat',
+      note: () => opts.note,
+      unchangedIsAnswer: true,
+      prepare: start => {
+        const prompt = opts.prompt(start);
+        if (typeof prompt !== 'string') return { stop: { ok: false, reason: 'contract', detail: prompt.tooLong } };
+        return { workMd: start.md, prompt };
+      },
+      check: (work, end) => [...markersKept(work, end), ...idProblems(work, end, opts.deletable)],
+      finish: end => assignIds(end).doc,
+    },
+    opts,
+  );
+}
+
+/** A chat edit leaves every comment and question marker as it was: answers go in the reply. */
+function markersKept(work: DesignDoc, end: DesignDoc): string[] {
+  const problems: string[] = [];
+  const key = (c: Comment) => `${c.id}|${c.status}|${c.target.join(' ')}|${c.text}`;
+  const endC = new Map(end.comments.map(c => [c.id, key(c)]));
+  for (const c of work.comments) if (endC.get(c.id) !== key(c)) problems.push(`comment ${c.id} was changed or removed`);
+  for (const c of end.comments) if (!work.comments.some(w => w.id === c.id)) problems.push(`comment ${c.id} was added; ask in the reply instead`);
+  const qkey = (q: Question) => `${q.id}|${q.for}|${q.text}`;
+  const endQ = new Set(end.questions.map(qkey));
+  for (const q of work.questions) if (!endQ.has(qkey(q))) problems.push(`question ${q.id || `for ${q.for}`} was changed or removed`);
+  if (end.questions.length > work.questions.length) problems.push('a question marker was added; ask in the reply instead');
+  return problems;
 }
 
 /** The contract checks (b) and (c) of the design-apply skill. */
@@ -557,10 +758,26 @@ function validate(work: DesignDoc, end: DesignDoc, round: Comment[]): { problems
   for (const q of work.questions) if (!end.questions.some(e => e.id === q.id)) problems.push(`question ${q.id} was removed`);
 
   // (b) no existing id is missing, unless a resolved comment asked for its element to go.
+  const deletable = round.filter(c => resolved.includes(c.id) && DELETE_INTENT.test(c.text)).flatMap(c => c.target);
+  problems.push(...idProblems(work, end, deletable));
+
+  // A removed marker must come with a change where the comment points (or in a view linked to it).
+  const diff = diffDocs(work, end);
+  const changed = new Set([...diff.keys()].map(blockOf));
+  for (const id of resolved) {
+    const c = round.find(x => x.id === id)!;
+    const scope = c.target.flatMap(t => [t, ...relatedOf(work, t)]).map(blockOf);
+    if (c.target.length ? !scope.some(b => changed.has(b)) : diff.size === 0) problems.push(`${id}'s marker was removed but nothing it points at changed`);
+  }
+  return { problems, resolved };
+}
+
+/** Ids the agent removed or renamed (edge and relation ids aside: they follow their endpoints), unless `deletable` covers them. */
+function idProblems(work: DesignDoc, end: DesignDoc, deletable: string[]): string[] {
+  const problems: string[] = [];
   // Edge and relation ids are derived from their endpoints, so rewiring changes them.
   const after = targetsOf(end);
   const broken = new Set(end.nodes.filter(isBlock).filter(b => b.error).map(b => `${b.kind}:${b.id}`));
-  const deletable = round.filter(c => resolved.includes(c.id) && DELETE_INTENT.test(c.text)).flatMap(c => c.target);
   // A block the agent broke hides its ids from targetsOf: its old ids must still be in its text.
   const workTargets = [...targetsOf(work).keys()];
   for (const b of end.nodes.filter(isBlock)) {
@@ -579,16 +796,7 @@ function validate(work: DesignDoc, end: DesignDoc, round: Comment[]): { problems
     if (deletable.some(d => t === d || t.startsWith(`${d}.`) || t.startsWith(`${d}@`))) continue;
     problems.push(`${t} was removed or renamed`);
   }
-
-  // A removed marker must come with a change where the comment points (or in a view linked to it).
-  const diff = diffDocs(work, end);
-  const changed = new Set([...diff.keys()].map(blockOf));
-  for (const id of resolved) {
-    const c = round.find(x => x.id === id)!;
-    const scope = c.target.flatMap(t => [t, ...relatedOf(work, t)]).map(blockOf);
-    if (c.target.length ? !scope.some(b => changed.has(b)) : diff.size === 0) problems.push(`${id}'s marker was removed but nothing it points at changed`);
-  }
-  return { problems, resolved };
+  return problems;
 }
 
 /** The validated working copy, made ready to commit: comments with a question back to open, resolved ones kept as applied, new elements given ids. */
@@ -620,7 +828,7 @@ function finish(end: DesignDoc, round: Comment[], resolved: string[]): DesignDoc
   return assignIds(doc).doc;
 }
 
-function collateralOf(lines: string[]): string[] {
+export function collateralOf(lines: string[]): string[] {
   const out = new Set<string>();
   for (const l of lines) {
     const m = /^\s*(?:[-*]\s*)?`?collateral:\s*`?([^\s`]+)/i.exec(l);

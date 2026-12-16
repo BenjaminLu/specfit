@@ -147,6 +147,28 @@ switch (mode) {
     console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Done.\ncollateral: openapi:api#postBookings' }] } }));
     console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Done.\ncollateral: openapi:api#postBookings' }));
     break;
+  case 'chat-answer':
+    // A chat question: a plain-text reply that names elements, one of them not in the design. No edit.
+    await step();
+    console.log('`openapi:api#postBookings` 牽動 `sequence:booking#m4` 和 flow:user-booking#submit。');
+    console.log('openapi:api#nope 不在設計裡。');
+    console.log('**呼叫點**：`sequence:booking#m4`（`App → Booking API: POST /bookings`）。');
+    break;
+  case 'chat-edit': {
+    // A chat edit in Claude's stream-json shape: steps as tool calls, the reply as the result.
+    const say = (o: unknown) => console.log(JSON.stringify(o));
+    const tool = (name: string) => say({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input: { file_path: `/x/${file}` } }] } });
+    say({ type: 'system', subtype: 'init', model: 'fake' });
+    tool('Read');
+    await step();
+    write(editM4(read()));
+    tool('Edit');
+    await step();
+    const reply = '`sequence:booking#m4` 先確認名額，滿了回 409。\ncollateral: openapi:api#postBookings';
+    say({ type: 'assistant', message: { content: [{ type: 'text', text: reply }] } });
+    say({ type: 'result', subtype: 'success', is_error: false, result: reply });
+    break;
+  }
   default:
     throw new Error(`unknown FAKE_AGENT ${mode}`);
 }

@@ -1,0 +1,4 @@
+#!/bin/sh
+# The page suite's stand-in for `claude`: tests/fake-agent.ts under the name the page
+# knows, so its model menu and head read "Claude Code". Never the real CLI.
+exec bun "$(dirname "$0")/../fake-agent.ts" "$@"

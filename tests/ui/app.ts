@@ -60,8 +60,12 @@ export async function open(page: Page, app: App, hash = 'sequence', query = '') 
 export const el = (page: Page, target: string) => page.locator(`.pane.show [data-eid="${target}"]`);
 export const doc = async (app: App) => (await (await fetch(`${app.url}/api/doc`)).json()) as { version: number; history: { v: number; note: string }[] };
 
-/** Points design/specfit.json at tests/fake-agent.ts in `mode`; env goes on the command line through env(1). */
+/**
+ * Points design/specfit.json at tests/fake-agent.ts in `mode`, through tests/bin/claude so
+ * the page takes it for Claude Code (its models, `--model`); env goes on the command line
+ * through env(1).
+ */
 export function useFake(app: App, mode: string, env: Record<string, string> = {}, extra: Record<string, unknown> = {}) {
-  const command = ['env', `FAKE_AGENT=${mode}`, ...Object.entries(env).map(([k, v]) => `${k}=${v}`), 'bun', join(here, '..', 'fake-agent.ts')];
+  const command = ['env', `FAKE_AGENT=${mode}`, ...Object.entries(env).map(([k, v]) => `${k}=${v}`), join(here, '..', 'bin', 'claude'), '--restricted'];
   writeFileSync(join(app.dir, '..', 'specfit.json'), JSON.stringify({ agent: { command, loginHint: 'claude, then /login', ...extra } }));
 }

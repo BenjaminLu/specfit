@@ -7,6 +7,8 @@
 // strip with the agent's latest line, the views redrawn from the agent's working copy
 // as a marked preview (comment mode stays on; new comments wait for the next round),
 // then the committed version with its marks, ghosts and changes, or the reason it failed.
+// A chat message (ui/chat.ts, `A`) is the same kind of round: the edit pill and the
+// live preview while it runs, the conversation for its steps and its reply.
 
 import { isBlock, type ApiBlock, type ErdBlock, type FlowBlock, type SeqBlock } from '../src/model.ts';
 import type { Issue } from '../src/check.ts';
@@ -26,11 +28,12 @@ import {
   renderModeBar,
   setCommenting,
 } from './comment-mode.ts';
+import { curAgent, failureHTML, initChat, liveLine, loadChat, openChat, renderCtx, type RoundFailure } from './chat.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { setLang, T, Tf } from './i18n.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
-import { api, DIAGRAM, fullLabel, hooks, noteText, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type DocView, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
+import { api, counters, DIAGRAM, fullLabel, hooks, noteText, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type ChatRound, type DocView, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
 import { $, $$, copyText, esc, reduced, store, toast } from './util.ts';
 import { fillSignatures, copyStore, renderApiBlock, resetApiStore } from './views/api.ts';
 import { renderBlocks } from './views/common.ts';
@@ -60,7 +63,7 @@ function skeleton(d: DocView): string {
   </div>
   <div class="status" id="status"></div>
   <div class="actions">
-    <button class="btn agentbtn" id="btnAgent" title="${esc(T('Chat with the agent', '和 agent 對話'))}">✳ Agent</button>
+    <button class="btn agentbtn" id="btnAgent" title="${esc(T('Chat with the agent (A)', '和 agent 對話（A）'))}">✳ Agent</button>
     <button class="btn" id="btnComment" title="${esc(T('Comment mode (C)', '評論模式（C）'))}">✎ ${T('Comment', '評論')} <kbd>C</kbd></button>
     <button class="btn primary" id="btnApply" title="${esc(T('Hand the open comments to the agent (⇧A)', '把待套用的評論一次交給 agent（⇧A）'))}"><span class="bl">${T('Apply comments', '套用評論')}</span> <span class="count" id="applyCount"></span> <kbd>⇧A</kbd></button>
     <button class="btn" id="btnExport" title="${esc(T('Export (E)', '匯出（E）'))}">${T('Export', '匯出')} <kbd>E</kbd></button>
@@ -105,6 +108,10 @@ function skeleton(d: DocView): string {
     <button class="tab" data-tab="changes">${T('This round', '本輪改動')} <span class="tc" id="tcChanges">0</span></button>
   </div>
   <div class="side-body" id="sideBody"></div>
+  <div class="composer" id="composer" hidden>
+    <div class="ctxchips" id="ctxChips"></div>
+    <div class="cbox"><textarea id="chatIn" rows="1" aria-label="${esc(T('Chat with the agent', '和 agent 對話'))}"></textarea><button class="send" id="chatSend" aria-label="${esc(T('Send', '送出'))}" title="${esc(T('Send (Enter)', '送出（Enter）'))}">↑</button></div>
+  </div>
 </aside>`;
 }
 
@@ -128,6 +135,7 @@ function overlays(): string {
     <dt><kbd>C</kbd></dt><dd>${T('Comment mode on / off', '進入 / 離開評論模式')}</dd>
     <dt><kbd>Enter</kbd></dt><dd>${T('Save the comment (<kbd>⇧</kbd><kbd>Enter</kbd> for a new line)', '儲存評論（<kbd>⇧</kbd><kbd>Enter</kbd> 換行）')}</dd>
     <dt><kbd>Esc</kbd></dt><dd>${T('Cancel typing; again to leave comment mode', '取消輸入；再按一次離開評論模式')}</dd>
+    <dt><kbd>A</kbd></dt><dd>${T('Chat with the agent', '和 agent 對話')}</dd>
     <dt><kbd>⇧</kbd><kbd>A</kbd></dt><dd>${T('Apply the comments', '套用評論')}</dd>
     <dt><kbd>Z</kbd> / <kbd>⇧</kbd><kbd>Z</kbd></dt><dd>${T('Undo / redo a version', '撤銷 / 重做一版')}</dd>
     <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>${T('Prose · Flow · Sequence · ER · API', '原文 · 流程 · Sequence · ER · API')}</dd>
@@ -483,7 +491,7 @@ function renderTop(): void {
   const openN = openComments().length;
   $('#applyCount').textContent = openN ? String(openN) : '';
   const ab = $<HTMLButtonElement>('#btnApply');
-  ab.disabled = !!S.round;
+  ab.disabled = !!(S.round || S.chat);
   $('.bl', ab).textContent = S.round ? T('Applying…', '套用中…') : T('Apply comments', '套用評論');
   const st = $('#status');
   const cb = $<HTMLButtonElement>('#btnComment');
@@ -748,7 +756,7 @@ function jumpTo(t: string): void {
 
 function editProse(el: HTMLElement): void {
   if (UI.commenting || S.preview || UI.editingProse) return;
-  if (S.round) return toast(T('The agent is applying; edit the text when the round ends', 'agent 套用中，這一輪結束再改字'));
+  if (S.round || S.chat) return toast(T('The agent is working; edit the text when the round ends', 'agent 正在處理，這一輪結束再改字'));
   const id = el.dataset.prose!;
   const before = el.textContent ?? '';
   UI.editingProse = id;
@@ -815,6 +823,11 @@ async function reload(before?: DocView | null): Promise<void> {
       // The server's word on the round wins: one that ended while the stream was down ends here too.
       if (d.apply) beginRound({ ...d.apply, lines: S.round?.lines.length ? S.round.lines : d.apply.lines });
       else if (S.round) endRound();
+      if (d.chat) beginChat({ ...d.chat, lines: S.chat?.lines.length ? S.chat.lines : d.chat.lines });
+      else if (S.chat) {
+        endChat();
+        void loadChat();
+      }
       if (S.live) S.live = { ...d, doc: S.live.doc, issues: S.live.issues, diff: S.live.diff, related: S.live.related };
       if (prev && d.version !== prev.version) {
         UI.verFlip = true;
@@ -844,20 +857,44 @@ function listen(): void {
     });
     const on = <D>(event: string, fn: (d: D) => void) =>
       es!.addEventListener(event, e => {
-        applyEvents++;
+        counters.events++;
         try {
           fn(JSON.parse((e as MessageEvent<string>).data) as D);
         } catch (err) {
           console.warn(`specfit: bad ${event} event`, err);
         }
       });
-    on<{ ids: string[]; known: string[]; at: string }>('apply:start', d => beginRound({ ids: d.ids, known: d.known, at: d.at, lines: S.round?.lines ?? [] }));
+    on<{ ids: string[]; known: string[]; at: string }>('apply:start', d => {
+      beginRound({ ids: d.ids, known: d.known, at: d.at, lines: S.round?.lines ?? [] });
+      void loadChat();
+    });
     on<{ line: string }>('apply:line', d => {
       if (!S.round) return;
       S.round.lines = [...S.round.lines, d.line].slice(-40);
       showLine(d.line);
+      liveLine(d.line);
     });
     on<LivePreview>('apply:preview', showLive);
+    on<Omit<ChatRound, 'lines'>>('chat:start', d => {
+      beginChat({ ...d, lines: S.chat?.lines ?? [] });
+      void loadChat();
+    });
+    on<{ line: string }>('chat:line', d => {
+      if (!S.chat) return;
+      S.chat.lines = [...S.chat.lines, d.line].slice(-40);
+      liveLine(d.line);
+    });
+    on<LivePreview>('chat:preview', showLive);
+    on<Parameters<typeof onChatDone>[0]>('chat:done', d => {
+      clearTimeout(t);
+      onChatDone(d);
+    });
+    on<ApplyError>('chat:error', d => {
+      clearTimeout(t);
+      onChatError(d);
+    });
+    // The agent or its model changed (the menu, or a specfit.json edited by hand): the head and the pill follow.
+    es.addEventListener('config', () => void reload());
     on<Parameters<typeof onApplyDone>[0]>('apply:done', d => {
       clearTimeout(t);
       onApplyDone(d);
@@ -925,7 +962,7 @@ function showLine(l: string, animate = true): void {
 /** The edit pill and canvas outline while a round runs; it says so once the views show the agent's working copy. */
 function renderPill(): void {
   const p = $('#editPill');
-  const on = !!S.round && !S.preview;
+  const on = !!(S.round || S.chat) && !S.preview;
   $('#stage').classList.toggle('editing', on);
   if (!on) {
     p.hidden = true;
@@ -937,7 +974,7 @@ function renderPill(): void {
   const n = S.live ? Object.keys(S.live.diff).length : 0;
   const html = S.live
     ? `<span class="spin"></span><b>${T('Preview: the agent is editing', '預覽：agent 正在改')}</b><span class="sp2"></span><span class="f">${esc(T(`${n} change${n === 1 ? '' : 's'} so far · not saved yet`, `目前 ${n} 處改動 · 還沒存`))}</span>`
-    : `<span class="spin"></span><b>${esc(Tf('{a} is editing', '{a} 正在修改', { a: S.data?.config.agentName ?? 'agent' }))}</b><span class="sp2"></span><span class="f">design.md</span>`;
+    : `<span class="spin"></span><b>${esc(Tf('{a} is editing', '{a} 正在修改', { a: curAgent().label }))}</b><span class="sp2"></span><span class="f">design.md</span>`;
   if (p.dataset.html !== html) {
     p.innerHTML = html;
     p.dataset.html = html;
@@ -951,37 +988,7 @@ function showApplyMsg(html: string | null): void {
   m.innerHTML = html ? `<span>${html}</span><button class="btn sm" data-msg-close>${T('Got it', '知道了')}</button>` : '';
 }
 
-interface ApplyError {
-  reason: 'stale' | 'contract' | 'agent' | 'timeout' | 'notLoggedIn' | 'missingCli' | 'internal';
-  detail: string;
-  loginHint: string;
-  agent: string;
-}
-
-function failureHTML(e: ApplyError): string {
-  const d = `<span class="detail">${esc(e.detail)}</span>`;
-  const cli = esc(e.agent);
-  const login = `<code>${esc(e.loginHint)}</code>`;
-  switch (e.reason) {
-    case 'stale':
-      return T(
-        "You changed design.md during the round: your edit is kept, and the agent's changes were set aside. The comments are open again; press ⇧A to run them on your version.",
-        '你在這一輪進行中改了 design.md：你的修改保留了，agent 這一輪的改動沒有用。評論回到待套用，按 ⇧A 在你的版本上重跑。',
-      );
-    case 'notLoggedIn':
-      return Tf('{cli} is not logged in. Log in yourself in a terminal: {login}, then press ⇧A again.', '{cli} 沒有登入。請自己在終端機登入：{login}，再按一次 ⇧A。', { cli, login });
-    case 'missingCli':
-      return Tf('{cli} was not found. Install it and log in ({login}), or set agent.command in design/specfit.json.', '找不到 {cli}。安裝後登入（{login}），或在 design/specfit.json 設定 agent.command。', { cli, login });
-    case 'timeout':
-      return Tf("The agent took too long and was stopped; design.md is unchanged. {d}", 'agent 太久沒做完，已經停掉，design.md 沒變。{d}', { d });
-    case 'contract':
-      return Tf("The agent did not follow the rules, so the round was undone; design.md is unchanged. {d}", 'agent 沒照規則改，這一輪退回了，design.md 沒變。{d}', { d });
-    case 'agent':
-      return Tf('The agent stopped with an error; design.md is unchanged. {d}', 'agent 中途出錯，design.md 沒變。{d}', { d });
-    default:
-      return Tf('Specfit hit an error and stopped the round; design.md is unchanged. {d}', 'Specfit 出錯，這一輪停了，design.md 沒變。{d}', { d });
-  }
-}
+type ApplyError = RoundFailure;
 
 function beginRound(r: Round): void {
   const fresh = !S.round;
@@ -1005,8 +1012,21 @@ function endRound(): void {
   renderModeBar();
 }
 
-/** Counts round events from the stream, so a late POST answer cannot restart a round that already ended. */
-let applyEvents = 0;
+/** A chat message started: the pill, the outline and the working turn in the conversation. */
+function beginChat(r: ChatRound): void {
+  const fresh = !S.chat;
+  S.chat = { ...r, lines: [...r.lines] };
+  if (fresh) closeExport();
+  renderTop();
+  renderSide();
+  renderPill();
+  requestAnimationFrame(renderOverlay);
+}
+
+function endChat(): void {
+  S.chat = null;
+  S.live = null;
+}
 
 let liveT: ReturnType<typeof setTimeout> | undefined;
 let livePending: LivePreview | null = null;
@@ -1018,7 +1038,7 @@ function showLive(p: LivePreview): void {
     liveT = undefined;
     const lp = livePending;
     livePending = null;
-    if (!lp || !S.round || !S.data) return;
+    if (!lp || !(S.round || S.chat) || !S.data) return;
     S.live = { ...S.data, ...lp };
     // The side panel is built from S.data alone: redrawing it would only cost the captain a half-typed edit and the scroll.
     if (!S.preview) renderAll({ side: false });
@@ -1029,14 +1049,15 @@ function showLive(p: LivePreview): void {
 async function startApply(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version to apply', '預覽中不能套用，先回到目前版本'));
   if (S.round) return toast(T('This round is still running; new comments wait for the next one', '這一輪還在跑，新評論會排進下一輪'));
+  if (S.chat) return toast(T('The agent is answering in the chat; apply when it is done', 'agent 正在回覆對話，等它結束再套用'));
   if (!openComments().length) return toast(T('No comment to apply — press C and circle an element', '沒有待套用的評論 — 按 C 圈一個元素留言'));
   if (S.data?.config.unrestricted) toast(T('The agent command has no --restricted: it can reach past the design folder', 'agent 指令沒有 --restricted：它能碰到設計資料夾以外的檔案'));
   closePopover();
-  const seen = applyEvents;
+  const seen = counters.events;
   try {
     const r = await api<{ ids: string[]; known: string[] }>('POST', '/api/apply');
     // The stream usually says so first; a round that already ended (a missing CLI) must not come back.
-    if (applyEvents === seen && r.ids.length) beginRound({ ids: r.ids, known: r.known, at: new Date().toISOString(), lines: [] });
+    if (counters.events === seen && r.ids.length) beginRound({ ids: r.ids, known: r.known, at: new Date().toISOString(), lines: [] });
   } catch (e) {
     toast(Tf('Apply did not start: {m}', '套用沒有開始：{m}', { m: (e as Error).message }));
     await reload();
@@ -1047,7 +1068,9 @@ function onApplyDone(r: { version: number; resolved: string[]; questions: unknow
   const before = S.data;
   endRound();
   const n = Object.keys(r.diff).length;
-  UI.side = n ? 'changes' : 'comments';
+  // In the chat, the round shows in the conversation; elsewhere, the tab that shows what it did.
+  if (UI.side !== 'chat') UI.side = n ? 'changes' : 'comments';
+  void loadChat();
   void reload(before).then(() => {
     const k = r.resolved.length;
     if (n) toast(T(`v${r.version} · applied ${k} comment${k === 1 ? '' : 's'} · ${n} change${n === 1 ? '' : 's'}`, `v${r.version} · 套用 ${k} 則評論 · ${n} 處改動`), 'ok');
@@ -1063,7 +1086,25 @@ function onApplyDone(r: { version: number; resolved: string[]; questions: unknow
 function onApplyError(e: ApplyError): void {
   endRound();
   showApplyMsg(failureHTML(e));
+  void loadChat();
   void reload();
+}
+
+function onChatDone(d: { line: { version?: number | null; changes?: { kind: string }[] }; version: number | null }): void {
+  const before = S.data;
+  endChat();
+  void loadChat();
+  void reload(before).then(() => {
+    const n = d.line.changes?.length ?? 0;
+    if (d.version) toast(T(`v${d.version} · ${n} change${n === 1 ? '' : 's'}`, `v${d.version} · ${n} 處改動`), 'ok');
+  });
+}
+
+function onChatError(e: ApplyError): void {
+  endChat();
+  void loadChat();
+  void reload();
+  if (UI.side !== 'chat') toast(T('The agent could not finish your message — see Chat', 'agent 沒有完成你的訊息 — 在「對話」'));
 }
 
 function copyFrom(btn: HTMLElement): void {
@@ -1081,7 +1122,7 @@ function copyFrom(btn: HTMLElement): void {
 function wire(): void {
   $('#btnComment').onclick = () => setCommenting(!UI.commenting);
   $('#btnApply').onclick = () => void startApply();
-  $('#btnAgent').onclick = () => setSide('chat');
+  $('#btnAgent').onclick = () => openChat();
   $('#btnExport').onclick = openExport;
   $('#btnClearMarks').onclick = clearMarks;
   $('#applyMsg').addEventListener('click', e => {
@@ -1194,6 +1235,7 @@ function wire(): void {
     if (el && !S.preview) {
       UI.sel = el.dataset.eid!;
       markSel();
+      renderCtx();
     }
     if (el && relatedOf(el.dataset.eid!).length) {
       clearTimeout(relT);
@@ -1219,6 +1261,7 @@ function wire(): void {
     if (e.key === 'Escape' && UI.sel && !UI.verOpen && !S.preview && !popOpen() && !UI.commenting && !UI.pinned && $('#help').hidden && !exportOpen()) {
       UI.sel = null;
       markSel();
+      renderCtx();
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1249,7 +1292,11 @@ function wire(): void {
       e.preventDefault();
       return;
     }
-    // `a` stays free: it opens the agent chat once that arrives.
+    if (k === 'a') {
+      openChat();
+      e.preventDefault();
+      return;
+    }
     if (k === 'A') return void startApply();
     if (k === 'e' || k === 'E') {
       openExport();
@@ -1299,17 +1346,20 @@ async function boot(): Promise<void> {
   root.innerHTML = skeleton(d);
   document.body.insertAdjacentHTML('beforeend', overlays());
   for (const v of VIEWS) panes[v.id] = $(`.pane[data-view="${v.id}"]`);
-  Object.assign(hooks, { renderAll, renderTop, renderCoach, renderSide, renderOverlay, jumpTo, switchView, reload, setSide, clearRel });
+  Object.assign(hooks, { renderAll, renderTop, renderCoach, renderSide, renderOverlay, jumpTo, switchView, reload, setSide, clearRel, renderPill, markSel, beginChat });
   UI.coachOff = store.get('sf-hint') === 'off';
   UI.view = viewFromHash() ?? UI.view;
   wire();
   initCommentMode(scheduleRel);
   initSide();
+  initChat();
   enableTableDrag(() => {
     renderPane('er');
     applyZoom('er');
   });
   if (d.apply) S.round = { ...d.apply };
+  if (d.chat) S.chat = { ...d.chat };
+  await loadChat();
   switchView(UI.view, true);
   renderAll();
   if (S.round) tickRound();
