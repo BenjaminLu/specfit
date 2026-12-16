@@ -340,6 +340,7 @@ function autosize(): void {
 const phone = () => matchMedia('(max-width: 860px)').matches;
 
 export function openChat(focus = true): void {
+  hooks.setMax(false);
   UI.side = 'chat';
   renderSide();
   if (phone()) $('.side').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });

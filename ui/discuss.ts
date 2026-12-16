@@ -3,6 +3,9 @@
 // become comment drafts. The server owns the discussion (`S.disc`, GET api/discuss and the
 // `discuss` event); what the person has picked or typed and not sent yet is kept here, by
 // question, so a redraw never loses it. Nothing here changes the design before 加入.
+//
+// While the middle has the whole window (UI.max), the question at hand is in a strip under it
+// (`renderStrip`): another drawing of the same state, with the same handlers.
 
 import type { DiscussState } from '../src/discuss/controller.ts';
 import type { Answer, Decision, Discussion } from '../src/discuss/log.ts';
@@ -84,6 +87,8 @@ let hover: string[] | null = null;
 let follow = false;
 /** The tab is being redrawn: a focus put back is not the person's. */
 let drawing = false;
+/** The strip is down to one line. */
+let folded = false;
 let composing = false;
 let events = 0;
 
@@ -95,6 +100,16 @@ const usable = () => !sending && !!S.disc && (!S.disc.busy || (from !== null && 
 /** In an old version or the agent's working copy, an element it lacks may well be in the design. */
 const known = (t: string) => REG.has(t) || (!!(S.preview || S.live) && SEEN.has(t));
 const phone = () => matchMedia('(max-width: 860px)').matches;
+/** The questions are beside or under the middle, so it can follow them; on a phone they are further down the page. */
+const beside = () => UI.max || !phone();
+/** The question at hand: what the person turned to, else the first open one. */
+const atHand = () => {
+  const open = openOf(disc());
+  return open.find(x => x.question.id === opened?.q) ?? open[0];
+};
+/** The strip is there as long as the round is: to answer, or while the agent works on the next. */
+const stripOn = () => UI.max && S.disc?.state === 'ready' && !restart && !(disc()?.drafts && !back) && !!disc() && (!!atHand() || S.disc.busy || sending || !!S.disc.error);
+const showing = () => UI.side === 'discuss' || stripOn();
 
 /** The answer to send for a question, or null when there is none yet. */
 function answerOf(x: Decision): Answer | null {
@@ -144,18 +159,19 @@ export function takeDiscuss(next: DiscussState): void {
     const n = open.filter(x => !were.has(x.question.id)).length;
     $('#discSay').textContent = `${T(`New questions: ${n}`, `新的問題 ${n} 題`)}${T(': ', '：')}${first.question.title}`;
   }
-  if (UI.side !== 'discuss') return;
+  if (UI.max && prev && same && !open.length && !next.busy && !next.error && !d?.drafts && (prev.busy || were.size)) toast(T('Nothing is left to ask · D opens the discussion', '都談完了 · 按 D 回到討論'));
   renderSide();
+  if (!showing()) return;
   if (!first || !prev) return;
   const focus = follow;
   follow = false;
   if (typing()) return;
-  if (focus && document.activeElement === document.body) $(`.dq-t[data-q="${CSS.escape(first.question.id)}"]`)?.focus({ preventScroll: true });
+  if (focus && document.activeElement === document.body) $(`${UI.max ? '.dstrip' : '.side'} .dq-t[data-q="${CSS.escape(first.question.id)}"]`)?.focus({ preventScroll: true });
   const card = $(`.dq[data-q="${CSS.escape(first.question.id)}"]`);
   if (first === open[0]) $('#sideBody').scrollTop = 0;
-  else if (!phone()) card?.scrollIntoView({ block: 'nearest' });
+  else if (beside()) card?.scrollIntoView({ block: 'nearest' });
   // The view stays when the person has gone to look at something else meanwhile.
-  if (!phone() && !S.preview && !UI.commenting && !popOpen() && where() === seat) look(first.question.targets);
+  if (beside() && !S.preview && !UI.commenting && !popOpen() && where() === seat) look(first.question.targets);
 }
 
 export async function loadDiscuss(): Promise<void> {
@@ -186,16 +202,16 @@ function turnTo(id: string): void {
   const q = disc()?.decisions.find(x => x.question.id === id)?.question;
   if (!q || opened?.q === id) return;
   opened = { q: id, targets: q.targets };
-  if (!phone() && !S.preview) look(q.targets);
+  if (beside() && !S.preview) look(q.targets);
   lightDiscuss();
 }
 
 /** Lights up what the person points at, else what they opened, else what the first open question is about. */
 export function lightDiscuss(): void {
-  if (UI.side !== 'discuss') hover = null;
+  if (!showing()) hover = null;
   const open = openOf(disc());
   const q = opened?.q ? open.find(x => x.question.id === opened!.q) : undefined;
-  UI.lit = UI.side !== 'discuss' || restart ? [] : (hover ?? q?.question.targets ?? opened?.targets ?? (disc()?.drafts && !back ? [] : open[0]?.question.targets) ?? []);
+  UI.lit = !showing() || restart ? [] : (hover ?? q?.question.targets ?? opened?.targets ?? (disc()?.drafts && !back ? [] : open[0]?.question.targets) ?? []);
   hooks.renderLit();
 }
 
@@ -335,6 +351,16 @@ function click(b: HTMLElement, byKey = false): void {
       Object.assign(my(id), { pick: { key: o.key, label: o.label }, byHand: false, skip: false });
       break;
     }
+    case 'prev':
+    case 'next': {
+      const open = openOf(d);
+      const to = open[open.indexOf(atHand()!) + (a === 'next' ? 1 : -1)];
+      if (to) turnTo(to.question.id);
+      break;
+    }
+    case 'fold':
+      folded = !folded;
+      break;
     case 'skip':
       my(id).skip = !my(id).skip;
       break;
@@ -453,23 +479,31 @@ function talkHTML(d: Discussion, id: string): string {
     .join('');
 }
 
+/** The options and the field for one's own answer. */
+function optionsHTML(x: Decision): string {
+  const q = x.question;
+  const a = answerOf(x);
+  const id = esc(q.id);
+  const byHand = !!a && 'own' in a;
+  return `<div class="dopts" role="radiogroup" aria-label="${esc(q.question)}">${q.options
+      .map(
+        (o, i) =>
+          `<button class="dopt" role="radio" aria-checked="${!!a && 'pick' in a && a.pick === o.key}" data-disc="pick" data-q="${id}" data-o="${esc(o.key)}" data-f="${esc(`pick/${q.id}/${o.key}`)}"><i></i><b>${esc(o.label)}${i ? '' : `<span class="drec">${T('Suggested', '建議')}</span>`}</b><small>${esc(o.consequence)}</small></button>`,
+      )
+      .join('')}
+      <label class="dopt own${byHand ? ' on' : ''}"><i></i><input data-own="${id}" data-f="${esc(`own/${q.id}`)}" value="${esc(mine.get(q.id)?.own ?? '')}" placeholder="${esc(T('None of these. My own answer…', '都不是，我自己寫…'))}" aria-label="${esc(T('Write your own answer', '自己寫答案'))}"></label></div>`;
+}
+
 function questionHTML(d: Discussion, x: Decision): string {
   const q = x.question;
   const m = mine.get(q.id);
   const a = answerOf(x);
   const id = esc(q.id);
   const skip = !!m?.skip;
-  const byHand = !!a && 'own' in a;
   const off = usable() ? '' : ' disabled';
   return `<div class="dq${a && !skip ? ' done' : ''}${skip ? ' skip' : ''}${fresh(`${d.id}/${q.id}/${q.question}`)}" data-q="${id}">${locHTML(q.targets, `data-q="${id}"`, `loc/${q.id}`)}<p class="dwhy">${esc(q.why)}</p><button class="dq-t" data-disc="loc" data-q="${id}" data-f="${esc(`title/${q.id}`)}" title="${esc(T('Show this in the diagram', '在圖上看這個地方'))}">${esc(q.question)}</button>
     ${talkHTML(d, q.id)}
-    <div class="dopts" role="radiogroup" aria-label="${esc(q.question)}">${q.options
-      .map(
-        (o, i) =>
-          `<button class="dopt" role="radio" aria-checked="${!!a && 'pick' in a && a.pick === o.key}" data-disc="pick" data-q="${id}" data-o="${esc(o.key)}" data-f="${esc(`pick/${q.id}/${o.key}`)}"><i></i><b>${esc(o.label)}${i ? '' : `<span class="drec">${T('Suggested', '建議')}</span>`}</b><small>${esc(o.consequence)}</small></button>`,
-      )
-      .join('')}
-      <label class="dopt own${byHand ? ' on' : ''}"><i></i><input data-own="${id}" data-f="${esc(`own/${q.id}`)}" value="${esc(m?.own ?? '')}" placeholder="${esc(T('None of these. My own answer…', '都不是，我自己寫…'))}" aria-label="${esc(T('Write your own answer', '自己寫答案'))}"></label></div>
+    ${optionsHTML(x)}
     ${m?.asking ? `<div class="dask"><input data-ask-about="${id}" data-f="${esc(`asked/${q.id}`)}" value="${esc(m.ask)}" placeholder="${esc(T('What do you want to understand first? Enter to send', '想先弄懂什麼？Enter 送出'))}" aria-label="${esc(T('Ask the agent first', '先問 agent'))}"></div>` : ''}
     <div class="dq-f"><button class="lnk" data-disc="ask" data-q="${id}" data-f="${esc(`ask/${q.id}`)}"${off}>${T('Ask about this first…', '我想先問…')}</button><button class="lnk" data-disc="skip" data-q="${id}" data-f="${esc(`skip/${q.id}`)}">${skip ? T('Discuss it after all', '還是要談') : T('Skip for now', '先跳過')}</button></div></div>`;
 }
@@ -544,6 +578,11 @@ export function discussHTML(): string {
   return h;
 }
 
+function sendHTML(open: Decision[]): string {
+  const n = open.filter(answerOf).length;
+  return btn('send', `${T('Send round', '送出這一輪')} ${n}/${open.length}`, 'btn primary', n ? '' : 'disabled');
+}
+
 export function discussFootHTML(): string {
   const s = S.disc;
   const d = s?.discussion;
@@ -555,48 +594,104 @@ export function discussFootHTML(): string {
   }
   if (!usable()) return `${quiet}<span class="sp"></span>${s.busy ? btn('stop', T('Stop', '停止')) : ''}`;
   const open = openOf(d);
-  const n = open.filter(answerOf).length;
   const w = waiting(d);
   const go = open.length
-    ? btn('send', `${T('Send round', '送出這一輪')} ${n}/${open.length}`, 'btn primary', n ? '' : 'disabled')
+    ? sendHTML(open)
     : s.error
       ? ''
       : btn('retry', T('Continue', '繼續'));
   return `${go}<span class="sp"></span>${btn('draft', `${T('Turn into comments', '整理成評論')}${w ? ` (${w})` : ''}`, `btn${open.length ? '' : ' primary'}`, w ? '' : 'disabled')}`;
 }
 
+/** Draws `root` again. What is being typed there keeps its text and its caret; returns the field, and where it was. */
+function redraw(root: HTMLElement, draw: () => void): { field: HTMLElement; y: number } | null {
+  const was = document.activeElement as HTMLInputElement | null;
+  const key = was && root.contains(was) ? was.dataset.f : undefined;
+  const caret = key && was!.matches('input,textarea') ? ([was!.selectionStart, was!.selectionEnd] as const) : null;
+  const y = key ? was!.getBoundingClientRect().top : 0;
+  draw();
+  const now = key ? $<HTMLInputElement>(`[data-f="${CSS.escape(key)}"]`, root) : null;
+  if (now && now !== document.activeElement) {
+    drawing = true;
+    now.focus({ preventScroll: true });
+    drawing = false;
+    if (caret) now.setSelectionRange(...caret);
+  }
+  return now && caret ? { field: now, y } : null;
+}
+
 let drawn = '';
 
-/** Draws the tab. What is being typed keeps its text, its caret and its place on the screen. */
+/** Draws the tab; the field being typed in also keeps its place on the screen. */
 export function renderDiscuss(entered: boolean): void {
   const body = $('#sideBody');
   // Replacing the field would cut off a Chinese or Japanese word being composed; it is drawn when that ends.
   if (composing && !entered) return;
   const html = discussHTML();
   const foot = discussFootHTML();
-  if (entered || html !== drawn || foot !== $('#discFoot').dataset.html) {
-    const was = document.activeElement as HTMLInputElement | null;
-    const key = was?.closest('.side') ? was.dataset.f : undefined;
-    const caret = key && was!.matches('input,textarea') ? ([was!.selectionStart, was!.selectionEnd] as const) : null;
-    const y = key ? was!.getBoundingClientRect().top : 0;
-    const top = entered ? 0 : body.scrollTop;
+  if (!entered && html === drawn && foot === $('#discFoot').dataset.html) return;
+  const top = entered ? 0 : body.scrollTop;
+  const typed = redraw($('.side'), () => {
     if (entered || html !== drawn) body.innerHTML = html;
     $('#discFoot').innerHTML = $('#discFoot').dataset.html = foot;
     drawn = html;
     body.scrollTop = top;
-    const now = key ? $<HTMLInputElement>(`.side [data-f="${CSS.escape(key)}"]`) : null;
-    if (now && now !== document.activeElement) {
-      drawing = true;
-      now.focus({ preventScroll: true });
-      drawing = false;
-      if (caret) now.setSelectionRange(...caret);
-    }
-    if (now && caret) {
-      const moved = now.getBoundingClientRect().top - y;
-      if (phone()) window.scrollBy(0, moved);
-      else body.scrollTop += moved;
-    }
-  }
+  });
+  if (!typed) return;
+  const moved = typed.field.getBoundingClientRect().top - typed.y;
+  if (phone()) window.scrollBy(0, moved);
+  else body.scrollTop += moved;
+}
+
+/* ---------- the strip under the maximised middle ---------- */
+
+/** What can be done with the round from here: send it, or wait for the agent. */
+function stripGoHTML(): string {
+  const s = S.disc!;
+  const open = openOf(disc());
+  if (!usable()) return `<span class="msg-a"><span class="working">${T('The agent is thinking', 'agent 在想')}</span></span>${s.busy ? btn('stop', T('Stop', '停止'), 'btn sm') : ''}`;
+  return open.length ? sendHTML(open) : '';
+}
+
+function stripHTML(): string {
+  const open = openOf(disc());
+  const x = atHand();
+  const at = x ? open.indexOf(x) : -1;
+  const arrow = (a: string, label: string, mark: string, off: boolean) => btn(a, mark, 'btn sm icon', `aria-label="${esc(label)}" title="${esc(label)}"${off ? ' disabled' : ''}`);
+  const fold = folded ? T('Expand', '展開') : T('Collapse', '收合');
+  const head = x
+    ? `<span class="ds-n">${at + 1}/${open.length}</span><span class="ds-k">${esc(x.question.title)}</span>${
+        folded ? `<button class="dq-t" data-disc="loc" data-q="${esc(x.question.id)}" data-f="${esc(`title/${x.question.id}`)}">${esc(x.question.question)}</button>` : '<span class="sp"></span>'
+      }${arrow('prev', T('Previous question', '上一題'), '‹', at === 0)}${arrow('next', T('Next question', '下一題'), '›', at === open.length - 1)}`
+    : `<span class="ds-k">${T('Discuss', '討論')}</span><span class="sp"></span>`;
+  return `<div class="ds-h">${head}<span class="ds-go">${stripGoHTML()}</span>${x ? arrow('fold', fold, folded ? '▴' : '▾', false) : ''}</div>${errorHTML()}${
+    x && !folded
+      ? `<div class="ds-q" data-q="${esc(x.question.id)}"><button class="dq-t" data-disc="loc" data-q="${esc(x.question.id)}" data-f="${esc(`title/${x.question.id}`)}" title="${esc(x.question.why)}">${esc(x.question.question)}</button>${optionsHTML(x)}</div>`
+      : ''
+  }`;
+}
+
+/** What the strip shows; null when a field in it has changed since. */
+let stripDrawn: string | null = '';
+
+export function renderStrip(): void {
+  const box = $('#discStrip');
+  const on = stripOn();
+  if (composing && on) return;
+  const html = on ? stripHTML() : '';
+  if (html === stripDrawn) return;
+  stripDrawn = html;
+  const before = box.offsetHeight;
+  redraw(box, () => {
+    box.hidden = !on;
+    box.innerHTML = html;
+  });
+  if (on && box.offsetHeight > before) showLit();
+}
+
+/** Keeps what the question is about in the part of the middle that is left above the strip. */
+export function showLit(): void {
+  if (stripOn()) $('.pane.show .el.lit')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 /** A field changed: its card and the buttons follow, and the field itself is left alone. */
@@ -606,7 +701,7 @@ function typed(e: Event): void {
   if (id !== undefined) {
     const own = !!t.value.trim();
     Object.assign(my(id), { own: t.value, byHand: own, skip: false });
-    const box = t.closest('.dq')!;
+    const box = t.closest('.dq,.ds-q')!;
     if (own) $$('.dopt[role]', box).forEach(x => x.setAttribute('aria-checked', 'false'));
     const on = !!answerOf(disc()!.decisions.find(x => x.question.id === id)!);
     t.closest('.dopt')!.classList.toggle('on', own);
@@ -615,6 +710,11 @@ function typed(e: Event): void {
   } else if (t.dataset.askAbout !== undefined) my(t.dataset.askAbout).ask = t.value;
   else if (t.dataset.draft !== undefined) edits.set(t.dataset.draft, t.value);
   else return;
+  if (UI.max) {
+    $('.ds-go', $('#discStrip')).innerHTML = stripGoHTML();
+    stripDrawn = null;
+    return;
+  }
   const foot = $('#discFoot');
   foot.innerHTML = foot.dataset.html = discussFootHTML();
 }
@@ -631,9 +731,12 @@ function about(el: Element | null): string[] | null {
 }
 
 export function initDiscuss(): void {
-  const side = $('.side');
-  const body = $('#sideBody');
-  side.addEventListener('click', e => {
+  for (const root of [$('.side'), $('#discStrip')]) listen(root);
+  window.addEventListener('pagehide', keep);
+}
+
+function listen(root: HTMLElement): void {
+  root.addEventListener('click', e => {
     const t = e.target as Element;
     const own = t.closest('.dopt.own')?.querySelector<HTMLInputElement>('[data-own]');
     // A typed answer is chosen again by clicking it.
@@ -641,31 +744,30 @@ export function initDiscuss(): void {
     const b = t.closest<HTMLButtonElement>('[data-disc]');
     if (b && !b.disabled) click(b, e.detail === 0);
   });
-  body.addEventListener('input', typed);
-  body.addEventListener('compositionstart', () => (composing = true));
-  body.addEventListener('compositionend', () => {
+  root.addEventListener('input', typed);
+  root.addEventListener('compositionstart', () => (composing = true));
+  root.addEventListener('compositionend', () => {
     composing = false;
-    setTimeout(() => UI.side === 'discuss' && !composing && renderSide());
+    setTimeout(() => showing() && !composing && renderSide());
   });
-  body.addEventListener('keydown', e => {
+  root.addEventListener('keydown', e => {
     const id = (e.target as HTMLElement).dataset.askAbout;
     if (id === undefined || !isEnter(e)) return;
     e.preventDefault();
     void ask(id);
   });
   const point = (targets: string[] | null) => {
-    if (UI.side !== 'discuss' || JSON.stringify(targets) === JSON.stringify(hover)) return;
+    if (!showing() || JSON.stringify(targets) === JSON.stringify(hover)) return;
     hover = targets;
     lightDiscuss();
   };
-  body.addEventListener('mouseover', e => point(about(e.target as Element)));
-  body.addEventListener('focusin', e => {
+  root.addEventListener('mouseover', e => point(about(e.target as Element)));
+  root.addEventListener('focusin', e => {
     const { own, askAbout } = (e.target as HTMLElement).dataset;
     const id = own ?? askAbout;
     if (id !== undefined && !drawing) turnTo(id);
     point(about(e.target as Element));
   });
-  body.addEventListener('mouseleave', () => point(null));
-  body.addEventListener('focusout', () => point(null));
-  window.addEventListener('pagehide', keep);
+  root.addEventListener('mouseleave', () => point(null));
+  root.addEventListener('focusout', () => point(null));
 }

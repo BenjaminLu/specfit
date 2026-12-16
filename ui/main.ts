@@ -29,7 +29,7 @@ import {
   setCommenting,
 } from './comment-mode.ts';
 import { curAgent, failureHTML, initChat, liveLine, loadChat, openChat, renderCtx, type RoundFailure } from './chat.ts';
-import { initDiscuss, loadDiscuss, onDiscuss } from './discuss.ts';
+import { initDiscuss, loadDiscuss, onDiscuss, showLit } from './discuss.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
@@ -79,7 +79,6 @@ function skeleton(d: DocView): string {
 </header>
 <nav class="rail" id="rail" aria-label="${esc(T('Views', '視圖'))}"></nav>
 <main class="stage" id="stage">
-  <div class="edit-pill" id="editPill" hidden role="status"></div>
   <div id="agentWarn" class="strip agent-warn" hidden role="note"></div>
   <div id="applyMsg" class="strip apply-msg" hidden role="alert"></div>
   <div id="roundWarn" class="strip agent-warn round-warn" hidden role="note"></div>
@@ -103,11 +102,16 @@ function skeleton(d: DocView): string {
       <button data-zoom="fit" class="zl" id="zoomLabel" title="${esc(T('Fit the width (0)', '適合寬度（0）'))}">${T('Fit', '適合')}</button>
       <button data-zoom="in" title="${esc(T('Zoom in (+)', '放大（+）'))}" aria-label="${esc(T('Zoom in', '放大'))}">+</button>
     </div>
+    <button class="btn sm" id="btnMax"></button>
   </div>
+  <div class="mid">
+  <div class="edit-pill" id="editPill" hidden role="status"></div>
   <div class="panes" id="panes">
     ${VIEWS.map(v => `<section class="pane${DIAGRAM[v.id] ? ' dia' : ''}" data-view="${v.id}"><div class="pane-inner"><div class="content"></div><div class="overlay"></div></div></section>`).join('\n    ')}
   </div>
   <div class="related-hint" id="relHint" hidden></div>
+  </div>
+  <section class="dstrip" id="discStrip" hidden aria-label="${esc(T('The question in discussion', '正在談的問題'))}"></section>
 </main>
 <aside class="side" aria-label="${esc(T('Discussion, chat, comments and changes', '討論、對話、評論與改動'))}">
   <div class="tabs">
@@ -150,7 +154,8 @@ function overlays(): string {
     <dt><kbd>⇧</kbd><kbd>A</kbd></dt><dd>${T('Apply the comments', '套用評論')}</dd>
     <dt><kbd>Z</kbd> / <kbd>⇧</kbd><kbd>Z</kbd></dt><dd>${T('Undo / redo a version', '撤銷 / 重做一版')}</dd>
     <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>${T('Prose · Flow · Sequence · ER · API', '原文 · 流程 · Sequence · ER · API')}</dd>
-    <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>${T('Zoom in · out · fit the width (or ⌘ / Ctrl + wheel)', '放大 · 縮小 · 適合寬度（或 ⌘ / Ctrl + 滾輪）')}</dd>
+    <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>${T('Zoom in · out · fit the width or 100% (or ⌘ / Ctrl + wheel)', '放大 · 縮小 · 適合寬度或 100%（或 ⌘ / Ctrl + 滾輪）')}</dd>
+    <dt><kbd>F</kbd></dt><dd>${T('The middle on the whole window; again or <kbd>Esc</kbd> to leave', '中間放大到整個視窗；再按一次或 <kbd>Esc</kbd> 離開')}</dd>
     <dt><kbd>E</kbd></dt><dd>${T('Export', '匯出')}</dd>
     <dt><kbd>?</kbd></dt><dd>${T('This card', '打開這張說明')}</dd>
   </dl>
@@ -424,30 +429,66 @@ function setHash(v: ViewId): void {
   }
 }
 
-const ZMIN = 0.25;
-const ZMAX = 3;
 const svgsOf = (v: ViewId) => $$<SVGSVGElement>('svg.diagram', panes[v]);
+/** Document and API scale their text and wrap again; a diagram scales as a whole. */
+const zoomRange = (v: ViewId) => (DIAGRAM[v] ? [0.25, 3] : [0.8, 2]) as [number, number];
+const clampZoom = (v: ViewId, z: number) => Math.max(zoomRange(v)[0], Math.min(zoomRange(v)[1], z));
 
+/** Each view's zoom, the same for every design. */
+function readZoom(): void {
+  try {
+    const kept = JSON.parse(store.get('sf-zoom') ?? '{}') as Partial<Record<ViewId, unknown>> | null;
+    for (const { id } of VIEWS) {
+      const z = kept?.[id];
+      if (typeof z === 'number') UI.zoom[id] = clampZoom(id, z);
+    }
+  } catch {
+    // not ours: every view starts at its own size
+  }
+}
+
+/** Nothing set: a diagram at the width there is, up to 100%, or 200% when the middle has the window; text at 100%. */
 function fitScale(v: ViewId): number {
   const svgs = svgsOf(v);
-  if (!svgs.length) return 1;
+  if (!DIAGRAM[v] || !svgs.length) return 1;
   const cs = getComputedStyle(innerOf(panes[v]));
   const avail = $('#panes').clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
-  return Math.max(0.2, Math.min(1, ...svgs.map(s => avail / Number(s.dataset.w))));
+  return Math.max(0.2, Math.min(UI.max ? 2 : 1, ...svgs.map(s => avail / Number(s.dataset.w))));
+}
+
+/** Does `change`, and keeps what is at height `y` on the screen (default: the top of the middle) where it was in the middle. */
+function holding(change: () => void, y?: number): void {
+  const pe = $('#panes');
+  // At its very top, it stays there.
+  if (y === undefined && pe.scrollTop === 0 && pe.getBoundingClientRect().top >= 0) return change();
+  const edge = () => Math.max(0, pe.getBoundingClientRect().top);
+  const e0 = edge();
+  const at = y ?? e0;
+  const el = $$<HTMLElement>('[data-eid]', curPane()).find(e => e.getBoundingClientRect().bottom > at);
+  const r = el?.getBoundingClientRect();
+  change();
+  const now = el && findEl(curPane(), el.dataset.eid!)?.getBoundingClientRect();
+  if (!r || !now) return;
+  // The point inside the element, or the gap above it.
+  const inside = at > r.top ? -((at - r.top) / r.height) * now.height : r.top - at;
+  const by = now.top - (at - e0 + edge()) - inside;
+  if (phoneLayout() && !UI.max) window.scrollBy(0, by);
+  else pe.scrollTop += by;
 }
 
 function applyZoom(v: ViewId, anchor?: { x: number; y: number }): void {
   const svgs = svgsOf(v);
-  if (DIAGRAM[v] && svgs.length && panes[v].classList.contains('show')) {
-    const fit = (UI.fit[v] = fitScale(v));
-    const z = UI.zoom[v] || fit;
+  const pe = $('#panes');
+  const fit = (UI.fit[v] = fitScale(v));
+  const z = UI.zoom[v] || fit;
+  if (!DIAGRAM[v]) $('.content', panes[v]).style.zoom = String(z);
+  else if (svgs.length && panes[v].classList.contains('show')) {
     const first = svgs[0]!;
     const before = anchor ? first.getBoundingClientRect() : null;
     for (const svg of svgs) {
       svg.style.width = `${Number(svg.dataset.w) * z}px`;
       svg.style.height = `${Number(svg.dataset.h) * z}px`;
     }
-    const pe = $('#panes');
     pe.classList.toggle('zoomed', z > fit + 0.001);
     if (anchor && before?.width) {
       const after = first.getBoundingClientRect();
@@ -455,33 +496,34 @@ function applyZoom(v: ViewId, anchor?: { x: number; y: number }): void {
       pe.scrollTop += after.top + ((anchor.y - before.top) / before.height) * after.height - anchor.y;
     }
   }
-  if (v === UI.view) {
-    const zc = $('#zoom');
-    const has = !!DIAGRAM[v] && svgs.length > 0;
-    zc.hidden = !has;
-    if (!has) $('#panes').classList.remove('zoomed');
-    else {
-      const fit = UI.fit[v] || 1;
-      const z = UI.zoom[v];
-      const zl = $('#zoomLabel');
-      zl.textContent = z ? `${Math.round(z * 100)}%` : `${T('Fit', '適合')} ${Math.round(fit * 100)}%`;
-      zl.classList.toggle('fit', !z);
-      zl.title = z ? T('Back to fit (0)', '回到適合寬度（0）') : T('Already fits the width (0)', '已經是適合寬度（0）');
-    }
-  }
+  if (v !== UI.view) return;
+  const has = canZoom(v);
+  $('#zoom').hidden = !has;
+  if (!DIAGRAM[v] || !has) pe.classList.remove('zoomed');
+  const zl = $('#zoomLabel');
+  const pct = `${Math.round(z * 100)}%`;
+  zl.textContent = UI.zoom[v] || !DIAGRAM[v] ? pct : `${T('Fit', '適合')} ${pct}`;
+  zl.classList.toggle('fit', !UI.zoom[v]);
+  zl.title = !DIAGRAM[v] ? T('Back to 100% (0)', '回到 100%（0）') : UI.zoom[v] ? T('Back to fit (0)', '回到適合寬度（0）') : T('Already fits the width (0)', '已經是適合寬度（0）');
 }
 
+const canZoom = (v: ViewId) => !DIAGRAM[v] || svgsOf(v).length > 0;
+
 let zoomRaf = 0;
-function zoomBy(f: number, anchor?: { x: number; y: number }): void {
-  const v = UI.view;
-  if (!DIAGRAM[v] || !svgsOf(v).length) return;
-  const fit = UI.fit[v] || fitScale(v);
-  const cur = UI.zoom[v] || fit;
-  let nz: number | null = Math.max(ZMIN, Math.min(ZMAX, cur * f));
-  if (Math.abs(nz - fit) < 0.03) nz = null;
-  UI.zoom[v] = nz;
+/** The boxes drawn round an element are for the size it had. */
+function dropBoxes(): void {
   hideHover();
-  applyZoom(v, anchor);
+  $$('.fx-pulse').forEach(p => p.remove());
+}
+
+/** `z` null: back to fit, or 100%. */
+function setZoom(z: number | null, anchor?: { x: number; y: number }): void {
+  const v = UI.view;
+  UI.zoom[v] = z;
+  store.set('sf-zoom', JSON.stringify(UI.zoom));
+  dropBoxes();
+  if (DIAGRAM[v]) applyZoom(v, anchor);
+  else holding(() => applyZoom(v), anchor?.y);
   cancelAnimationFrame(zoomRaf);
   zoomRaf = requestAnimationFrame(() => {
     renderOverlay();
@@ -489,14 +531,66 @@ function zoomBy(f: number, anchor?: { x: number; y: number }): void {
   });
 }
 
-function zoomFit(): void {
-  UI.zoom[UI.view] = null;
-  hideHover();
-  applyZoom(UI.view);
-  requestAnimationFrame(() => {
+function zoomBy(f: number, anchor?: { x: number; y: number }): void {
+  const v = UI.view;
+  if (!canZoom(v)) return;
+  const fit = fitScale(v);
+  const z = clampZoom(v, (UI.zoom[v] || fit) * f);
+  setZoom(Math.abs(z - fit) < 0.03 ? null : z, anchor);
+}
+
+const zoomFit = () => setZoom(null);
+
+/** The middle has another size: the views are drawn for it. */
+function relayout(): void {
+  if (narrowNow() !== UI.narrow) renderAll();
+  else {
+    applyZoom(UI.view);
     renderOverlay();
-    placePopover();
+  }
+}
+
+/* ---------- the middle on the whole window ---------- */
+
+/** Where the page was when the middle took the window, and where the middle was put then. */
+let left: { view: ViewId; top: number; x: number; win: number; side: number; put: number } | null = null;
+
+function setMax(on: boolean): void {
+  if (UI.max === on) return;
+  const pe = $('#panes');
+  const side = $('#sideBody');
+  if (on) left = { view: UI.view, top: pe.scrollTop, x: pe.scrollLeft, win: window.scrollY, side: side.scrollTop, put: 0 };
+  const untouched = !on && left!.view === UI.view && Math.abs(pe.scrollTop - left!.put) < 2;
+  dropBoxes();
+  holding(() => {
+    UI.max = on;
+    $('#app').classList.toggle('max', on);
+    document.body.classList.toggle('max', on);
+    renderMax();
+    renderSide();
+    relayout();
   });
+  if (on) {
+    showLit();
+    left!.put = pe.scrollTop;
+  } else {
+    side.scrollTop = left!.side;
+    if (untouched) {
+      pe.scrollTo(left!.x, left!.top);
+      window.scrollTo(0, left!.win);
+    }
+  }
+  placePopover();
+}
+
+function renderMax(): void {
+  const b = $('#btnMax');
+  const name = UI.max ? T('Leave the whole window (F or Esc)', '離開整個視窗（F 或 Esc）') : T('The middle on the whole window (F)', '中間放大到整個視窗（F）');
+  b.title = name;
+  b.setAttribute('aria-label', name);
+  b.innerHTML = UI.max
+    ? `${T('Leave', '離開')} <kbd class="only-key">Esc</kbd>`
+    : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg>';
 }
 
 /* ================= top bar, rail, versions ================= */
@@ -1007,8 +1101,6 @@ function renderPill(): void {
     return;
   }
   p.hidden = false;
-  if (!phoneLayout()) p.style.top = `${$('#panes').offsetTop + 12}px`;
-  else p.style.top = '';
   const n = S.live ? Object.keys(S.live.diff).length : 0;
   const html = S.live
     ? `<span class="spin"></span><b>${T('Preview: the agent is editing', '預覽：agent 正在改')}</b><span class="sp2"></span><span class="f">${esc(T(`${n} change${n === 1 ? '' : 's'} so far · not saved yet`, `目前 ${n} 處改動 · 還沒存`))}</span>`
@@ -1276,7 +1368,10 @@ function onImportDone(d: ImportDone): void {
   showRoundWarn(d.outside);
   void reload(before).then(() => {
     toast(Tf('v{v} · imported · {n} to confirm', 'v{v} · 匯入完成 · {n} 則待確認', { v: d.version, n: d.pending }), 'ok');
-    if (d.pending) setSide('comments');
+    if (d.pending) {
+      UI.side = 'comments';
+      renderSide();
+    }
     if (d.errors.length) setTimeout(() => toast(Tf('A block does not parse: {e}', '有區塊解析不了：{e}', { e: d.errors[0]! })), 700);
   });
 }
@@ -1378,6 +1473,7 @@ function wire(): void {
     else if (openComments().length) setSide('comments');
     else toast(T('Nothing waiting', '沒有待處理的事'));
   });
+  $('#btnMax').onclick = () => setMax(!UI.max);
   $('#zoom').addEventListener('click', e => {
     const b = (e.target as Element).closest<HTMLElement>('[data-zoom]');
     if (!b) return;
@@ -1388,7 +1484,7 @@ function wire(): void {
   $('#panes').addEventListener(
     'wheel',
     e => {
-      if (!(e.ctrlKey || e.metaKey) || !DIAGRAM[UI.view]) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
       zoomBy(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.01), { x: e.clientX, y: e.clientY });
     },
@@ -1411,7 +1507,8 @@ function wire(): void {
       UI.verOpen = false;
       renderRail();
     }
-    if (popOpen() && !t.closest('#popover') && !t.closest('#panes')) commitOrClose();
+    // A dot that was clicked may be drawn again by now; that click opened the popover.
+    if (popOpen() && t.isConnected && !t.closest('#popover') && !t.closest('#panes')) commitOrClose();
     if (!$('#help').hidden && !t.closest('#help') && !t.closest('#btnHelp')) toggleHelp(false);
   });
   $('#relHint').addEventListener('click', e => {
@@ -1446,8 +1543,11 @@ function wire(): void {
     const dot = t.closest<HTMLElement>('.cdot');
     if (dot) {
       UI.focusComment = dot.dataset.cid ?? null;
+      const back = UI.max;
       setSide('comments');
       focusCard(dot.dataset.cid!);
+      const on = S.data?.doc.comments.find(c => c.id === dot.dataset.cid)?.target.map(x => findEl(curPane(), x)).find(Boolean);
+      if (back) on?.scrollIntoView({ block: 'center' });
       editFromDot(dot);
       return;
     }
@@ -1491,7 +1591,7 @@ function wire(): void {
       }
       return;
     }
-    if (e.key === 'Escape' && UI.sel && !UI.verOpen && !S.preview && !popOpen() && !UI.commenting && !UI.pinned && $('#help').hidden && !exportOpen()) {
+    if (e.key === 'Escape' && UI.sel && !UI.max && !UI.verOpen && !S.preview && !popOpen() && !UI.commenting && !UI.pinned && $('#help').hidden && !exportOpen()) {
       UI.sel = null;
       markSel();
       renderCtx();
@@ -1508,8 +1608,10 @@ function wire(): void {
         UI.verOpen = false;
         return renderRail();
       }
-      if (S.preview) return exitPreview();
       if (UI.commenting) return setCommenting(false);
+      // What is selected or pinned stays so on the way back.
+      if (UI.max) return setMax(false);
+      if (S.preview) return exitPreview();
       if (UI.pinned) return clearRel();
       return;
     }
@@ -1548,6 +1650,7 @@ function wire(): void {
     if (k === '+' || k === '=') return zoomBy(1.25);
     if (k === '-' || k === '_') return zoomBy(0.8);
     if (k === '0') return zoomFit();
+    if (k === 'f' || k === 'F') return setMax(!UI.max);
   });
 
   window.addEventListener('hashchange', () => {
@@ -1558,11 +1661,8 @@ function wire(): void {
   window.addEventListener('resize', () => {
     clearTimeout(rz);
     rz = setTimeout(() => {
-      if (narrowNow() !== UI.narrow) renderAll();
-      else {
-        applyZoom(UI.view);
-        renderOverlay();
-      }
+      relayout();
+      if (UI.max) showLit();
       placePopover();
     }, 80);
   });
@@ -1585,7 +1685,9 @@ async function boot(): Promise<void> {
   root.innerHTML = skeleton(d);
   document.body.insertAdjacentHTML('beforeend', overlays());
   for (const v of VIEWS) panes[v.id] = $(`.pane[data-view="${v.id}"]`);
-  Object.assign(hooks, { renderAll, renderTop, renderCoach, renderSide, renderOverlay, jumpTo, switchView, reload, setSide, clearRel, renderPill, markSel, renderLit, beginChat });
+  Object.assign(hooks, { renderAll, renderTop, renderCoach, renderSide, renderOverlay, jumpTo, switchView, reload, setSide, clearRel, renderPill, markSel, renderLit, beginChat, setMax });
+  renderMax();
+  readZoom();
   UI.coachOff = store.get('sf-hint') === 'off';
   UI.view = viewFromHash() ?? (d.importable ? 'prose' : UI.view);
   wire();

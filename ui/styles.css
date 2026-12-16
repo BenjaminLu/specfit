@@ -190,6 +190,7 @@ kbd{font:500 10px/1 var(--mono);padding:2px 5px;border-radius:5px;border:1px sol
 .zoom button:hover{background:var(--surface-2);color:var(--fg)}
 .zoom .zl{font:500 11px var(--mono);letter-spacing:.04em;min-width:66px;border-left:1px solid var(--line);border-right:1px solid var(--line)}
 .zoom .zl.fit{color:var(--accent-text)}
+.mid{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 .panes{flex:1;min-height:0;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--edge),var(--shadow);position:relative;overscroll-behavior:contain;transition:box-shadow .2s}
 .pane{display:none}
 .pane.show{display:block;animation:panein .22s ease both}
@@ -487,6 +488,9 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .sigpre{margin:0;padding:9px 12px;font:11.5px/1.65 var(--mono);white-space:pre-wrap;word-break:break-all;color:var(--fg-2)}
 .op.auth .method{background:var(--fg);color:var(--bg)}
 @media (max-width: 860px){ .pr{grid-template-columns:1fr auto;} .pr .pt,.pr .pd{grid-column:1/-1} }
+/* the same when zoom leaves the page little room */
+.api-doc{container-type:inline-size}
+@container (max-width: 520px){ .pr{grid-template-columns:1fr auto;} .pr .pt,.pr .pd{grid-column:1/-1} }
 .json{border:1px solid var(--line);border-radius:10px;background:var(--surface-2);min-width:0;overflow:hidden}
 .json-h{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 4px 12px;border-bottom:1px solid var(--line);font:500 10.5px var(--mono);color:var(--muted)}
 .json-g{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:28px;padding:9px 12px 10px;overflow-x:auto;font:12px/1.65 var(--mono)}
@@ -630,7 +634,7 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .send[disabled]{opacity:.3;cursor:default}
 .composer .hint2{font-size:11.5px;color:var(--muted)}
 /* centred with auto margins, not a transform: the popup animation owns transform */
-.edit-pill{position:absolute;top:44px;left:0;right:0;margin:0 auto;width:fit-content;z-index:45;display:flex;gap:8px;align-items:center;white-space:nowrap;background:var(--surface);border:1px solid var(--line-strong);border-radius:999px;padding:6px 14px;font-size:12.5px;box-shadow:var(--shadow-lg);animation:popup .2s both;max-width:calc(100% - 24px)}
+.edit-pill{position:absolute;top:12px;left:0;right:0;margin:0 auto;width:fit-content;z-index:45;display:flex;gap:8px;align-items:center;white-space:nowrap;background:var(--surface);border:1px solid var(--line-strong);border-radius:999px;padding:6px 14px;font-size:12.5px;box-shadow:var(--shadow-lg);animation:popup .2s both;max-width:calc(100% - 24px)}
 .edit-pill b{font-weight:600}
 .edit-pill .sp2{width:3px;height:3px;border-radius:50%;background:var(--muted)}
 .edit-pill .f{font:11.5px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -700,6 +704,31 @@ details.ddl{margin-bottom:14px}details.ddl summary{cursor:pointer;color:var(--fg
 .ddraft:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
 .ddraft .dfrom{font-size:12px;color:var(--muted);display:flex;gap:8px;margin-top:6px}.ddraft .dfrom span{flex:1}
 .dnone{font-size:12.5px;line-height:1.6;color:var(--fg-2);padding:7px 2px;border-bottom:1px solid var(--line)}
+/* ---------- the middle on the whole window (F), and the question at hand under it ---------- */
+#btnMax{flex:none;min-height:28px}
+#btnMax svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#app.max{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100dvh;min-height:0;padding-block:8px 12px}
+body.max{overflow:hidden}
+#app.max>:is(.top,.rail,.side),#app.max .coach{display:none}
+#app.max .view-head{padding-bottom:6px;min-height:34px}
+#app.max .view-head h2{font-size:18px}
+#app.max .mid{flex:1}
+#app.max .panes{flex:1;overflow:auto;max-height:none}
+#app.max .related-hint{position:absolute}
+.dstrip{flex:none;max-height:45%;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--edge),var(--shadow);padding:8px 12px}
+.ds-h{display:flex;align-items:center;gap:8px;min-width:0}
+.ds-h .sp{flex:1}
+.ds-n{font:500 11px var(--mono);color:var(--muted);flex:none}
+.ds-k{font-weight:600;font-size:13px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ds-h .dq-t{flex:1;min-width:0;width:auto;margin:0;font-weight:400;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-h .btn.icon{padding:3px 9px;min-width:30px}
+.ds-go{display:flex;align-items:center;gap:8px;flex:none}
+.ds-go .btn{padding-block:5px}
+.ds-q .dq-t{margin-top:4px}
+.dstrip .dopts{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:8px 0 2px}
+.dstrip .dopt{align-content:start}
+.dstrip .derr{margin-top:6px}
+.el.lit{scroll-margin:20px}
 .dnone small{display:block;color:var(--muted);font-size:12px}
 
 /* ---------- narrow ---------- */
@@ -735,7 +764,13 @@ details.ddl{margin-bottom:14px}details.ddl summary{cursor:pointer;color:var(--fg
   .view-head{padding:0 2px 6px}
   .view-head .blk{display:none}
   .view-head h2{flex:1;font-size:21px}
+  .mid{flex:none}
   .panes{flex:none;overflow:visible}
+  .dstrip .dopts{grid-template-columns:1fr;gap:4px}
+  .dstrip .dopt small{display:none}
+  .ds-h{gap:6px}
+  .ds-h .dq-t{display:none}
+  .dstrip .dopt{padding-block:5px}
   .panes.zoomed{overflow:auto;max-height:560px}
   .pane-inner{padding:16px 14px 24px}
   .doc h1{font-size:32px;margin-bottom:18px;padding-bottom:16px}

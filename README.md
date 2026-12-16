@@ -55,6 +55,8 @@ An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfi
    | `4` | Database | DBML |
    | `5` | API | OpenAPI 3.1 |
 
+   Any view can be enlarged: `+`, `-` and `0` (or ⌘ / Ctrl and the wheel), kept for each view. `F` gives the middle the whole window, and `F` again or `Esc` brings the rest back; the keys work there as usual, and during a discussion the question at hand sits in a strip under the view.
+
    ![The sequence view: a message that calls an endpoint the API view lacks is red, and the chat panel offers questions to start with](docs/images/sequence.webp)
 
 2. **Talk it through.** Press `D` when you do not know yet what should change. The agent reads the design and asks about what it leaves open, a few questions at a time, each with what that part does today and the elements lit up in the diagram. Pick an option, write your own answer, skip, or ask something back first. When you are done, "Turn into comments" drafts a comment for each decision that changes the design; edit or delete them, and add the rest. Nothing in `design.md` changes before that. It uses the Claude Code login already on your machine and needs no API key. The first time, it asks to install the Claude Agent SDK (about 68 MB) in your designs folder.

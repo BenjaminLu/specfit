@@ -7,12 +7,13 @@
 import type { Comment } from '../src/model.ts';
 import { chatHTML, renderCtx } from './chat.ts';
 import { deleteComment, findEl, numOf, showHoverOn, curPane, hideHover, popOpen, targetLabel, updateComment } from './comment-mode.ts';
-import { lightDiscuss, renderDiscuss } from './discuss.ts';
+import { lightDiscuss, renderDiscuss, renderStrip } from './discuss.ts';
 import { T, Tf } from './i18n.ts';
 import { api, editable, fullLabel, hooks, noteText, S, statusOf, UI, type Mark } from './state.ts';
 import { $, $$, esc, toast, trunc } from './util.ts';
 
 export function setSide(t: typeof UI.side): void {
+  hooks.setMax(false);
   UI.side = t;
   renderSide();
 }
@@ -142,6 +143,7 @@ export function renderSide(): void {
   $('#btnAgent').classList.toggle('on', chat);
   const body = $('#sideBody');
   lightDiscuss();
+  renderStrip();
   if (UI.side === 'discuss') {
     renderDiscuss(body.dataset.tab !== 'discuss');
     body.dataset.tab = 'discuss';

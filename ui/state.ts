@@ -155,9 +155,12 @@ export const UI = {
   collapsed: new Set<string>(),
   focusComment: null as string | null,
   fresh: null as string | null,
+  /** Null or absent: a diagram fits the width, Document and API are at 100%. */
   zoom: {} as Partial<Record<ViewId, number | null>>,
   fit: {} as Partial<Record<ViewId, number>>,
   narrow: false,
+  /** The middle has the whole window. */
+  max: false,
   verOpen: false,
   verFlip: false,
   coachOff: false,
@@ -258,6 +261,7 @@ export const hooks = {
   markSel: () => {},
   renderLit: () => {},
   beginChat: (_r: ChatRound) => {},
+  setMax: (_on: boolean) => {},
 };
 
 /** JSON call to this design's server: `path` is relative (`api/doc`) to the page's address, /d/<name>/. Throws the server's error text. */
