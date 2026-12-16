@@ -367,6 +367,8 @@ describe('openSdkSession', () => {
       // the design is in the prompt: an "@path" in it must not pull in a file
       verbatimPrompts: true,
     });
+    // `env` replaces the whole environment: the login needs the rest of it
+    expect(runs[0]!.options.env).toEqual({ ...process.env, CMUX_CLAUDE_HOOKS_DISABLED: '1' });
     expect(runs[0]!.options.resume).toBeUndefined();
     runs[0]!.emit({ type: 'assistant', parent_tool_use_id: null, session_id: 's1', message: { content: [{ type: 'text', text: 'Hello.' }, { type: 'tool_use' }] } });
     runs[0]!.emit(ok());

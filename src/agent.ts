@@ -176,7 +176,8 @@ const strings = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === 's
 /**
  * The `lang` a specfit.json actually holds, the design's own before the shared one; null when neither
  * writes one (or a file cannot be read: loadConfig is where that is said). It is what the page follows
- * before it follows the browser; the language of the agent's replies is `loadConfig(...).lang`.
+ * before it follows the browser, and Discuss before it follows the page; the language of the agent's other
+ * replies is `loadConfig(...).lang`.
  */
 export function writtenLang(designDir: string): Lang | null {
   for (const p of [join(designDir, 'specfit.json'), join(designDir, '..', 'specfit.json')]) {
@@ -242,6 +243,9 @@ export function loadConfig(designDir: string): AgentConfig {
   if (swallow) throw new Error(`${last}: ${swallow} takes several values and would swallow the prompt; end with a flag that takes one value (e.g. --model opus)`);
   return cfg;
 }
+
+/** A cmux terminal would otherwise notify on every turn of a claude that Specfit starts. */
+export const QUIET = { CMUX_CLAUDE_HOOKS_DISABLED: '1' };
 
 /** The CLI a command runs: `env FOO=1 claude -p` → claude. */
 export const cliName = (command: string[]) => basename(command.find((w, i) => !(i === 0 && basename(w) === 'env') && !/^\w+=/.test(w)) ?? command[0] ?? '');
@@ -433,7 +437,7 @@ export function runAgent(opts: {
         stderr = `the prompt is ${Math.ceil(Buffer.byteLength(full) / 1024)} KB, more than the ${MAX_ARG_PROMPT_BYTES / 1024} KB one command-line argument can carry`;
         return done(-1);
       }
-      child = spawn(cmd!, argv, { cwd: opts.dir, detached: true, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+      child = spawn(cmd!, argv, { cwd: opts.dir, env: { ...process.env, ...QUIET }, detached: true, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
       if (child.pid) liveGroups.add(child.pid);
       if (stdin) {
         // An agent that exits without reading it closes the pipe: that is its exit code's to tell, not an error here.

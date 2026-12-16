@@ -8,7 +8,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cliName, NOT_LOGGED_IN, type AgentConfig } from '../agent.ts';
+import { cliName, NOT_LOGGED_IN, QUIET, type AgentConfig } from '../agent.ts';
 import { designHome } from '../home.ts';
 import type { Draft, Question } from './log.ts';
 import type { OpenSession, Session, TurnEnd } from './session.ts';
@@ -234,6 +234,7 @@ export function openSdkSession(...[{ system, model, resume, handlers }]: Paramet
       options: {
         cwd: sdkDir(), // native sessions are kept per folder, so always the same one
         pathToClaudeCodeExecutable: claudePath()!,
+        env: { ...process.env, ...QUIET }, // replaces the whole environment
         ...(model ? { model } : {}),
         ...(session ? { resume: session } : {}),
         systemPrompt: system,

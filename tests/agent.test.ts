@@ -312,6 +312,14 @@ describe('applyRound', () => {
     expect(JSON.parse(readFileSync(argv, 'utf8'))).toEqual(['--one', 'x', '--model', 'sonnet']);
   });
 
+  test('the agent runs with cmux\'s hooks off, in the rest of the environment as it is', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const out = join(root, 'env');
+    await applyRound(s, { agent: { command: ['sh', '-c', `echo "$CMUX_CLAUDE_HOOKS_DISABLED $HOME" > '${out}'; exit 1`], loginHint: '' }, lang: 'en' }, { timeoutMs: 10_000 });
+    expect(readFileSync(out, 'utf8').trim()).toBe(`1 ${process.env.HOME}`);
+  });
+
   test('an uncaught error mid-round stops Specfit loudly: agent group killed, .apply removed, exit 1', async () => {
     const pids = join(root, 'pids');
     const child = spawn(process.execPath, [join(import.meta.dir, 'apply-child.ts'), dir, fake, 'throw'], {
