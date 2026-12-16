@@ -1,6 +1,8 @@
 // The home page (spec §5.13): every design, New and Import, and the language and theme
 // that hold from one design to the next. Run: bunx playwright test tests/ui/home.spec.ts
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, useFake } from './app.ts';
 
@@ -98,6 +100,39 @@ test('Import: a refused document leaves nothing behind and the same name works n
   await expect(page.locator('.pane.show .content')).toContainText('A class holds 8.');
   await expect(page.locator('#status .agent')).toHaveCount(0, { timeout: 20_000 });
   expect(readdirSync(join(app.dir, '..', 'prd', 'source'))).toEqual(['spec.md']);
+});
+
+test('Import with a repo path links the design; a path that is not a work tree is refused, in the page language', async ({ page, app }) => {
+  useFake(app, 'import', { FAKE_STEP: '300' });
+  const repo = mkdtempSync(join(tmpdir(), 'specfit-ui-repo-'));
+  try {
+    spawnSync('git', ['-C', repo, 'init', '-q']);
+    await page.goto(`${app.url}?lang=en`);
+    await page.locator('#btnImport').click();
+    await page.locator('#impName').fill('linked');
+    await page.locator('#impRepo').fill('relative/repo');
+    await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
+    await page.locator('#impForm [type=submit]').click();
+    await expect(page.locator('#impErr')).toContainText('starting with "/"');
+    await page.locator('#impRepo').fill(join(repo, 'missing'));
+    await page.locator('#impForm [type=submit]').click();
+    await expect(page.locator('#impErr')).toContainText('is not a git work tree');
+    expect(existsSync(join(app.dir, '..', 'linked'))).toBe(false);
+    await page.goto(`${app.url}?lang=zh-TW`);
+    await page.locator('#btnImport').click();
+    await page.locator('#impRepo').fill('relative/repo');
+    await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n') });
+    await page.locator('#impForm [type=submit]').click();
+    await expect(page.locator('#impErr')).toContainText('完整路徑');
+
+    await page.locator('#impRepo').fill(repo);
+    await page.locator('#impForm [type=submit]').click();
+    await expect(page).toHaveURL(/\/d\/Booking-rules\/$/);
+    expect(JSON.parse(readFileSync(join(app.dir, '..', 'Booking-rules', '.local.json'), 'utf8'))).toEqual({ repo });
+    await expect(page.locator('#status .agent')).toHaveCount(0, { timeout: 20_000 });
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });
 
 test('Import without a name takes it from the document', async ({ page, app }) => {

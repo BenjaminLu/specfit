@@ -43,7 +43,8 @@ import {
   type RoundOpts,
 } from './agent.ts';
 import { nonceFor } from './chat.ts';
-import { isDesignName, tildePath } from './home.ts';
+import { isDesignName, realPath, tildePath } from './home.ts';
+import { isWorkTree, LOCAL_FILE, readLinkDetailed } from './link.ts';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
@@ -414,18 +415,31 @@ function repoRank(p: string): number {
   return 0;
 }
 
+/** The top of the git work tree a folder sits in, or null: the repo an unlinked design is read against, as before. */
+export function surroundingRepo(dir: string): string | null {
+  const top = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  return top.status === 0 && top.stdout.trim() ? top.stdout.trim() : null;
+}
+
 /**
  * Read-only copies of the repo files that describe its data and API, as
  * `repo/<path>` → bytes: tracked files only (`git ls-files`, so nothing ignored or
- * untracked), none under design/, each a regular file of at most 100 KB, at most 40
- * files and 400 KB in all, the schemas first. Empty outside git.
+ * untracked), none under `skip` (the designs folder, when the repo holds it), each a regular
+ * file of at most 100 KB that stays inside the repo (no link is followed out of it), at most
+ * 40 files and 400 KB in all, the schemas first. `repo` may be a subfolder of a work tree: then
+ * only what is tracked under it. Empty for null, a folder that is not there and outside git.
  */
-export function repoContext(designDir: string): Map<string, Uint8Array> {
+export function repoContext(repo: string | null, skip?: string): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
-  const top = spawnSync('git', ['-C', designDir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
-  if (top.status !== 0) return out;
-  const root = realpathSync(top.stdout.trim());
-  const designs = relative(root, realpathSync(join(designDir, '..')));
+  if (repo === null) return out;
+  let root: string;
+  try {
+    root = realpathSync(repo);
+  } catch {
+    return out;
+  }
+  if (spawnSync('git', ['-C', root, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status !== 0) return out;
+  const designs = skip === undefined ? '' : relative(root, realPath(skip));
   const ls = spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (ls.status !== 0) return out;
   const paths = ls.stdout
@@ -517,7 +531,10 @@ export interface ImportOpts extends RoundOpts {
   name?: string;
   /** The agent; default: the shared specfit.json and the design's own, as for apply. */
   config?: AgentConfig;
-  /** Whether the agent gets the repo's schema and routes (default: when the design is in a git repo). */
+  /**
+   * Whether the agent gets the repo's schema and routes (default: yes). The repo is the one the design is
+   * linked to (src/link.ts), else the git work tree the designs folder sits in; false gives it none.
+   */
   repo?: boolean;
   /** Replace an existing design's blocks and open comments (see prepareImport). */
   force?: boolean;
@@ -526,11 +543,25 @@ export interface ImportOpts extends RoundOpts {
   onStart?(workPath: string): void;
 }
 
+/**
+ * The repo files for a design: from its linked repo, else (as before) from the work tree its folder sits
+ * in. A link that cannot be followed is said through `say` and gives nothing: no other repo is read in its place.
+ */
+function repoFiles(dir: string, say?: (line: string) => void): Map<string, Uint8Array> {
+  const home = dirname(dir);
+  const link = readLinkDetailed(dir);
+  if (link.problem) say?.(`The link file ${LOCAL_FILE} in ${tildePath(dir)} cannot be read (${link.problem}), so no repo is linked.`);
+  if (link.repo === null) return repoContext(surroundingRepo(dir), home);
+  if (!existsSync(link.repo)) say?.(`The linked repo is not there any more: ${link.repo}`);
+  else if (!isWorkTree(link.repo)) say?.(`The linked path is not a git work tree any more: ${link.repo}`);
+  return repoContext(link.repo, home);
+}
+
 /** Stage 2 on a prepared import: the design-import agent round. */
 export async function importStage(prep: Prepared, opts: Omit<ImportOpts, 'home' | 'name'>): Promise<ImportResult> {
   const store = new DesignStore(prep.dir);
   const config = opts.config ?? loadConfig(prep.dir);
-  const files = opts.repo === false ? new Map<string, Uint8Array>() : repoContext(prep.dir);
+  const files = opts.repo === false ? new Map<string, Uint8Array>() : repoFiles(prep.dir, opts.onLine);
   const repo = [...files.keys()];
   opts.onRepo?.(repo);
   const file = basename(prep.source);

@@ -32,7 +32,8 @@ Run them from any folder. Designs live in `~/Specfit`; set `SPECFIT_HOME` to kee
 | --- | --- |
 | `specfit` | Opens the home page: every design, when it last changed and how many comments are open, with New and Import. |
 | `specfit <name>` | Opens `~/Specfit/<name>/design.md` in your browser, creating it from a one-line template if it is not there. `--port N` (default 4870), `--no-open`. Ctrl-C stops it. |
-| `specfit import <file>` | Turns a `.md` or `.html` document into a design. `--name N`, else the document's first heading. `--force` replaces a design that already has blocks or open comments. |
+| `specfit import <file>` | Turns a `.md` or `.html` document into a design. `--name N`, else the document's first heading. `--force` replaces a design that already has blocks or open comments. `--repo PATH` links the design to a repo first (see below). |
+| `specfit link <name> [path]` | Links a design to a git repo on this machine, read-only. With no path it prints the current link; `--remove` drops it. A relative path or `~` is resolved from where you run it. |
 | `specfit export [name]` | Writes the exports to `~/Specfit/<name>/export/` and prints their paths. `--kind K` (repeatable), `--delta`, `--comments`. With no name it exports the only design, or lists them. |
 | `specfit skills install` | Copies Specfit's agent skills into Claude Code (`--claude`, the default) or Codex (`--codex`). `--force` replaces a different version. |
 
@@ -85,9 +86,13 @@ specfit import docs/prd.md --name booking
 
 Or press Import on the home page and pick a file (the name is yours, or the document's first heading), or open an empty design and drop a `.md` or `.html` file on it, pick one, or paste text (HTML copied from a web page is converted too).
 
-Specfit converts the document to Markdown as it is and keeps the original in `~/Specfit/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open **待確認** ("to confirm") comment wherever the document does not say. Those are ordinary comments: answer them and apply, like any other.
+Specfit converts the document to Markdown as it is and keeps the original in `~/Specfit/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open **To confirm** comment wherever the document does not say. Those are ordinary comments: answer them and apply, like any other.
 
-When the design sits in a git repository (which `~/Specfit` does not, unless you made it one; `--here` does), the agent also gets read-only copies of the repo files that describe its data and API: schemas, migrations, models, routes and OpenAPI files, tracked files only, at most 40 files and 400 KB. A file whose path contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is never copied.
+The agent also gets read-only copies of the repo files that describe the design's data and API: schemas, migrations, models, routes and OpenAPI files, tracked files only, at most 40 files and 400 KB. A file whose path contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is never copied, and a link that leads out of the repo is not followed. The repo is the one the design is linked to; with no link it is the git work tree the designs folder sits in (which `~/Specfit` does not, unless you made it one; `--here` does).
+
+To link a design, run `specfit link booking ~/code/app`, pass `--repo ~/code/app` to `specfit import`, or fill in the repo field of Import on the home page (there the path must be absolute). The path must be a git work tree; a subfolder of one is fine, and then only what is tracked under it is read. The link is read-only: Specfit writes nothing in the repo, and the agent works on copies. It is used by import only, not by apply or chat. If the folder is gone when you import, the import goes on without it and says so.
+
+The link is kept in `<home>/<name>/.local.json` on this machine: it is never exported, never in the handoff, never given to the agent, and `.gitignore` keeps it out of git.
 
 Not yet: Word `.docx` and Confluence's `.doc` export. Paste their text instead.
 
@@ -120,10 +125,11 @@ Specfit writes only in your designs folder: `~/Specfit`, `$SPECFIT_HOME`, or wit
 | `<home>/<name>/export/` | The exports |
 | `<home>/<name>/specfit.json` | This design's agent settings; the page's model picker writes here |
 | `<home>/specfit.json` | Agent settings for every design; you write this one |
+| `<home>/<name>/.local.json` | The repo this design is linked to, on this machine only; never exported |
 | `<home>/<name>/.chat/` | The chat, which stays on your machine |
 | `<home>/<name>/.round.lock` | Held while a round runs |
 | `<home>/<name>/.apply/` | The agent's working folder during a round, removed when the round ends |
-| `<home>/.gitignore` | Only when `<home>` is inside a git work tree (`--here`): written when a design is opened, with `*/.chat/` and `*/.round.lock` |
+| `<home>/.gitignore` | Only when `<home>` is inside a git work tree (`--here`): written when a design is opened, with `*/.chat/`, `*/.round.lock` and `*/.local.json` |
 
 The language and theme you pick on the page are kept in your browser (`sf-lang`, `sf-theme`), not in a file.
 
@@ -186,7 +192,7 @@ Every field is optional. `<home>/<name>/specfit.json` overrides `<home>/specfit.
 | `agent.models` | What the page's model picker offers, as `{id, label, note}`. |
 | `agent.extraArgs` | Flags added after `command`, without replacing it. |
 | `agent.loginHint` | The login command to show when the CLI is not logged in. |
-| `lang` | `zh-TW` (the default), `zh-CN` or `en`: the language of the page, the agent's replies and the exports. The page's language menu (English, 繁體中文, 简体中文) overrides it for that browser, and `?lang=en` on the address overrides both. |
+| `lang` | `zh-TW` (the default), `zh-CN` or `en`: the language of the page, the agent's replies and the exports. The page's language menu (English, Traditional Chinese, Simplified Chinese) overrides it for that browser, and `?lang=en` on the address overrides both. |
 
 Refused in `extraArgs`, `modelFlag` and `model` (put it in `command` itself if you really mean it): `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--permission-mode bypassPermissions`, `Bash` in `--tools` or `--allowedTools`, and `--sandbox danger-full-access`. A flag that takes several values, such as `--tools`, cannot be the last one before the prompt, which it would swallow.
 
@@ -200,19 +206,6 @@ specfit skills install --codex    # Codex: ~/.codex/skills (or $CODEX_HOME/skill
 ```
 
 It prints what it installed. A skill already there that differs is kept, with a summary of how it differs, and nothing is installed until you pass `--force`. Files of your own inside a skill folder are kept either way. Inside the skills folder Specfit never follows a link: a skill folder or file that is a link is refused. The skills folder itself may be a link, for example into a dotfiles repository.
-
-## 中文說明
-
-Specfit 把設計文件畫成五種圖（文件、流程、時序、資料庫、API），讓你直接圈出問題、留一句話，再由你自己的 coding agent（Claude Code 或 Codex）改設計。
-
-- **迴圈：** `C` 圈選並留言，`⇧A` 套用所有留言，`A` 打開對話（可選模型，預設 Opus），`Z`／`⇧Z` 復原與重做，`E` 匯出。
-- **設計放哪：** 預設在 `~/Specfit/<名稱>/`，不進任何 repo；`SPECFIT_HOME` 可改位置，`--here` 改放目前資料夾的 `design/`。這個資料夾沒有備份，要自己同步。`specfit` 不帶名稱會開首頁，列出所有設計、最近修改時間與待處理評論數，並可新增或匯入。
-- **只動設計資料夾：** Specfit 只寫那個資料夾裡的檔案（`--here` 在 git 底下時，還會寫入 `.gitignore` 的 `*/.chat/`、`*/.round.lock`）；`source/` 只增不改。agent 只改 `<名稱>/.apply/` 裡的工作副本，沒有 shell。
-- **語言與主題：** 頁面右上角可切換 English／繁體中文／简体中文與深淺色，記在瀏覽器裡，所有設計共用。
-- **匯入：** `specfit import`，或在首頁按「匯入」，或在頁面上拖入 `.md`、`.html`、貼上文字；agent 補上四種圖，看不出來的地方留下「待確認」留言。
-- **匯出：** `design.md`、`openapi.yaml`、`schema.dbml`、`changes.md`、`handoff.md`（完整版，或只含上次交付後的變更）。對話內容不會進 handoff。
-- **登入：** Specfit 不碰任何憑證。CLI 沒登入時，請自己執行它的登入指令。
-- **還沒做（v1.1）：** `.docx`／Confluence `.doc` 匯入、SVG／PNG／HTML／Confluence 匯出、情境走查。
 
 ## Repository
 

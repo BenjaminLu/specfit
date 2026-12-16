@@ -49,6 +49,12 @@ function whyNot(e: unknown, name: string): string {
   if (status === 400 && /not a design name/.test((e as Error).message)) {
     return T('Use letters, digits, "-", "_" and ".", and do not start with ".".', '名稱只能用文字、數字、「-」、「_」和「.」，不能以「.」開頭。');
   }
+  if (status === 400 && /^the repo path must be absolute/.test((e as Error).message)) {
+    return T('Write the repo path in full, starting with "/".', '倉庫路徑請寫完整路徑，以「/」開頭。');
+  }
+  if (status === 400 && /^the repo path is not a git work tree/.test((e as Error).message)) {
+    return Tf('"{path}" is not a git work tree.', '「{path}」不是 git 工作目錄。', { path: (e as Error).message.replace(/^[^:]*: /, '') });
+  }
   return (e as Error).message;
 }
 
@@ -90,7 +96,9 @@ function render(root: HTMLElement, l: Listing): void {
     <label class="hm-label" for="impFile">${esc(T('A .md or .html document', '一份 .md 或 .html 文件'))}</label>
     <div class="hm-line"><input id="impFile" class="hm-in" type="file" accept=".md,.markdown,.txt,.html,.htm"></div>
     <label class="hm-label" for="impName">${esc(T('Name (optional: the document’s first heading by default)', '名稱（可不填，預設用文件的第一個標題）'))}</label>
-    <div class="hm-line"><input id="impName" class="hm-in mono" autocomplete="off" spellcheck="false"><button class="btn primary" type="submit">${esc(T('Import', '匯入'))}</button><button class="btn" type="button" data-cancel>${esc(T('Cancel', '取消'))}</button></div>
+    <div class="hm-line"><input id="impName" class="hm-in mono" autocomplete="off" spellcheck="false"></div>
+    <label class="hm-label" for="impRepo">${esc(T('Repo to read (optional): the full path of a git work tree. Only read, never changed.', '要參考的倉庫（可不填）：git 工作目錄的完整路徑。只讀取，不會改動。'))}</label>
+    <div class="hm-line"><input id="impRepo" class="hm-in mono" autocomplete="off" spellcheck="false" placeholder="/Users/me/app"><button class="btn primary" type="submit">${esc(T('Import', '匯入'))}</button><button class="btn" type="button" data-cancel>${esc(T('Cancel', '取消'))}</button></div>
     <div class="hm-err" id="impErr" role="alert"></div>
   </form>
   ${
@@ -146,6 +154,8 @@ function wire(): void {
     const body = new FormData();
     body.set('file', file);
     if (name) body.set('name', name);
+    const repo = $<HTMLInputElement>('#impRepo').value.trim();
+    if (repo) body.set('repo', repo);
     busy(form('impForm'), true);
     try {
       const r = await send<{ name: string }>('api/designs/import', body, false);

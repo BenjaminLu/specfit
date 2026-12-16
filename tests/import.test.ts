@@ -574,7 +574,7 @@ describe('review: repo copies, names, re-import and the lock', () => {
     }
     writeFileSync(join(root, 'db', 'prod.env.sql'), '-- x\n');
     commit();
-    expect([...repoContext(designDir()).keys()].sort()).toEqual(['repo/db/migrations/001_init.sql', 'repo/db/schema.sql']);
+    expect([...repoContext(root, join(root, 'design')).keys()].sort()).toEqual(['repo/db/migrations/001_init.sql', 'repo/db/schema.sql']);
   });
 
   test('M1: a directory swapped for a symlink cannot take the copy outside the repo', () => {
@@ -587,7 +587,7 @@ describe('review: repo copies, names, re-import and the lock', () => {
       writeFileSync(join(outside, 'schema.sql'), 'OUTSIDE\n');
       rmSync(join(root, 'db'), { recursive: true });
       symlinkSync(outside, join(root, 'db'));
-      expect([...repoContext(designDir()).keys()]).toEqual([]);
+      expect([...repoContext(root, join(root, 'design')).keys()]).toEqual([]);
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
@@ -614,7 +614,7 @@ describe('review: repo copies, names, re-import and the lock', () => {
     const sha = git('hash-object', '-w', join(root, 'db', 'schema.sql')).stdout.trim();
     for (const p of ['db/SCHEMA.sql', 'db/schéma.sql', 'db\\x.sql']) git('update-index', '--add', '--cacheinfo', `100644,${sha},${p}`);
     writeFileSync(join(root, 'db\\x.sql'), 'x\n');
-    const keys = [...repoContext(designDir()).keys()];
+    const keys = [...repoContext(root, join(root, 'design')).keys()];
     expect(keys.filter(k => k.toLowerCase().normalize('NFC') === 'repo/db/schema.sql')).toHaveLength(1);
     expect(keys.some(k => k.includes('\\') || k !== k.normalize('NFC'))).toBe(false);
     env('import');

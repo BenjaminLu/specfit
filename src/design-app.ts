@@ -38,7 +38,8 @@
 // is 202. The design-import agent stage then runs as the one round, like apply and
 // chat: `import:start`, `import:line`, `import:preview`, then `import:done` or
 // `import:error`. The page sends the file's content; the server never reads a path it
-// is given.
+// is given, but for the optional `repo` field: an absolute path to a git work tree, linked to
+// the design (src/link.ts) and read only from then on.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
@@ -53,6 +54,7 @@ import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
+import { checkRepoPath, LinkError, writeLink } from './link.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { ImportError, importStage, prepareImport, type ImportErrorCode, type ImportInput } from './importer.ts';
 import { atomicWrite, DesignStore, folderId, StaleError, type VersionEntry } from './store.ts';
@@ -523,12 +525,23 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
 
   /** Imports a document into this (empty) design: stage 1 now, the agent stage as the round. See the file comment. */
   const startImport = async (req: Request) => {
-    const input = await importFormInput(await importForm(req));
+    const form = await importForm(req);
+    const input = await importFormInput(form);
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; import when it is done`);
     if (!importable(store.read().doc)) {
       throw new HttpError(409, `${tildePath(dir)} already has diagrams or comments, so the page will not import over it; import into a new design with: specfit import <file> --name <new name>${opts.here ? ' --here' : ''}`);
+    }
+    let repo: string | null = null;
+    const given = form.get('repo');
+    if (typeof given === 'string' && given.trim()) {
+      try {
+        repo = checkRepoPath(given.trim());
+      } catch (e) {
+        if (e instanceof LinkError) throw new HttpError(400, e.message);
+        throw e;
+      }
     }
     let prep: ReturnType<typeof prepareImport>;
     try {
@@ -537,6 +550,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
       if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
       throw e;
     }
+    if (repo !== null) writeLink(prep.dir, repo);
     installCleanup();
     const r: Round = { kind: 'import', file: prep.source, ids: [], known: new Set(), at: new Date().toISOString(), lines: [], stop: new AbortController() };
     round = r;
