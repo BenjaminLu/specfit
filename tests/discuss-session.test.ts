@@ -435,7 +435,8 @@ describe('openSdkSession', () => {
 
   test('the chat session has one tool, and takes edits', async () => {
     const got: unknown[] = [];
-    const s = openChatSession({ system: 'CHAT', resume: null, handlers: { onEdits: e => (got.push(e), { ok: got.length > 1, text: `call ${got.length}` }), onText: t => void seen.text.push(t) } });
+    let long = '';
+    const s = openChatSession({ system: 'CHAT', resume: null, handlers: { onEdits: e => (got.push(e), { ok: !long && got.length > 1, text: long || `call ${got.length}` }), onText: t => void seen.text.push(t) } });
     const t = s.send('go');
     await until(() => runs[0]?.sent.length);
     expect(runs[0]!.options).toMatchObject({ systemPrompt: 'CHAT', tools: [], settingSources: [], allowedTools: ['mcp__specfit__edit_design'], verbatimPrompts: true });
@@ -443,6 +444,11 @@ describe('openSdkSession', () => {
     expect(await runs[0]!.call('edit_design', { edits })).toEqual({ isError: true, content: [{ type: 'text', text: 'call 1' }] } as never);
     expect(await runs[0]!.call('edit_design', { edits })).toEqual({ content: [{ type: 'text', text: 'call 2' }] } as never);
     expect(got).toEqual([edits, edits]);
+    // an answer that carries the design: Claude Code would cut an error, and file away anything else so long
+    long = 'x'.repeat(60_000);
+    expect(await runs[0]!.call('edit_design', { edits })).toEqual({ content: [{ type: 'text', text: long }] } as never);
+    expect((runs[0]!.options as any).mcpServers.specfit.tools[0]._meta).toEqual({ 'anthropic/maxResultSizeChars': 500_000 });
+    got.pop();
     s.stop();
     expect(await t).toMatchObject({ ok: false, reason: 'stopped' });
     expect((await runs[0]!.call('edit_design', { edits })).isError).toBe(true);

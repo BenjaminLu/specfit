@@ -7,7 +7,7 @@
 
 import type { ChatChange, ChatLine } from '../src/chat.ts';
 import { numOf } from './comment-mode.ts';
-import { T, Tf } from './i18n.ts';
+import { getLang, T, Tf } from './i18n.ts';
 import { renderSide, setSide, undo } from './side.ts';
 import { api, counters, fullLabel, hooks, REG, S, UI, VIEWS, viewName, viewOf, type DocView } from './state.ts';
 import { $, esc, isEnter, reduced, toast } from './util.ts';
@@ -359,7 +359,7 @@ async function sendChat(raw: string): Promise<void> {
   autosize();
   const seen = counters.events;
   try {
-    const r = await api<{ conversation: string; at: string; known: string[] }>('POST', 'api/chat', { text, target, view });
+    const r = await api<{ conversation: string; at: string; known: string[] }>('POST', 'api/chat', { text, target, view, lang: getLang() });
     // The stream usually says so first; a round that already ended must not come back.
     if (counters.events === seen) {
       hooks.beginChat({ text, target, view, conversation: r.conversation, at: r.at, known: r.known, lines: [] });

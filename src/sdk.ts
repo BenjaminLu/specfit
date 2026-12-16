@@ -14,6 +14,13 @@ import { designHome } from './home.ts';
 const SDK = '@anthropic-ai/claude-agent-sdk';
 const PINNED: Record<string, string> = { [SDK]: '0.3.348', zod: '4.6.7' };
 
+/**
+ * Claude Code cuts the middle out of an error over about 11,000 characters, and puts another answer over
+ * 50,000 in a file, which an agent without file tools cannot read. A tool may raise the second, up to 500,000.
+ */
+const MAX_ERROR = 10_000;
+const LONG = { 'anthropic/maxResultSizeChars': 500_000 };
+
 /** How long a session stays open with nothing to do, and how long a turn may go without output. */
 export const limits = { idleMs: 10 * 60_000, silentMs: 5 * 60_000 };
 
@@ -33,7 +40,7 @@ interface Message {
 }
 interface Sdk {
   query(p: { prompt: AsyncIterable<unknown>; options: Record<string, unknown> }): AsyncIterable<Message> & { close(): void };
-  tool(name: string, description: string, shape: Record<string, Schema>, handler: (args: any) => Promise<ToolResult>): unknown;
+  tool(name: string, description: string, shape: Record<string, Schema>, handler: (args: any) => Promise<ToolResult>): object;
   createSdkMcpServer(o: { name: string; version: string; alwaysLoad: boolean; tools: unknown[] }): unknown;
 }
 
@@ -125,9 +132,11 @@ const NO_SESSION = /no conversation found/i;
 
 export type TurnEnd = { ok: true; session: string } | { ok: false; reason: 'missing' | 'login' | 'gone' | 'agent' | 'stopped' | 'timeout'; detail: string };
 
-/** A tool of the agent. Its text is what the agent gets back; with `ok` false, as an error. */
+/** A tool of the agent. Its text is what the agent gets back; with `ok` false, as an error unless it is too long for one. */
 export interface AgentTool {
   name: string;
+  /** It may answer with a whole design. */
+  long?: boolean;
   description: string;
   shape(z: Zod): Record<string, Schema>;
   run(args: any): { ok: boolean; text: string };
@@ -209,12 +218,13 @@ export function openSession(o: {
             name: 'specfit',
             version: '1',
             alwaysLoad: true,
-            tools: o.tools.map(t =>
-              sdk.tool(t.name, t.description, t.shape(z), async (args: unknown) => {
+            tools: o.tools.map(t => ({
+              ...sdk.tool(t.name, t.description, t.shape(z), async (args: unknown) => {
                 const { ok, text } = live === me && turn ? t.run(args) : { ok: false, text: o.stopped };
-                return { ...(ok ? {} : { isError: true }), content: [{ type: 'text', text }] };
+                return { ...(ok || text.length > MAX_ERROR ? {} : { isError: true }), content: [{ type: 'text', text }] };
               }),
-            ),
+              ...(t.long ? { _meta: LONG } : {}),
+            })),
           }),
         },
         verbatimPrompts: true, // an "@path" in the design must not pull in a file

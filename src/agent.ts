@@ -23,6 +23,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { checkDoc, relatedOf, type Issue } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { tildePath } from './home.ts';
+import { HttpError } from './http.ts';
 import { assignIds, targetsOf } from './ids.ts';
 import { isBlock, type Comment, type DesignDoc, type Part, type Question } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
@@ -176,8 +177,7 @@ const strings = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === 's
 /**
  * The `lang` a specfit.json actually holds, the design's own before the shared one; null when neither
  * writes one (or a file cannot be read: loadConfig is where that is said). It is what the page follows
- * before it follows the browser, and Discuss before it follows the page; the language of the agent's other
- * replies is `loadConfig(...).lang`.
+ * before it follows the browser.
  */
 export function writtenLang(designDir: string): Lang | null {
   for (const p of [join(designDir, 'specfit.json'), join(designDir, '..', 'specfit.json')]) {
@@ -189,6 +189,18 @@ export function writtenLang(designDir: string): Lang | null {
     }
   }
   return null;
+}
+
+/**
+ * The language the agent writes in, in Discuss and Chat: the one a specfit.json sets, else the asking
+ * page's (`page`), else the default. An apply round has no page to ask: it takes `loadConfig(...).lang`.
+ */
+export const replyLang = (designDir: string, page: Lang | undefined, config: AgentConfig): Lang => writtenLang(designDir) ?? page ?? config.lang;
+
+/** The `lang` a page sent with a request; undefined when it sent none. */
+export function sentLang(v: unknown): Lang | undefined {
+  if (v === undefined || v === 'en' || v === 'zh-TW' || v === 'zh-CN') return v;
+  throw new HttpError(400, 'lang must be en, zh-TW or zh-CN');
 }
 
 /**
