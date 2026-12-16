@@ -106,8 +106,11 @@ export function createDesign(home: string, name: string): void {
 
 export interface NestedMove {
   moved: string[];
-  /** Left where they are: `taken`, the name is already a design (or folder) at the top; `running`, a round is at work in it. */
-  skipped: { name: string; reason: 'taken' | 'running' }[];
+  /**
+   * Left where they are: `taken`, the name is already a design (or folder) at the top; `running`, a round is at
+   * work in it; `failed`, the move itself was refused, and `detail` says why.
+   */
+  skipped: { name: string; reason: 'taken' | 'running' | 'failed'; detail?: string }[];
   /** What happened to `<home>/design/specfit.json`: moved up, or kept because `<home>/specfit.json` exists; absent when there was none. */
   settings?: 'moved' | 'kept';
 }
@@ -138,7 +141,7 @@ export function moveNestedDetailed(home: string): NestedMove {
       renameSync(join(nest, e.name), join(home, e.name));
       out.moved.push(e.name);
     } catch (err) {
-      console.error(`specfit: could not move ${join(nest, e.name)}:`, err);
+      out.skipped.push({ name: e.name, reason: 'failed', detail: err instanceof Error ? err.message : String(err) });
     }
   }
   if (lstatSync(join(nest, 'specfit.json'), { throwIfNoEntry: false })?.isFile()) {

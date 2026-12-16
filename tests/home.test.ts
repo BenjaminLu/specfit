@@ -145,6 +145,22 @@ describe('in a temp folder', () => {
       expect(existsSync(join(home(), 'design', 'coffee', 'design.md'))).toBe(true);
     });
 
+    test.skipIf(process.getuid?.() === 0)('one that cannot be moved is refused by name, not hidden by an empty design', () => {
+      mkdirSync(join(root, 'cwd'));
+      mkdirSync(join(root, 'me'));
+      oldCoffee();
+      chmodSync(home(), 0o555);
+      try {
+        const r = run(['coffee', '--no-open', '--port', '0']);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('could not be moved');
+        expect(existsSync(join(home(), 'coffee'))).toBe(false);
+        expect(existsSync(join(home(), 'design', 'coffee', 'design.md'))).toBe(true);
+      } finally {
+        chmodSync(home(), 0o755);
+      }
+    });
+
     test.skipIf(process.getuid?.() === 0)('an unreadable <home>/design ends in a message, not a stack trace', () => {
       mkdirSync(join(root, 'cwd'));
       mkdirSync(join(root, 'me'));

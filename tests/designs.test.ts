@@ -218,6 +218,22 @@ describe('moveNested', () => {
     expect(existsSync(join(b, 'design', 'specfit.json'))).toBe(true);
   });
 
+  test.skipIf(root0)('a move that fails is skipped with its reason, and the design stays where it was', () => {
+    const home = join(root, 'home');
+    nested(home, 'coffee');
+    chmodSync(home, 0o555); // the rename into home is refused
+    try {
+      const r = moveNestedDetailed(home);
+      expect(r.moved).toEqual([]);
+      expect(r.skipped).toHaveLength(1);
+      expect(r.skipped[0]).toMatchObject({ name: 'coffee', reason: 'failed' });
+      expect(r.skipped[0]!.detail).toMatch(/EACCES|permission/i);
+      expect(existsSync(join(home, 'design', 'coffee', 'design.md'))).toBe(true);
+    } finally {
+      chmodSync(home, 0o755);
+    }
+  });
+
   test.skipIf(root0)('a design/ that cannot be read throws, it is not taken for nothing', () => {
     const home = join(root, 'home');
     mkdirSync(join(home, 'design'), { recursive: true });

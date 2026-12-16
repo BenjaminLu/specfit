@@ -190,7 +190,7 @@ const homeFor = (here: boolean) => designHome({ here, cwd: process.cwd(), env: p
  * up or makes one, or a new empty design would take the name and hide the real one. Says what it left
  * and why; not with --here. Returns the ones left.
  */
-function migrate(home: string, here: boolean): { name: string; reason: 'taken' | 'running' }[] {
+function migrate(home: string, here: boolean): ReturnType<typeof moveNestedDetailed>['skipped'] {
   if (here) return [];
   let r: ReturnType<typeof moveNestedDetailed>;
   try {
@@ -204,7 +204,9 @@ function migrate(home: string, here: boolean): { name: string; reason: 'taken' |
     console.error(
       k.reason === 'taken'
         ? `Left ${from} where it is: ${tildePath(join(home, k.name))} already exists, and that is the one specfit opens. Merge or remove one of them.`
-        : `Left ${from} where it is: a round is running in it. Stop the older Specfit, then run specfit again.`,
+        : k.reason === 'running'
+          ? `Left ${from} where it is: a round is running in it. Stop the older Specfit, then run specfit again.`
+          : `Left ${from} where it is: it could not be moved (${k.detail}). Fix that, then run specfit again.`,
     );
   }
   if (r.settings === 'moved') console.error(`Moved design/specfit.json to ${tildePath(join(home, 'specfit.json'))}`);
@@ -212,10 +214,15 @@ function migrate(home: string, here: boolean): { name: string; reason: 'taken' |
   return r.skipped;
 }
 
-/** A design that could not be moved because a round runs in it is not there to open, and must not be made empty. */
-function refuseUnmoved(skipped: { name: string; reason: string }[], name: string | undefined): void {
-  if (name !== undefined && skipped.some(k => k.name === name && k.reason === 'running')) {
-    die(`${name} is still in design/${name}, where a round is running. Stop the older Specfit, then run specfit again.`);
+/** A design that could not be moved (a round runs in it, or the move failed) is not there to open, and must not be made empty. */
+function refuseUnmoved(skipped: { name: string; reason: string; detail?: string }[], name: string | undefined): void {
+  const k = name === undefined ? undefined : skipped.find(s => s.name === name && s.reason !== 'taken');
+  if (k) {
+    die(
+      k.reason === 'running'
+        ? `${name} is still in design/${name}, where a round is running. Stop the older Specfit, then run specfit again.`
+        : `${name} is still in design/${name}: it could not be moved up (${k.detail}). Fix that, then run specfit again.`,
+    );
   }
 }
 
