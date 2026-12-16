@@ -58,7 +58,7 @@ let events = 0;
 const disc = () => S.disc?.discussion ?? null;
 const openOf = (d: Discussion | null) => d?.decisions.filter(x => x.status === 'open') ?? [];
 const decided = (d: Discussion) => d.decisions.filter(x => x.status === 'decided');
-const waiting = (d: Discussion) => decided(d).filter(x => !x.commentId).length;
+const waiting = (d: Discussion) => decided(d).filter(x => !x.commentId && !x.settled).length;
 const usable = () => !sending && !!S.disc && (!S.disc.busy || (from !== null && (disc()?.round ?? 0) > from));
 /** In an old version or the agent's working copy, an element it lacks may well be in the design. */
 const known = (t: string) => REG.has(t) || (!!(S.preview || S.live) && SEEN.has(t));
@@ -230,8 +230,10 @@ async function confirm(): Promise<void> {
   try {
     const { comments } = await api<{ comments: string[] }>('POST', 'api/discuss/confirm', { drafts });
     note = '';
-    UI.side = 'comments';
-    toast(Tf('Comments added: {n} · ⇧A applies them together', '加入 {n} 則評論 · 按 ⇧A 一次套用', { n: comments.length }), 'ok');
+    if (comments.length) {
+      UI.side = 'comments';
+      toast(Tf('Comments added: {n} · ⇧A applies them together', '加入 {n} 則評論 · 按 ⇧A 一次套用', { n: comments.length }), 'ok');
+    }
     await Promise.all([hooks.reload(), loadDiscuss()]);
   } catch (e) {
     toast(Tf('Not added: {m}', '沒有加入：{m}', { m: (e as Error).message }));
@@ -426,7 +428,7 @@ function rowHTML(x: Decision, text: string, again: string): string {
   const title = x.question.targets.some(known)
     ? `<button data-disc="loc" data-q="${id}" data-f="${esc(`row/${x.question.id}`)}" title="${esc(T('Show this in the diagram', '在圖上看這個地方'))}">${esc(x.question.title)}</button>`
     : `<span class="muted">${esc(x.question.title)} · ${T('no longer in the design', '設計裡已經沒有了')}</span>`;
-  return `<div class="ddec"><div class="w" data-q="${id}">${title}<b>${esc(text)}</b></div>${x.commentId ? `<span class="pill">${T('Now a comment', '已變成評論')}</span>` : ''}<button class="lnk" data-disc="reopen" data-q="${id}" data-f="${esc(`reopen/${x.question.id}`)}"${usable() ? '' : ' disabled'}>${again}</button></div>`;
+  return `<div class="ddec"><div class="w" data-q="${id}">${title}<b>${esc(text)}</b></div>${x.commentId ? `<span class="pill">${T('Now a comment', '已變成評論')}</span>` : x.settled ? `<span class="pill">${T('No change needed', '不用改')}</span>` : ''}<button class="lnk" data-disc="reopen" data-q="${id}" data-f="${esc(`reopen/${x.question.id}`)}"${usable() ? '' : ' disabled'}>${again}</button></div>`;
 }
 
 function draftsHTML(d: Discussion): string {
@@ -496,7 +498,7 @@ export function discussFootHTML(): string {
   if (!s || s.state !== 'ready' || !d || restart) return quiet;
   if (d.drafts && !back) {
     const n = kept(d).length;
-    return `${btn('back', T('Back', '回到討論'))}<span class="sp"></span>${btn('confirm', T(`Add comments (${n})`, `加入 ${n} 則評論`), 'btn primary', n && !sending ? '' : 'disabled')}`;
+    return `${btn('back', T('Back', '回到討論'))}<span class="sp"></span>${btn('confirm', !n && d.noChange.length ? T('Done', '完成') : T(`Add comments (${n})`, `加入 ${n} 則評論`), 'btn primary', (n || d.noChange.length) && !sending ? '' : 'disabled')}`;
   }
   if (!usable()) return `${quiet}<span class="sp"></span>${s.busy ? btn('stop', T('Stop', '停止')) : ''}`;
   const open = openOf(d);

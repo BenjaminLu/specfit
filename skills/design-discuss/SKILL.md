@@ -98,7 +98,7 @@ Call `propose_comments` with:
   goes there too: the draft carries the newer one, and the reason names it.
 
 Every decided question is in exactly one draft or in `noChange`. Skipped and open questions are in neither, and neither
-are decisions that already became a comment.
+are decisions that already became a comment (`comment`) or that the person confirmed need no change (`settled`).
 
 ## Data and language
 

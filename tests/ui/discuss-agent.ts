@@ -25,6 +25,7 @@ interface Standing {
   status: string;
   answer?: { pick?: string; own?: string };
   comment?: string;
+  settled?: boolean;
 }
 
 const QS: Q[] = [
@@ -128,7 +129,7 @@ export const talk: Step = (h: Handlers, text) => {
     const drafts: Draft[] = [];
     const same: { decision: string; reason: string }[] = [];
     for (const s of at.values()) {
-      if (s.status !== 'decided' || s.comment) continue;
+      if (s.status !== 'decided' || s.comment || s.settled) continue;
       const x = byId(s.id);
       const o = x.opts.find(y => y[0] === s.answer?.pick);
       if (o && !o[4]) same.push({ decision: s.id, reason: o[5]![lang] });

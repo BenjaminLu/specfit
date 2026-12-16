@@ -186,6 +186,27 @@ describe('drafts, discard and confirmed', () => {
     expect(d.decisions.map(x => x.commentId)).toEqual(['c7', 'c7', undefined]);
   });
 
+  test('confirmed settles the decisions that need no change, also with no draft kept; reopen takes it back', () => {
+    const { id } = startDiscussion(dir, null);
+    append(dir, id, round(q('A'), q('B'), q('C')));
+    append(dir, id, { t: 'answers', version: 1, answers: { A: { pick: 'a' }, B: { pick: 'b' }, C: { skip: true } } });
+    append(dir, id, { t: 'drafts', drafts: [{ id: 'd1', decisions: ['A'], targets: [], text: 'x' }], noChange: ['B', 'C'].map(decision => ({ decision, reason: 'r' })) });
+    const d = append(dir, id, { t: 'confirmed', made: [] });
+    expect(d.decisions.map(x => [x.settled, x.commentId])).toEqual([[undefined, undefined], [true, undefined], [undefined, undefined]]);
+    expect(append(dir, id, { t: 'reopen', id: 'B' }).decisions[1]!.settled).toBeUndefined();
+  });
+
+  test('an older log, where a decision that needed no change was drafted later, still reads', () => {
+    const { id } = startDiscussion(dir, null);
+    append(dir, id, round(q('A')));
+    append(dir, id, { t: 'answers', version: 1, answers: { A: { pick: 'a' } } });
+    append(dir, id, { t: 'drafts', drafts: [], noChange: [{ decision: 'A', reason: 'r' }] });
+    append(dir, id, { t: 'confirmed', made: [] });
+    append(dir, id, { t: 'drafts', drafts: [{ id: 'd1', decisions: ['A'], targets: [], text: 'x' }], noChange: [] });
+    const [a] = append(dir, id, { t: 'confirmed', made: [{ draft: 'd1', comment: 'c1' }] }).decisions;
+    expect([a!.commentId, a!.settled]).toEqual(['c1', undefined]);
+  });
+
   test('drafts must name decided decisions, and confirmed needs drafts that exist', () => {
     const { id } = startDiscussion(dir, null);
     append(dir, id, round(q('A')));

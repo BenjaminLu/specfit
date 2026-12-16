@@ -3,7 +3,7 @@
 // what the agent hands over. A check answers null, or a sentence the agent can act on: it
 // goes back as the tool's result, and nothing reaches the person.
 
-import type { Discussion, Draft, Question } from './log.ts';
+import { due, type Discussion, type Draft, type Question } from './log.ts';
 
 export interface Handlers {
   /** null = shown; a string = why it is refused, returned to the agent. */
@@ -57,8 +57,7 @@ export function checkRound(qs: Question[], d: Discussion, known: Set<string>, ag
 export function checkDrafts(ds: Draft[], noChange: { decision: string; reason: string }[], d: Discussion, known: Set<string>): string | null {
   const id = twice(ds.map(x => x.id));
   if (id !== undefined) return `the draft id ${id} is used twice`;
-  // What can become a comment: decided, and not a comment yet.
-  const due = new Set(d.decisions.filter(x => x.status === 'decided' && !x.commentId).map(x => x.question.id));
+  const left = new Set(d.decisions.filter(due).map(x => x.question.id));
   const drafted = new Set<string>();
   const byTargets = new Map<string, string>();
   for (const x of ds) {
@@ -73,7 +72,7 @@ export function checkDrafts(ds: Draft[], noChange: { decision: string; reason: s
     byTargets.set(same, x.id);
     if (!x.decisions.length) return `${at} names no decision`;
     for (const q of x.decisions) {
-      if (!due.has(q)) return `${at} names ${q}, which is not a decision waiting to become a comment`;
+      if (!left.has(q)) return `${at} names ${q}, which is not a decision waiting to become a comment`;
       if (drafted.has(q)) return `decision ${q} is in two drafts; put all of it in one`;
     }
     x.decisions.forEach(q => drafted.add(q));
@@ -82,6 +81,6 @@ export function checkDrafts(ds: Draft[], noChange: { decision: string; reason: s
     if (!d.decisions.some(x => x.question.id === n.decision && x.status !== 'open')) return `noChange names ${n.decision}, which is not a settled question`;
     if (drafted.has(n.decision)) return `decision ${n.decision} is both in a draft and in noChange; keep one`;
   }
-  const missing = [...due].find(q => !drafted.has(q) && !noChange.some(n => n.decision === q));
+  const missing = [...left].find(q => !drafted.has(q) && !noChange.some(n => n.decision === q));
   return missing === undefined ? null : `decision ${missing} is in no draft; add it to one, or to noChange with the reason`;
 }

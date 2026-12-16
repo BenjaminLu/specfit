@@ -26,9 +26,9 @@ const jsonLines = (xs: unknown[]) => xs.map(x => JSON.stringify(x)).join('\n');
 const trimEnd = (md: string) => md.replace(/\n$/, '');
 
 /** Where a question stands; a picked option with its label, so it reads without the question. */
-function standing({ question: q, status, answer, commentId }: Decision) {
+function standing({ question: q, status, answer, commentId, settled }: Decision) {
   const said = answer && 'pick' in answer ? { pick: answer.pick, label: q.options.find(o => o.key === answer.pick)?.label } : answer && 'own' in answer ? answer : undefined;
-  return { id: q.id, status, ...(said ? { answer: said } : {}), ...(commentId ? { comment: commentId } : {}) };
+  return { id: q.id, status, ...(said ? { answer: said } : {}), ...(commentId ? { comment: commentId } : {}), ...(settled ? { settled } : {}) };
 }
 
 /** The files that fit, whole, in the order given, and the labels of the ones left out (too much, or not text). */

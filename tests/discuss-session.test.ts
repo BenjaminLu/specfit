@@ -100,6 +100,16 @@ describe('checkDrafts', () => {
   });
 });
 
+test('a decision settled as needing no change is not due again, and the agent is told', () => {
+  const { id } = talk({ A: { pick: 'a' }, B: { own: 'mine' } });
+  append(dir, id, { t: 'drafts', drafts: [], noChange: [{ decision: 'A', reason: 'r' }] });
+  const after = append(dir, id, { t: 'confirmed', made: [] });
+  const one = (ds: string[]): Draft[] => [{ id: '1', decisions: ds, targets: ['flow:main#a'], text: 't' }];
+  expect(checkDrafts(one(['B']), [], after, known)).toBeNull();
+  expect(checkDrafts(one(['A', 'B']), [], after, known)).toContain('A');
+  expect(answersMessage(after, null, 'en')).toContain('"settled":true');
+});
+
 /** The text between a message's `<name-nonce>` tags, which must be there exactly once. */
 const fenced = (msg: string, name: string): string => {
   const open = [...msg.matchAll(new RegExp(`^<${name}-([0-9a-f]{16})>$`, 'gm'))];

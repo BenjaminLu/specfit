@@ -17,7 +17,8 @@ export const DISCUSS_DIR = '.discuss';
 export interface Option { key: string; label: string; consequence: string; targets: string[] }
 export interface Question { id: string; title: string; question: string; why: string; targets: string[]; options: Option[]; dependsOn: string[] }
 export type Answer = { pick: string } | { own: string } | { skip: true };
-export interface Decision { question: Question; answer: Answer | null; status: 'open' | 'decided' | 'skipped'; version: number; commentId?: string }
+/** `settled`: the person confirmed that the design needs no change for it. */
+export interface Decision { question: Question; answer: Answer | null; status: 'open' | 'decided' | 'skipped'; version: number; commentId?: string; settled?: true }
 export interface Draft { id: string; decisions: string[]; targets: string[]; text: string }
 export interface Discussion {
   id: string; scope: string | null; session: string | null; round: number;
@@ -30,6 +31,9 @@ export type Event =
   | { t: 'say'; role: 'agent' | 'captain'; text: string; question?: string } | { t: 'reopen'; id: string }
   | { t: 'drafts'; drafts: Draft[]; noChange: { decision: string; reason: string }[] } | { t: 'discard' }
   | { t: 'confirmed'; made: { draft: string; comment: string }[] };
+
+/** Decided, and neither a comment nor settled yet. */
+export const due = (x: Decision) => x.status === 'decided' && !x.commentId && !x.settled;
 
 // ---------------------------------------------------------------- shape of a line
 
@@ -222,6 +226,7 @@ function apply(prev: Discussion, e: Event): Discussion {
         x.answer = null;
         // What its comment is or did in design.md stays; the next draft goes on from there.
         delete x.commentId;
+        delete x.settled;
       }
       // The drafts were made from decisions that are now withdrawn.
       d.drafts = null;
@@ -255,7 +260,15 @@ function apply(prev: Discussion, e: Event): Discussion {
       const drafts = d.drafts ?? fail('there are no drafts to confirm');
       for (const m of e.made) {
         const dr = drafts.find(x => x.id === m.draft) ?? fail(`no draft ${m.draft}`);
-        for (const id of dr.decisions) (find(id) ?? fail(`no question ${id}`)).commentId = m.comment;
+        for (const id of dr.decisions) {
+          const x = find(id) ?? fail(`no question ${id}`);
+          x.commentId = m.comment;
+          delete x.settled; // an older log may draft one that was settled
+        }
+      }
+      for (const n of d.noChange) {
+        const x = find(n.decision);
+        if (x?.status === 'decided' && !x.commentId) x.settled = true;
       }
       d.drafts = null;
       d.noChange = [];

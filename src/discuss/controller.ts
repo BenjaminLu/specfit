@@ -14,7 +14,7 @@ import { targetsOf } from '../ids.ts';
 import { LOCAL_FILE, readLinksDetailed } from '../link.ts';
 import { linkedFiles } from '../repo-read.ts';
 import type { DesignStore } from '../store.ts';
-import { append, currentDiscussion, EventError, startDiscussion, type Discussion, type Event } from './log.ts';
+import { append, currentDiscussion, due, EventError, startDiscussion, type Discussion, type Event } from './log.ts';
 import { answersMessage, askedBack, firstMessage, reopened, WANTS_COMMENTS } from './prompt.ts';
 import { discussModel, installSdk, openSdkSession, sdkState } from './sdk.ts';
 import { checkDrafts, checkRound, type OpenSession, type Session, type TurnEnd } from './session.ts';
@@ -340,7 +340,7 @@ export function discussController(o: {
 
     drafts(): DiscussState {
       notBusy();
-      if (!current().decisions.some(x => x.status === 'decided' && !x.commentId)) throw new HttpError(409, 'there is no decision to turn into a comment');
+      if (!current().decisions.some(due)) throw new HttpError(409, 'there is no decision to turn into a comment');
       return go({ t: 'drafts' });
     },
 

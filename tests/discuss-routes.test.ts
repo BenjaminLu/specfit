@@ -144,6 +144,21 @@ describe('discuss', () => {
     sub.close();
   });
 
+  test('confirming only decisions that need no change settles them', async () => {
+    start([ask(q('A')), says('ok'), propose([], [{ decision: 'A', reason: 'it says so' }])]);
+    await post('discuss/start', {});
+    await settled();
+    await post('discuss/answers', { round: 1, answers: { A: { pick: 'a' } } });
+    await settled();
+    await post('discuss/drafts');
+    await settled();
+    const before = md();
+    expect((await post('discuss/confirm', { drafts: [] })).body.comments).toEqual([]);
+    expect(md()).toBe(before);
+    expect((await get()).discussion).toMatchObject({ drafts: null, decisions: [{ status: 'decided', settled: true }] });
+    expect((await post('discuss/drafts')).status).toBe(409);
+  });
+
   test('the same round twice', async () => {
     start([ask(q('A')), ask(q('B')), () => 'hang']);
     await post('discuss/start', { scope: null });

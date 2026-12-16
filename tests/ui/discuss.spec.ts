@@ -167,20 +167,34 @@ test('back from the drafts, reopening a decision says once that they are dropped
   await expect(body(page)).toContainText('現在的設計就沒有擋重複');
 });
 
+test('decisions that need no change are settled by confirming, also with nothing to add', async ({ page, app }) => {
+  await start(page, app);
+  await pick(page, 'race', 'tx');
+  await pick(page, 'dup', 'multi');
+  await pick(page, 'mail', 'screen');
+  await foot(page).getByRole('button', { name: '送出這一輪 3/3' }).click();
+  await expect(body(page)).toContainText('都談完了');
+  await foot(page).getByRole('button', { name: '整理成評論 (3)' }).click();
+  await page.locator('.ddraft').getByRole('button', { name: '刪掉' }).click();
+  await foot(page).getByRole('button', { name: '完成' }).click();
+  await expect(page.locator('.tab.active')).toHaveText('討論');
+  await expect(body(page).locator('.ddec .pill', { hasText: '不用改' })).toHaveCount(2);
+  await foot(page).getByRole('button', { name: '整理成評論 (1)' }).click();
+  await expect(page.locator('.ddraft')).toHaveCount(1);
+  await foot(page).getByRole('button', { name: '加入 1 則評論' }).click();
+  await expect(page.locator('.tab.active')).toContainText('評論');
+  await page.keyboard.press('d');
+  await expect(foot(page).getByRole('button', { name: '整理成評論', exact: true })).toBeDisabled();
+  await body(page).locator('.ddec', { hasText: '不擋' }).getByRole('button', { name: '翻案' }).click();
+  await expect(card(page, 'dup')).toBeVisible();
+});
+
 test('a decision that is a comment can be reopened: the comment stays, and a line says so', async ({ page, app }) => {
   await start(page, app);
   await toTheEnd(page);
   await foot(page).getByRole('button', { name: /整理成評論/ }).click();
   await foot(page).getByRole('button', { name: /加入 4 則/ }).click();
   await expect(page.locator('#sideBody .card')).toHaveCount(4);
-  // The route still refuses this; the reply is the one it will give.
-  await page.route('**/api/discuss/reopen', async route => {
-    const s = await (await fetch(`${app.url}api/discuss`)).json();
-    const d = s.discussion.decisions.find((x: { question: { id: string } }) => x.question.id === route.request().postDataJSON().id);
-    Object.assign(d, { status: 'open', answer: null });
-    delete d.commentId;
-    await route.fulfill({ status: 202, json: s });
-  });
   await page.keyboard.press('d');
   const row = body(page).locator('.ddec', { hasText: '擋，每堂課' });
   await expect(row).toContainText('已變成評論');
