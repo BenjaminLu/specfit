@@ -79,6 +79,16 @@ export interface ChatRound {
   lines: string[];
 }
 
+/** How chat runs and what waits for its turn: in every answer of api/chat, and the `chat:queue` event. */
+export interface ChatInfo {
+  /** `session`: one that stays open; `round`: a new agent for each message. */
+  mode: 'session' | 'round';
+  /** Claude Code without the Agent SDK: installing it makes chat a session. */
+  canInstall: boolean;
+  /** `held`: the queue waits for the person. `cleared`: how many messages the last New chat dropped. */
+  queue: { items: { id: string; text: string; target?: string; view: string; at: string }[]; held: boolean; cleared: number };
+}
+
 /** An apply round: its comments, when it started, the agent's output so far. */
 export interface Round {
   ids: string[];
@@ -125,9 +135,10 @@ export const S: {
   imp: ImportRound | null;
   /** The current conversation (GET api/chat). */
   log: { conversation: string | null; lines: ChatLine[] };
+  info: ChatInfo;
   /** The discussion (GET api/discuss), once read. */
   disc: DiscussState | null;
-} = { data: null, preview: null, live: null, round: null, chat: null, imp: null, log: { conversation: null, lines: [] }, disc: null };
+} = { data: null, preview: null, live: null, round: null, chat: null, imp: null, log: { conversation: null, lines: [] }, info: { mode: 'round', canInstall: false, queue: { items: [], held: false, cleared: 0 } }, disc: null };
 
 /** Round events seen on the stream, so a late POST answer cannot restart a round that already ended. */
 export const counters = { events: 0 };

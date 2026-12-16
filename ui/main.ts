@@ -28,15 +28,16 @@ import {
   renderModeBar,
   setCommenting,
 } from './comment-mode.ts';
-import { curAgent, failureHTML, initChat, liveLine, loadChat, openChat, renderCtx, type RoundFailure } from './chat.ts';
+import { chatFailed, curAgent, failureHTML, initChat, liveLine, loadChat, onChatInfo, openChat, renderCtx, type RoundFailure } from './chat.ts';
 import { initDiscuss, loadDiscuss, onDiscuss, showLit } from './discuss.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
 import { initTheme, themeButton, toggleTheme } from './theme.ts';
 import { enableTableDrag } from './layout-er.ts';
+import { fitSide, initSideWidth } from './side-width.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
-import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, noteText, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
+import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, noteText, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type ChatInfo, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
 import { $, $$, copyText, esc, isEnter, reduced, store, toast } from './util.ts';
 import { fillSignatures, copyStore, renderApiBlock, resetApiStore } from './views/api.ts';
 import { renderBlocks } from './views/common.ts';
@@ -113,7 +114,8 @@ function skeleton(d: DocView): string {
   </div>
   <section class="dstrip" id="discStrip" hidden aria-label="${esc(T('The question in discussion', '正在談的問題'))}"></section>
 </main>
-<aside class="side" aria-label="${esc(T('Discussion, chat, comments and changes', '討論、對話、評論與改動'))}">
+<div class="side-grip" id="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="side" aria-label="${esc(T('Width of the panel', '面板寬度'))}"></div>
+<aside class="side" id="side" aria-label="${esc(T('Discussion, chat, comments and changes', '討論、對話、評論與改動'))}">
   <div class="tabs">
     <button class="tab" data-tab="discuss" title="${esc(T('Discuss (D)', '討論（D）'))}">${T('Discuss', '討論')}</button>
     <button class="tab" data-tab="chat">${T('Chat', '對話')}</button>
@@ -123,8 +125,9 @@ function skeleton(d: DocView): string {
   <div class="side-body" id="sideBody"></div>
   <div class="dfoot" id="discFoot" hidden></div>
   <div class="composer" id="composer" hidden>
+    <div class="chat-wait" id="chatWait" hidden></div>
     <div class="ctxchips" id="ctxChips"></div>
-    <div class="cbox"><textarea id="chatIn" rows="1" aria-label="${esc(T('Chat with the agent', '和 agent 對話'))}"></textarea><button class="send" id="chatSend" aria-label="${esc(T('Send', '送出'))}" title="${esc(T('Send (Enter)', '送出（Enter）'))}">↑</button></div>
+    <div class="cbox"><textarea id="chatIn" rows="1" aria-label="${esc(T('Chat with the agent', '和 agent 對話'))}"></textarea><button class="send stop" id="chatStop" hidden aria-label="${esc(T('Stop the agent', '停止 agent'))}" title="${esc(T('Stop; nothing of this reply is kept (Esc in the empty input)', '停止，這一則的改動都不留（輸入框空著時按 Esc）'))}"><i></i></button><button class="send" id="chatSend" aria-label="${esc(T('Send', '送出'))}" title="${esc(T('Send (Enter)', '送出（Enter）'))}">↑</button></div>
   </div>
 </aside>`;
 }
@@ -150,7 +153,7 @@ function overlays(): string {
     <dt><kbd>C</kbd></dt><dd>${T('Comment mode on / off', '進入 / 離開評論模式')}</dd>
     <dt><kbd>Enter</kbd></dt><dd>${T('Save the comment (<kbd>⇧</kbd><kbd>Enter</kbd> for a new line)', '儲存評論（<kbd>⇧</kbd><kbd>Enter</kbd> 換行）')}</dd>
     <dt><kbd>Esc</kbd></dt><dd>${T('Cancel typing; again to leave comment mode', '取消輸入；再按一次離開評論模式')}</dd>
-    <dt><kbd>A</kbd></dt><dd>${T('Chat with the agent', '和 agent 對話')}</dd>
+    <dt><kbd>A</kbd></dt><dd>${T('Chat with the agent; <kbd>Esc</kbd> in the empty input stops it', '和 agent 對話；輸入框空著時按 <kbd>Esc</kbd> 停止它')}</dd>
     <dt><kbd>⇧</kbd><kbd>A</kbd></dt><dd>${T('Apply the comments', '套用評論')}</dd>
     <dt><kbd>Z</kbd> / <kbd>⇧</kbd><kbd>Z</kbd></dt><dd>${T('Undo / redo a version', '撤銷 / 重做一版')}</dd>
     <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>${T('Prose · Flow · Sequence · ER · API', '原文 · 流程 · Sequence · ER · API')}</dd>
@@ -294,13 +297,17 @@ interface Ghost {
 }
 let ghosts: Ghost[] = [];
 
-/** Ghosts of `removed`, cut from a render of `before` (the version they were removed from) off the page. */
-function captureGhosts(removed: string[], before: DocView): void {
+function clearGhosts(): void {
   ghosts.forEach(g => {
     g.node?.remove();
     g.tag?.remove();
   });
   ghosts = [];
+}
+
+/** Ghosts of `removed`, cut from a render of `before` (the version they were removed from) off the page. */
+function captureGhosts(removed: string[], before: DocView): void {
+  clearGhosts();
   const drawn: Partial<Record<ViewId, HTMLElement>> = {};
   const offPage = (v: ViewId) => {
     if (!drawn[v]) {
@@ -511,8 +518,14 @@ function applyZoom(v: ViewId, anchor?: { x: number; y: number }): void {
 const canZoom = (v: ViewId) => !DIAGRAM[v] || svgsOf(v).length > 0;
 
 let zoomRaf = 0;
-/** The boxes drawn round an element are for the size it had. */
+/** The boxes drawn round an element are for the size it had; a ghost still there is drawn again for the new one. */
 function dropBoxes(): void {
+  for (const g of ghosts) {
+    if (!g.svg || !g.node?.isConnected) continue;
+    g.node.remove();
+    g.tag?.remove();
+    g.drawn = false;
+  }
   hideHover();
   $$('.fx-pulse').forEach(p => p.remove());
 }
@@ -1014,6 +1027,7 @@ function listen(): void {
       liveLine(d.line);
     });
     on<LivePreview>('chat:preview', showLive);
+    on<ChatInfo>('chat:queue', onChatInfo);
     on<Parameters<typeof onChatDone>[0]>('chat:done', d => {
       clearTimeout(t);
       onChatDone(d);
@@ -1064,7 +1078,7 @@ function listen(): void {
   const sync = () => {
     if (!document.hidden) {
       if (!es) connect();
-    } else if (!(S.round || S.chat || S.imp)) drop();
+    } else if (!(S.round || S.chat || S.imp || (S.info.queue.items.length && !S.info.queue.held))) drop();
   };
   sync();
   document.addEventListener('visibilitychange', sync);
@@ -1166,7 +1180,7 @@ function beginRound(r: Round): void {
 /** The round ended: the preview goes, the committed version (whatever it is now) comes back. */
 function endRound(): void {
   S.round = null;
-  S.live = null;
+  dropLive();
   clearInterval(tick);
   renderModeBar();
 }
@@ -1187,11 +1201,16 @@ function beginChat(r: ChatRound): void {
 
 function endChat(): void {
   S.chat = null;
-  S.live = null;
+  dropLive();
 }
 
 let liveT: ReturnType<typeof setTimeout> | undefined;
 let livePending: LivePreview | null = null;
+/** The round ended: its working copy goes, also one not drawn yet, which the next round must not show. */
+function dropLive(): void {
+  S.live = null;
+  livePending = null;
+}
 /** Draws the working copy, at most every 250 ms (the server already sends only settled copies). */
 function showLive(p: LivePreview): void {
   livePending = p;
@@ -1202,6 +1221,7 @@ function showLive(p: LivePreview): void {
     livePending = null;
     if (!lp || !(S.round || S.chat || S.imp) || !S.data) return;
     S.live = { ...S.data, ...lp };
+    clearGhosts();
     // The side panel is built from S.data alone: redrawing it would only cost the captain a half-typed edit and the scroll.
     if (!S.preview) renderAll({ side: false });
     else renderPill();
@@ -1261,15 +1281,17 @@ function onChatDone(d: { line: { version?: number | null; changes?: { kind: stri
   void loadChat();
   void reload(before).then(() => {
     const n = d.line.changes?.length ?? 0;
-    if (d.version) toast(T(`v${d.version} · ${n} change${n === 1 ? '' : 's'}`, `v${d.version} · ${n} 處改動`), 'ok');
+    // In the Chat tab the reply says it.
+    if (d.version && (UI.side !== 'chat' || UI.max)) toast(T(`v${d.version} · ${n} change${n === 1 ? '' : 's'}`, `v${d.version} · ${n} 處改動`), 'ok');
   });
 }
 
 function onChatError(e: ApplyError): void {
   endChat();
+  chatFailed(e.reason);
   void loadChat();
   void reload();
-  if (UI.side !== 'chat') toast(T('The agent could not finish your message — see Chat', 'agent 沒有完成你的訊息 — 在「對話」'));
+  if (UI.side !== 'chat' && e.reason !== 'stopped') toast(T('The agent could not finish your message — see Chat', 'agent 沒有完成你的訊息 — 在「對話」'));
 }
 
 /* ================= import ================= */
@@ -1321,7 +1343,7 @@ function beginImport(r: ImportRound): void {
 
 function endImport(): void {
   S.imp = null;
-  S.live = null;
+  dropLive();
   clearInterval(tick);
 }
 
@@ -1676,6 +1698,7 @@ function wire(): void {
   window.addEventListener('resize', () => {
     clearTimeout(rz);
     rz = setTimeout(() => {
+      fitSide();
       relayout();
       if (UI.max) showLit();
       placePopover();
@@ -1710,6 +1733,17 @@ async function boot(): Promise<void> {
   initCommentMode(scheduleRel);
   initSide();
   initChat();
+  initSideWidth(change => {
+    const body = $('#sideBody');
+    const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+    dropBoxes();
+    holding(() => {
+      change();
+      relayout();
+    });
+    if (atEnd) body.scrollTop = body.scrollHeight;
+    placePopover();
+  });
   initDiscuss();
   enableTableDrag(() => {
     renderPane('er');

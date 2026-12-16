@@ -3,12 +3,12 @@
 // argv: [lang] [empty|home] [discuss]: `-` for no lang; `empty` starts a design with only its title (the import page);
 // `bare` starts on a home that does not exist; `home` starts on the whole folder, with no design named: the home page, over two designs (coffee, tea) and a
 // folder it cannot read. The printed `dir` is then coffee's.
-// `discuss` names the Discuss tab's scripted agent (discuss-agent.ts); Chat's only ever ends its turn. The real ones never run here.
+// `discuss` names the Discuss tab's scripted agent (discuss-agent.ts); Chat's is chat-agent.ts. The real ones never run here.
 import { cpSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer } from '../../src/server.ts';
-import { fakeChat } from '../fake-chat.ts';
+import { chatAgent } from './chat-agent.ts';
 import { discussAgent } from './discuss-agent.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'specfit-ui-'));
@@ -31,7 +31,7 @@ if (homeFixture) {
   const hourAgo = new Date(Date.now() - 3_600_000);
   utimesSync(join(dir, 'design.md'), hourAgo, hourAgo);
 }
-const server = startServer({ home: join(root, 'design'), name: homeFixture || bare ? undefined : 'coffee', port: 0, discuss: discussAgent(process.argv[4]), chat: fakeChat([]).open });
+const server = startServer({ home: join(root, 'design'), name: homeFixture || bare ? undefined : 'coffee', port: 0, discuss: discussAgent(process.argv[4]), chat: chatAgent(root) });
 console.log(JSON.stringify({ url: server.url, dir }));
 
 let done = false;

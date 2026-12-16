@@ -9,7 +9,7 @@
 
 import type { DiscussState } from '../src/discuss/controller.ts';
 import type { Answer, Decision, Discussion } from '../src/discuss/log.ts';
-import { replyHTML } from './chat.ts';
+import { replyHTML } from './reply.ts';
 import { popOpen } from './comment-mode.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { renderSide } from './side.ts';
@@ -264,6 +264,9 @@ async function act(path: string, data?: Record<string, unknown>): Promise<boolea
     renderSide();
   }
 }
+
+/** Installs the Agent SDK, for Chat too. */
+export const install = () => act('install');
 
 async function send(): Promise<void> {
   const d = disc();

@@ -76,7 +76,7 @@ function commentsHTML(): string {
   return s;
 }
 
-const KIND = () => ({ new: T('Added', '新增'), mod: T('Changed', '修改'), del: T('Removed', '刪除') });
+export const KIND = () => ({ new: T('Added', '新增'), mod: T('Changed', '修改'), del: T('Removed', '刪除') });
 
 const changeRow = (t: string, k: Mark, n: number, collateral = false) => {
   const label = fullLabel(t);

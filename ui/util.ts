@@ -35,7 +35,11 @@ export function toast(msg: string, kind?: 'ok'): void {
   const t = document.createElement('div');
   t.className = `toast${kind ? ` ${kind}` : ''}`;
   t.textContent = msg;
-  $('#toasts').appendChild(t);
+  const box = $('#toasts');
+  // Above the chat's input while that is on the screen, never over it.
+  const input = document.getElementById('composer')?.getBoundingClientRect();
+  box.style.bottom = input?.height && input.top < innerHeight && input.bottom > 0 ? `${Math.max(18, innerHeight - input.top + 8)}px` : '';
+  box.appendChild(t);
   setTimeout(() => {
     t.classList.add('out');
     setTimeout(() => t.remove(), 260);

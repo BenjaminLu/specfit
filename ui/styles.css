@@ -81,7 +81,7 @@ kbd{font:500 10px/1 var(--mono);padding:2px 5px;border-radius:5px;border:1px sol
 ::selection{background:var(--accent-bg)}
 
 /* ---------- shell ---------- */
-#app{display:grid;grid-template-columns:176px minmax(0,1fr) 336px;grid-template-rows:auto minmax(0,1fr);column-gap:16px;row-gap:8px;height:100%;
+#app{--rail:176px;--side-normal:336px;display:grid;grid-template-columns:var(--rail) minmax(0,1fr) var(--side,var(--side-normal));grid-template-rows:auto minmax(0,1fr);column-gap:16px;row-gap:8px;height:100%;
   padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));padding-block:8px 16px}
 .top{grid-column:1/-1;display:flex;align-items:center;gap:18px;min-height:56px;min-width:0;border-bottom:1px solid var(--line);margin:0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))) 4px;padding:0 max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px))}
 .brand{display:flex;align-items:center;gap:14px;min-width:0}
@@ -606,7 +606,11 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .msg-a .working:after{content:"…";animation:blink 1s steps(2) infinite}
 .msg-a code{font:500 12px var(--mono);background:var(--surface-2);border:1px solid var(--line);border-radius:5px;padding:0 4px}
 .msg-a .jl{display:flex;flex-direction:column;gap:3px;margin:8px 0 2px}
-.msg-a .jl button{display:flex;gap:8px;align-items:center;text-align:left;border:0;background:none;cursor:pointer;padding:3px 6px;margin-left:-6px;border-radius:7px;font-size:12.5px;color:var(--fg-2);min-width:0}
+.msg-a .jl :is(button,div){display:flex;gap:8px;align-items:center;text-align:left;border:0;background:none;padding:3px 6px;margin-left:-6px;border-radius:7px;font-size:12.5px;line-height:1.5;color:var(--fg-2);min-width:0;max-width:calc(100% + 6px)}
+.msg-a .jl button{cursor:pointer}
+.msg-a .jl b{font-size:11.5px;font-weight:600;flex:none;color:var(--ghost)} .msg-a .jl b.new{color:var(--green-ink)} .msg-a .jl b.mod{color:var(--amber-ink)}
+.msg-a .jl .del .w{text-decoration:line-through;color:var(--muted)}
+.msg-a .jl details{margin:2px 0 0} .msg-a .jl details[open] summary{margin-bottom:3px}
 .msg-a .jl button:hover{background:var(--surface-2);color:var(--fg)}
 .msg-a .jl i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--line-strong)}
 .msg-a .jl i.new{background:var(--green)} .msg-a .jl i.mod{background:var(--amber)} .msg-a .jl i.del{background:var(--ghost)} .msg-a .jl i.bad{background:var(--red)}
@@ -733,7 +737,7 @@ body.max{overflow:hidden}
 
 /* ---------- narrow ---------- */
 @media (max-width: 1100px){
-  #app{grid-template-columns:150px minmax(0,1fr) 300px}
+  #app{--rail:150px;--side-normal:300px}
   .legend{display:none}
   .actions .btn kbd{display:none}
   .top{gap:12px}.actions{gap:4px}.actions .btn:not(#btnTheme,.lang){padding-inline:10px}
@@ -834,8 +838,19 @@ body.commenting .pane[data-view="er"] .el.table{cursor:inherit}
 /* the agent chat: the head stays in view, replies keep their line breaks, targets in a reply are links */
 .side.chat .chat-head{position:sticky;top:-12px;margin-top:-12px;padding-top:12px;background:var(--surface);z-index:5}
 .chat-head .cli-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.chat-head .model,.chat-head .lnk2{white-space:nowrap;flex:none}
+.chat-head .lnk2{white-space:nowrap;flex:none}
+.chat-head .model{white-space:nowrap;min-width:0}
+.chat-head .ml{overflow:hidden;text-overflow:ellipsis}
+.chat-head .cli-note{flex-shrink:99}
 .msg-a .reply{white-space:pre-wrap}
+.msg-a .reply p{margin:0}
+.msg-a .reply b{font-weight:600}
+.msg-a .reply ul{margin:0;padding-left:18px}
+.msg-a .reply li.sub{margin-left:16px;list-style-type:circle}
+.msg-a .reply pre{font:12px/1.6 var(--mono);background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0;overflow-x:auto;overflow-wrap:normal}
+.msg-a .reply>*+*{margin-top:8px}
+.msg-a .who{color:var(--muted);font-size:12.5px;margin-bottom:4px}
+.msg-a .msg-stop{color:var(--muted);font-size:12.5px}
 .msg-a .tlink{font:500 12px var(--mono);background:var(--surface-2);border:1px solid var(--line);border-radius:5px;padding:0 4px;color:var(--fg);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:baseline}
 .msg-a .tlink:hover{border-color:var(--line-strong);background:var(--surface-3)}
 .msg-a .msg-err{border:1.5px dashed var(--red);background:var(--red-bg);border-radius:10px;padding:7px 11px;font-size:12.5px;line-height:1.6}
@@ -908,3 +923,40 @@ a.hm-row:active{transform:scale(.995)}
   #home .actions{flex:none}
   .hm-note{border-radius:14px}
 }
+/* what waits between the last reply and the input: the install offer, the queue, why it is held */
+.chat-wait{display:flex;flex-direction:column;gap:6px;font-size:12.5px;line-height:1.5;color:var(--fg-2)}
+.chat-wait[hidden]{display:none}
+.chat-wait ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:min(30vh,220px);overflow:auto}
+.chat-wait li{display:flex;gap:6px;align-items:flex-start;flex:none;border:1px dashed var(--line-strong);border-radius:10px;padding:5px 4px 5px 10px}
+.chat-wait li .w{flex:1;min-width:0}
+.chat-wait li .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.chat-wait .ctx{display:block;font:500 10.5px/1.5 var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-wait :is(li button,.x){border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;line-height:20px;padding:0 7px;border-radius:6px;flex:none}
+.chat-wait :is(li button,.x):hover{color:var(--fg);background:var(--surface-2)}
+.cw-h{font-size:11.5px;color:var(--muted)}
+.cw-held,.cw-offer{display:flex;gap:8px;align-items:center}
+.cw-held>span,.cw-offer>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.cw-held .btn,.cw-offer .btn{flex:none}
+.cw-offer,.cw-note{font-size:12px;color:var(--muted)}
+.cchip.gone span{text-decoration:line-through}
+.cchip em{font-style:normal;flex:none}
+.send.stop{background:none;border:1px solid var(--line-strong);display:grid;place-items:center}
+.send.stop[hidden]{display:none}
+.send.stop:hover{background:var(--surface-2)}
+.send.stop i{width:10px;height:10px;border-radius:2px;background:var(--fg)}
+/* the panel's width: the edge between it and the middle, and the button in the chat's head */
+.side-grip{grid-column:2;grid-row:2;justify-self:end;width:16px;margin-right:-16px;cursor:col-resize;touch-action:none;position:relative;z-index:6;outline:0}
+.side-grip:after{content:"";position:absolute;left:6.5px;top:50%;width:3px;height:36px;margin-top:-18px;border-radius:3px;background:var(--line-strong);transition:background .15s,height .15s,margin .15s}
+.side-grip:is(:hover,:focus-visible):after,body.resizing .side-grip:after{background:var(--fg-2);height:64px;margin-top:-32px}
+.side-grip:focus-visible:after{box-shadow:0 0 0 3px var(--accent-line)}
+body.resizing{cursor:col-resize;user-select:none}
+#app>.stage{grid-column:2;grid-row:2} #app>.side{grid-column:3;grid-row:2}
+#app.max>.stage{grid-column:1;grid-row:1}
+#app.max>.side-grip,#app.side-fixed>.side-grip,#app.side-fixed .widen{display:none}
+@media (max-width: 1100px){ .chat-head{gap:5px} .chat-head .cli-note{display:none} }
+.msg-u{white-space:pre-wrap}
+.widen{display:inline-grid;place-items:center;margin-right:-4px}
+.widen svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.view-head{container:head / inline-size}
+@container head (max-width: 640px){ .legend{display:none} }
+@media (max-width: 860px){ .side-grip,.widen{display:none} }
