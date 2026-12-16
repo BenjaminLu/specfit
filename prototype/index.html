@@ -531,7 +531,15 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .btn.agentbtn{font-weight:550}
 .btn.agentbtn.on{background:var(--surface-3);border-color:var(--line-strong)}
 .side.chat .side-body{display:flex;flex-direction:column;gap:14px;padding:12px 14px 14px}
-.chat-head{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding-bottom:10px;border-bottom:1px solid var(--line)}
+.chat-head{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding-bottom:10px;border-bottom:1px solid var(--line);position:relative}
+.mmenu{position:absolute;top:calc(100% - 4px);left:0;z-index:60;width:min(280px,100%);background:var(--surface);border:1px solid var(--line-strong);border-radius:14px;box-shadow:var(--shadow-lg);padding:6px;animation:popup .16s both}
+.mmenu .mh{font:600 10.5px/1 var(--mono);letter-spacing:.06em;color:var(--muted);padding:9px 10px 6px;text-transform:uppercase}
+.mmenu button{display:grid;grid-template-columns:16px 1fr;gap:2px 8px;width:100%;text-align:left;border:0;background:none;border-radius:9px;padding:7px 10px;cursor:pointer;color:var(--fg)}
+.mmenu button:hover{background:var(--surface-2)}
+.mmenu button .ck{grid-row:span 2;color:var(--fg);font-weight:700}
+.mmenu button b{font-weight:550;font-size:13px}
+.mmenu button small{grid-column:2;color:var(--muted);font-size:11.5px}
+.mmenu .mf{border-top:1px solid var(--line);margin-top:4px;padding:8px 10px 4px;font-size:11.5px;color:var(--muted);line-height:1.5}
 .chat-head .sp{flex:1}
 .model{border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:3px 10px;font-weight:550;font-size:12.5px;color:var(--fg);cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .lnk2{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px;padding:2px 4px;border-radius:6px}
@@ -1829,9 +1837,9 @@ function startApply() {
   closePopover();
   const before = clone(S);
   const lines = planLines(batch);
-  const dur = reduced() ? 600 : 2600;
+  const dur = reduced() ? 600 : paced(2600);
   CHAT.push({ role: 'user', kind: 'apply', text: `套用 ${batch.length} 則評論`, ctx: batch.map(c => '#' + c.n).join(' ') });
-  const turn = { role: 'agent', status: 'working', steps: lines, live: '' }; CHAT.push(turn);
+  const turn = { role: 'agent', status: 'working', steps: lines, live: '', model: curAgent().short }; CHAT.push(turn);
   UI.applying = { batch: batch.map(c => c.id), before, dur, turn };
   batch.forEach(c => c.status = 'applying');
   setPill('edit');
@@ -2053,6 +2061,20 @@ function finishApply() {
 // A question gets an answer and no new version; an edit runs the same round as "apply comments":
 // the agent edits a working copy, Specfit validates it and commits a version you can undo.
 const CHAT = [];
+// Models come from specfit.json (agent.models); these are the Claude Code defaults. The choice is used by chat and by apply rounds.
+const AGENTS = [
+  { cli: 'claude', name: 'Claude Code', models: [
+    { id: 'opus', label: 'Opus', note: '最仔細，適合大改', pace: 1.35 },
+    { id: 'sonnet', label: 'Sonnet', note: '均衡，平常用這個', pace: 1 },
+    { id: 'haiku', label: 'Haiku', note: '最快，適合小改和問答', pace: 0.55 }] },
+  { cli: 'codex', name: 'Codex', models: [{ id: '', label: '預設模型', note: '用 Codex 自己的設定', pace: 1 }] },
+];
+const MODEL = (() => { let m = null; try { m = JSON.parse(store.get('sf-model') || 'null'); } catch (_) {} return m && AGENTS.some(a => a.cli === m.cli) ? m : { cli: 'claude', model: 'sonnet' }; })();
+function curAgent() { const a = AGENTS.find(x => x.cli === MODEL.cli) || AGENTS[0]; const m = a.models.find(x => x.id === MODEL.model) || a.models[0]; return { a, m, label: a.models.length > 1 ? `${a.name} · ${m.label}` : a.name, short: a.models.length > 1 ? m.label : a.name }; }
+function paced(ms) { return Math.round(ms * curAgent().m.pace); }
+function modelMenu() {
+  return `<div class="mmenu" role="menu">${AGENTS.map(a => `<div class="mh">${esc(a.name)}</div>${a.models.map(m => `<button role="menuitemradio" aria-checked="${MODEL.cli === a.cli && (MODEL.model === m.id)}" data-chat="pick" data-cli="${a.cli}" data-model="${m.id}"><span class="ck">${MODEL.cli === a.cli && MODEL.model === m.id ? '✓' : ''}</span><b>${esc(m.label)}</b><small>${esc(m.note)}</small></button>`).join('')}`).join('')}<div class="mf">對話和套用評論都用這個設定，存在 specfit.json。</div></div>`;
+}
 const CHATSRC = {};
 let chatN = 0;
 const ASK_RE = /[?？]\s*$|為什麼|嗎|哪些|什麼|怎麼|解釋|說明|摘要|總結|牽動|影響/;
@@ -2075,7 +2097,7 @@ function setPill(mode) {
   if (!mode) { p.hidden = true; return; }
   p.hidden = false;
   if (!isNarrowScreen()) p.style.top = ($('#panes').offsetTop + 12) + 'px'; else p.style.top = '';
-  p.innerHTML = `<span class="spin"></span><b>Claude Code ${mode === 'edit' ? '正在修改' : '正在讀'}</b><span class="sp2"></span><span class="f">design.md</span>`;
+  p.innerHTML = `<span class="spin"></span><b>${esc(curAgent().label)} ${mode === 'edit' ? '正在修改' : '正在讀'}</b><span class="sp2"></span><span class="f">design.md</span>`;
 }
 const isNarrowScreen = () => matchMedia('(max-width: 860px)').matches;
 function liveLine(l) { const el = $('#liveLine'); if (el) { el.textContent = l; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; } }
@@ -2101,7 +2123,7 @@ function jumpList(items) {
   return `<div class="jl">${items.slice(0, 8).map(j => `<button data-jump="${esc(j.eid)}" data-kind="${j.kind || ''}"><i class="${j.kind || ''}"></i><span>${esc(j.label || fullLabel(j.eid))}</span>${j.collateral ? '<em>連帶</em>' : ''}</button>`).join('')}</div>${more}`;
 }
 function chatHTML() {
-  let s = `<div class="chat-head"><button class="model" data-chat="model" title="用哪個 agent">✳ Claude Code <span class="muted">▾</span></button><span>你機器上的 CLI</span><span class="sp"></span>${CHAT.length ? '<button class="lnk2" data-chat="new" title="清掉這段對話（設計不會變）">＋ 新對話</button>' : ''}</div>`;
+  let s = `<div class="chat-head"><button class="model" data-chat="model" title="選 agent 和模型" aria-haspopup="menu" aria-expanded="${!!UI.modelOpen}">✳ ${esc(curAgent().label)} <span class="muted">▾</span></button><span>你機器上的 CLI</span>${UI.modelOpen ? modelMenu() : ''}<span class="sp"></span>${CHAT.length ? '<button class="lnk2" data-chat="new" title="清掉這段對話（設計不會變）">＋ 新對話</button>' : ''}</div>`;
   if (!CHAT.length) {
     s += `<div class="chat-empty"><b>直接跟 agent 說。</b><br>點一下圖上的元素，它會跟著訊息一起送出，所以「這裡加逾時重試」就夠了。問問題不會改設計；叫它改，圖會立刻重畫，綠色新增、黃色修改，不滿意按撤銷。`
       + `<div class="sugs">${SUGS.map((g, i) => `<button class="sug" data-chat="sug" data-i="${i}">${esc(g.text)}${g.sel ? `<small>📍 ${esc(g.sel)}</small>` : ''}</button>`).join('')}</div></div>`;
@@ -2112,7 +2134,7 @@ function chatHTML() {
     if (t.status === 'working') { s += `<div class="msg-a"><div class="working">${t.mode === 'read' ? '在讀設計' : '正在改'}</div><div class="live" id="liveLine">${esc(t.live || '')}</div></div>`; return; }
     const real = (t.changes || []).filter(c => c.kind !== 'question');
     const latest = t.version && t.version === S.version && past.length && !UI.preview;
-    s += `<div class="msg-a"><details><summary>${t.steps.length} 個步驟</summary>${t.steps.map(l => `<div class="stepl">${esc(l)}</div>`).join('')}</details>`
+    s += `<div class="msg-a"><details><summary>${t.model ? esc(t.model) + ' · ' : ''}${t.steps.length} 個步驟</summary>${t.steps.map(l => `<div class="stepl">${esc(l)}</div>`).join('')}</details>`
       + `<div>${t.text}</div>${jumpList(real.length ? real.map(c => ({ eid: c.eid, kind: c.kind, label: c.label, collateral: c.collateral })) : t.jumps)}`
       + (t.after ? `<div class="muted small" style="margin-top:6px">${esc(t.after)}</div>` : '')
       + (t.version ? `<div class="vrow"><span class="vchip">v${t.version}</span>${latest ? '<button class="btn sm" data-chat="undo">撤銷 <kbd>Z</kbd></button><button class="btn sm" data-chat="changes">看本輪改動</button>' : ''}</div>` : '')
@@ -2170,18 +2192,18 @@ function sendChat(raw) {
   CHAT.push({ role: 'user', text, ctx, ctxLabel: ctx ? fullLabel(ctx) : null });
   $('#chatIn').value = ''; autosize();
   const ask = ASK_RE.test(text) && !DO_RE.test(text);
-  const turn = { role: 'agent', status: 'working', live: '', mode: ask ? 'read' : 'edit' };
+  const turn = { role: 'agent', status: 'working', live: '', mode: ask ? 'read' : 'edit', model: curAgent().short };
   CHAT.push(turn);
   if (ask) {
     turn.steps = [`讀取 design.md（v${S.version}）`].concat(ctx ? [`讀取 ${blockOf(ctx)}`, '查它在其他視圖的關聯'] : ['一致性檢查']);
-    play(turn, reduced() ? 300 : 1300, () => { Object.assign(turn, answer(text, ctx)); renderSide(); });
+    play(turn, reduced() ? 300 : paced(1300), () => { Object.assign(turn, answer(text, ctx)); renderSide(); });
     return;
   }
   const guess = inferTarget(text, S.model);
   const target = ctx || (guess && guess.eid);
   if (!target) {
     turn.steps = [`讀取 design.md（v${S.version}）`, '找不到要改的地方'];
-    play(turn, reduced() ? 300 : 900, () => { turn.text = '要改哪一個？在圖上點一下那個元素（它會帶進訊息），再說一次。'; renderSide(); });
+    play(turn, reduced() ? 300 : paced(900), () => { turn.text = '要改哪一個？在圖上點一下那個元素（它會帶進訊息），再說一次。'; renderSide(); });
     return;
   }
   const id = 'chat' + (++chatN);
@@ -2190,7 +2212,7 @@ function sendChat(raw) {
   CHATSRC[id] = { n: '💬', text };
   const before = clone(S);
   turn.steps = [`讀取 design.md（v${S.version}）`, `讀取 ${blockOf(target)}`].concat(seed === 'A' ? ['修改 sequence:booking', '修改 openapi:api', '修改 flow:user-booking', '修改 原文'] : seed === 'B' ? ['修改 erd:core', '修改 sequence:booking', '修改 原文'] : [`修改 ${blockOf(target)}`], ['一致性檢查…', `寫入快照 .history/${S.version}.md`]);
-  play(turn, reduced() ? 500 : 2200, () => {
+  play(turn, reduced() ? 500 : paced(2200), () => {
     const { changes, realChanges, resolved } = commitRound([obj], before, '對話：' + trunc(text, 18), { keepMarks: true });
     const q = changes.find(c => c.kind === 'question');
     turn.changes = changes;
@@ -2213,7 +2235,11 @@ $('.side').addEventListener('click', e => {
   const a = b.dataset.chat;
   if (a === 'unsel') { UI.sel = null; markSel(); renderCtx(); $('#chatIn').focus(); }
   else if (a === 'new') { CHAT.length = 0; renderSide(); $('#chatIn').focus(); }
-  else if (a === 'model') toast('在 specfit.json 選 agent：Claude Code 或 Codex');
+  else if (a === 'model') { UI.modelOpen = !UI.modelOpen; renderSide(); }
+  else if (a === 'pick') {
+    MODEL.cli = b.dataset.cli; MODEL.model = b.dataset.model; store.set('sf-model', JSON.stringify(MODEL));
+    UI.modelOpen = false; renderSide(); toast(`之後的對話和套用評論用 ${curAgent().label}`);
+  }
   else if (a === 'undo') undo();
   else if (a === 'changes') setSide('changes');
   else if (a === 'sug') {
@@ -2532,6 +2558,7 @@ $('#rail').addEventListener('click', e => {
 });
 document.addEventListener('click', e => {
   if (UI.verOpen && !e.target.closest('.rail-foot')) { UI.verOpen = false; renderRail(); }
+  if (UI.modelOpen && !e.target.closest('.chat-head')) { UI.modelOpen = false; renderSide(); }
   if (!$('#popover').hidden && !e.target.closest('#popover') && !e.target.closest('#panes')) commitOrClose();
   if (!$('#help').hidden && !e.target.closest('#help') && !e.target.closest('#btnHelp')) toggleHelp(false);
 });
@@ -2602,12 +2629,13 @@ $('#relHint').addEventListener('pointerleave', () => scheduleRel(null));
 
 document.addEventListener('keydown', e => {
   const typing = e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]');
-  if (typing) { if (e.key === 'Escape') { e.target.blur(); closePopover(); } return; }
-  if (e.key === 'Escape' && UI.sel && !UI.verOpen && !UI.preview && $('#popover').hidden && !UI.commenting && !UI.pinned && $('#help').hidden && !$('#scrim')) { UI.sel = null; markSel(); renderCtx(); return; }
+  if (typing) { if (e.key === 'Escape') { e.target.blur(); closePopover(); if (UI.modelOpen) { UI.modelOpen = false; renderSide(); } } return; }
+  if (e.key === 'Escape' && UI.sel && !UI.modelOpen && !UI.verOpen && !UI.preview && $('#popover').hidden && !UI.commenting && !UI.pinned && $('#help').hidden && !$('#scrim')) { UI.sel = null; markSel(); renderCtx(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
   if (k === 'Escape') {
     if (!$('#help').hidden) return toggleHelp(false);
+    if (UI.modelOpen) { UI.modelOpen = false; return renderSide(); }
     if ($('#scrim')) return closeExport();
     if (!$('#popover').hidden) return closePopover();
     if (UI.verOpen) { UI.verOpen = false; return renderRail(); }

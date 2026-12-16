@@ -141,6 +141,7 @@ captain 2026-12-16：「要像 open slide 一样有对话框」。open-slide 的
   - 回复里提到的元素 id 能对应到设计稿时，变成可点的链接。
 - **进行中**：画布上方显示「Claude Code 正在修改 · design.md」并加外框，对话里逐行显示 agent 的步骤；同一时间只跑一轮（对话或套用评论二选一），其间仍可看图、圈评论（排进下一轮）。
 - **对话就是操作纪录**：每轮套用评论也记进对话（「套用 3 则评论」→ 结果）。纪录存 `design/<name>/.chat/<id>.jsonl`，只在本机，不进 `design.md`、导出或 handoff。「新对话」开新纪录，设计不变。
+- **可以选模型**（captain 2026-12-16：「可以选模型」）：对话面板顶上的「✳ Claude Code · Sonnet ▾」打开选单，列出 agent 和它的模型（Claude Code：Opus / Sonnet / Haiku；Codex：它自己的默认）。选择存进 `design/<name>/specfit.json`，对话和套用评论都用它；每轮回复标出用的是哪个模型。只写模型名和用途（「最快，适合小改和问答」），不写价格或 token。
 - **多轮**：每则消息的 prompt 带上同一段对话最近 6 轮，不依赖某个 CLI 的 resume 功能，换 agent 也能用。
 - 速度：一轮改动和套用评论一样（实测中位数约 30 秒，见 `docs/measurements/2026-12-16-apply-speed.md`）；问答只读，目标 < 15 秒。
 
@@ -168,7 +169,7 @@ captain 2026-12-16：「要像 open slide 一样有对话框」。open-slide 的
 
 ### 5.9 Agent 与 skills
 
-- 设定档 `design/specfit.json`：agent 指令（`claude -p` / `codex exec` / 自订）、语言。agent 以只能写 `design/` 的权限调用（例如 Claude 的 acceptEdits 加限定目录、Codex 的 workspace-write 指向 `design/`），不跑 shell。
+- 设定档 `design/specfit.json`：agent 指令（`claude -p` / `codex exec` / 自订）、模型（`model`，加在指令上，例如 Claude 的 `--model sonnet`、Codex 的 `-m <model>`；可选模型列表 `models` 可自订）、语言。agent 以只能写 `design/` 的权限调用（例如 Claude 的 acceptEdits 加限定目录、Codex 的 workspace-write 指向 `design/`），不跑 shell。
 - 随包附带 skills：`/design-import`、`/design-apply`。可安装到 Claude Code / Codex 的 skills 目录，也可以直接在 agent 里手动调用（和 open-slide 一样，页面只是其中一个入口）。
 - 工具从不保存凭证；agent 没登录时显示该 CLI 的登录指令，由 captain 自己执行。
 
