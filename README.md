@@ -225,3 +225,7 @@ Specfit 把設計文件畫成五種圖（文件、流程、時序、資料庫、
 Not in this version: scenario walkthroughs, `.docx` and Confluence `.doc` import, and SVG, PNG, HTML and Confluence exports. They are planned for v1.1.
 
 Tests: `bun test`, and `bunx playwright test` for the page.
+
+## Licence
+
+MIT; see [`LICENSE`](LICENSE). The bundled fonts keep their own licence, the SIL Open Font License: Geist and Geist Mono ([`ui/fonts/geist/OFL.txt`](ui/fonts/geist/OFL.txt)) and Newsreader ([`ui/fonts/newsreader/OFL.txt`](ui/fonts/newsreader/OFL.txt)).
