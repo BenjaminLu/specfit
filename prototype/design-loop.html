@@ -526,6 +526,68 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
   .ghost-svg,.ghost-html,.ghost-tag{animation:none !important;opacity:.8}
 }
 
+
+/* ---------- agent chat (open-slide style agent panel) ---------- */
+.btn.agentbtn{font-weight:550}
+.btn.agentbtn.on{background:var(--surface-3);border-color:var(--line-strong)}
+.side.chat .side-body{display:flex;flex-direction:column;gap:14px;padding:12px 14px 14px}
+.chat-head{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding-bottom:10px;border-bottom:1px solid var(--line)}
+.chat-head .sp{flex:1}
+.model{border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:3px 10px;font-weight:550;font-size:12.5px;color:var(--fg);cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.lnk2{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px;padding:2px 4px;border-radius:6px}
+.lnk2:hover{color:var(--fg);background:var(--surface-2)}
+.msg-u{align-self:flex-end;max-width:90%;background:var(--surface-2);border:1px solid var(--line);border-radius:14px 14px 4px 14px;padding:8px 12px;font-size:13.5px;animation:popup .2s both;overflow-wrap:anywhere}
+.msg-u .ctx{display:block;font:500 10.5px/1.5 var(--mono);color:var(--muted);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-u.apply{background:none;border-style:dashed;color:var(--fg-2)}
+.msg-a{font-size:13.5px;line-height:1.7;animation:popup .2s both;overflow-wrap:anywhere;min-width:0}
+.msg-a details{margin-bottom:6px}
+.msg-a summary{cursor:pointer;color:var(--muted);font-size:12.5px;list-style:none;user-select:none}
+.msg-a summary::-webkit-details-marker{display:none}
+.msg-a summary:before{content:"›";display:inline-block;width:12px;transition:transform .15s}
+.msg-a details[open] summary:before{transform:rotate(90deg)}
+.msg-a .stepl{font:11.5px/1.7 var(--mono);color:var(--muted);padding-left:12px}
+.msg-a .live{font:11.5px/1.7 var(--mono);color:var(--muted);animation:linein .25s ease both}
+.msg-a .working{color:var(--muted);font-size:12.5px}
+.msg-a .working:after{content:"…";animation:blink 1s steps(2) infinite}
+.msg-a code{font:500 12px var(--mono);background:var(--surface-2);border:1px solid var(--line);border-radius:5px;padding:0 4px}
+.msg-a .jl{display:flex;flex-direction:column;gap:3px;margin:8px 0 2px}
+.msg-a .jl button{display:flex;gap:8px;align-items:center;text-align:left;border:0;background:none;cursor:pointer;padding:3px 6px;margin-left:-6px;border-radius:7px;font-size:12.5px;color:var(--fg-2);min-width:0}
+.msg-a .jl button:hover{background:var(--surface-2);color:var(--fg)}
+.msg-a .jl i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--line-strong)}
+.msg-a .jl i.new{background:var(--green)} .msg-a .jl i.mod{background:var(--amber)} .msg-a .jl i.del{background:var(--ghost)} .msg-a .jl i.bad{background:var(--red)}
+.msg-a .jl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-a .jl em{font-style:normal;font-size:11px;color:var(--muted);flex:none}
+.msg-a .vrow{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.vchip{font:600 11.5px/20px var(--mono);border-radius:6px;padding:0 7px;background:var(--fg);color:var(--bg)}
+.chat-empty{color:var(--muted);font-size:13px;line-height:1.7;padding:6px 2px 0}
+.chat-empty b{color:var(--fg);font-weight:600}
+.sugs{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.sug{text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 11px;cursor:pointer;font-size:13px;color:var(--fg-2);transition:border-color .15s,color .15s}
+.sug:hover{border-color:var(--line-strong);color:var(--fg)}
+.sug small{display:block;font:500 10.5px var(--mono);color:var(--muted);margin-top:2px}
+.composer{border-top:1px solid var(--line);padding:10px 12px 12px;display:flex;flex-direction:column;gap:7px;background:var(--surface)}
+.ctxchips{display:flex;gap:6px;flex-wrap:wrap;min-width:0}
+.cchip{font:500 11px/20px var(--mono);border:1px solid var(--line);border-radius:6px;padding:0 3px 0 7px;background:var(--surface-2);color:var(--fg-2);display:inline-flex;gap:3px;align-items:center;max-width:100%;min-width:0}
+.cchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cchip button{border:0;background:none;cursor:pointer;color:var(--muted);padding:0 4px;line-height:18px}
+.cchip.view{padding-right:7px;color:var(--muted)}
+.cchip.hint{border-style:dashed;padding-right:7px;color:var(--muted);font-family:var(--font)}
+.cbox{display:flex;gap:8px;align-items:flex-end;border:1px solid var(--line-strong);border-radius:12px;padding:7px 7px 7px 12px;background:var(--surface)}
+.cbox:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.cbox textarea{flex:1;border:0;outline:0;resize:none;background:none;font:inherit;font-size:13.5px;line-height:1.5;color:var(--fg);max-height:132px;min-height:21px;padding:3px 0;min-width:0}
+.send{border:0;border-radius:8px;width:30px;height:30px;background:var(--fg);color:var(--bg);cursor:pointer;flex:none;font-size:15px;line-height:30px}
+.send[disabled]{opacity:.3;cursor:default}
+.composer .hint2{font-size:11.5px;color:var(--muted)}
+.edit-pill{position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:45;display:flex;gap:8px;align-items:center;white-space:nowrap;background:var(--surface);border:1px solid var(--line-strong);border-radius:999px;padding:6px 14px;font-size:12.5px;box-shadow:var(--shadow-lg);animation:popup .2s both;max-width:calc(100% - 24px)}
+.edit-pill b{font-weight:600}
+.edit-pill .sp2{width:3px;height:3px;border-radius:50%;background:var(--muted)}
+.edit-pill .f{font:11.5px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.edit-pill .spin{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--line-strong);border-top-color:var(--fg);animation:spin .8s linear infinite}
+.stage.editing .panes{box-shadow:0 0 0 1.5px var(--accent-line),0 0 0 6px var(--accent-bg),var(--shadow)}
+.selsrc{outline:1.5px dashed var(--fg-2);outline-offset:3px;border-radius:4px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes blink{50%{opacity:0}}
+
 /* ---------- narrow ---------- */
 @media (max-width: 1100px){
   #app{grid-template-columns:150px minmax(0,1fr) 300px}
@@ -572,6 +634,8 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
   .coach .arr{display:none}
   .side{flex:none}
   .side-body{overflow:visible}
+  .edit-pill{position:fixed;top:auto;bottom:calc(14px + env(safe-area-inset-bottom, 0px))}
+  .actions #btnAgent{flex:1;justify-content:center}
   .modal{grid-template-columns:1fr;grid-template-rows:minmax(0,36%) minmax(0,1fr);height:100%}
   .mlist{border-right:0;border-bottom:1px solid var(--line);padding:12px 8px}
   .mlist h3{font-size:22px}
@@ -615,8 +679,9 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
     </div>
     <div class="status" id="status"></div>
     <div class="actions">
+      <button class="btn agentbtn" id="btnAgent" title="和 agent 對話（A）">✳ Agent <kbd>A</kbd></button>
       <button class="btn" id="btnComment" title="評論模式（C）">✎ 評論 <kbd>C</kbd></button>
-      <button class="btn primary" id="btnApply" title="把待套用的評論交給 agent（A）"><span class="bl">套用評論</span> <span class="count" id="applyCount"></span> <kbd>A</kbd></button>
+      <button class="btn primary" id="btnApply" title="把待套用的評論一次交給 agent（⇧A）"><span class="bl">套用評論</span> <span class="count" id="applyCount"></span> <kbd>⇧A</kbd></button>
       <button class="btn" id="btnExport" title="匯出產出（E）">匯出 <kbd>E</kbd></button>
       <button class="btn icon" id="btnHelp" aria-label="快捷鍵與用法" title="快捷鍵與用法（?）">?</button>
       <button class="btn icon" id="btnTheme" aria-label="切換深淺色" title="切換深淺色"><span class="th th-l" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg></span><span class="th th-d" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg></span></button>
@@ -654,14 +719,20 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
       <section class="pane" data-view="api"><div class="pane-inner"><div class="content"></div><div class="overlay"></div></div></section>
     </div>
     <div class="related-hint" id="relHint" hidden></div>
+    <div class="edit-pill" id="editPill" hidden role="status"></div>
   </main>
 
-  <aside class="side" aria-label="評論與改動">
+  <aside class="side" aria-label="對話、評論與改動">
     <div class="tabs">
+      <button class="tab" data-tab="chat">對話</button>
       <button class="tab" data-tab="comments">評論 <span class="tc" id="tcComments">0</span></button>
       <button class="tab" data-tab="changes">本輪改動 <span class="tc" id="tcChanges">0</span></button>
     </div>
     <div class="side-body" id="sideBody"></div>
+    <div class="composer" id="composer" hidden>
+      <div class="ctxchips" id="ctxChips"></div>
+      <div class="cbox"><textarea id="chatIn" rows="1" placeholder="問 agent，或叫它改設計…" aria-label="和 agent 對話"></textarea><button class="send" id="chatSend" aria-label="送出" title="送出（Enter）">↑</button></div>
+    </div>
   </aside>
 </div>
 
@@ -678,19 +749,20 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 
 <div class="help" id="help" hidden role="dialog" aria-label="快捷鍵與用法">
   <h4>怎麼用</h4>
-  <p class="how">按 <kbd>C</kbd> → 點一個元素或拖一塊區域，寫一句話按 <kbd>Enter</kbd> → 可以接著圈下一個 → 按 <kbd>A</kbd> 讓 agent 一次套用。</p>
+  <p class="how">直接說：按 <kbd>A</kbd> 打開對話，點一下圖上的元素，它會跟著訊息一起送出——「這裡加逾時重試」「這支 API 牽動哪些地方？」。<br>先圈再一次改：按 <kbd>C</kbd> 圈元素留言，圈完按 <kbd>⇧</kbd><kbd>A</kbd> 一次套用。</p>
   <dl>
     <dt><kbd>C</kbd></dt><dd>進入 / 離開評論模式</dd>
     <dt><kbd>Enter</kbd></dt><dd>儲存評論（<kbd>⇧</kbd><kbd>Enter</kbd> 換行）</dd>
     <dt><kbd>Esc</kbd></dt><dd>取消輸入；再按一次離開評論模式</dd>
-    <dt><kbd>A</kbd></dt><dd>套用評論（套用中新評論會排進下一輪）</dd>
+    <dt><kbd>A</kbd></dt><dd>打開對話，游標移到輸入框</dd>
+    <dt><kbd>⇧</kbd><kbd>A</kbd></dt><dd>套用評論（套用中新評論會排進下一輪）</dd>
     <dt><kbd>Z</kbd> / <kbd>⇧</kbd><kbd>Z</kbd></dt><dd>撤銷 / 重做一輪</dd>
     <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>原文 · 流程 · Sequence · ER · API</dd>
     <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>放大 · 縮小 · 適合寬度（或 ⌘ / Ctrl + 滾輪）</dd>
     <dt><kbd>E</kbd></dt><dd>匯出（handoff、OpenAPI、DBML…）</dd>
     <dt><kbd>?</kbd></dt><dd>打開這張說明</dd>
   </dl>
-  <div class="foot">點圖上的編號圓點可以改評論。評論裡寫「刪掉」或「不要」，agent 會把那個元素刪掉。<br>不圈選時，點元素會釘選它在其他視圖的相關元素。</div>
+  <div class="foot">點圖上的編號圓點可以改評論。評論裡寫「刪掉」或「不要」，agent 會把那個元素刪掉。<br>不圈選時，點元素會選取它（帶進對話），並釘選它在其他視圖的相關元素。</div>
 </div>
 
 <div id="modalRoot"></div>
@@ -829,7 +901,7 @@ let S = {
 };
 let past = [], future = [];
 const UI = {
-  view: 'seq', side: 'comments', commenting: false, applying: null, preview: null,
+  view: 'seq', side: 'chat', sel: null, chatBusy: null, commenting: false, applying: null, preview: null,
   pinned: null, hoverEid: null, animRound: 0, animSeen: {}, fx: [], fxSeen: {},
   collapsed: new Set(), focusComment: null, fresh: null, pop: null, exportSel: 'handoff', delta: false,
   zoom: {}, fit: {}, narrow: false, ghosts: [], ghostSeen: {}, hit: null,
@@ -1140,6 +1212,7 @@ function renderAll() {
   }
   UI.relKey = null;
   applyRel();
+  markSel();
   renderTop(); renderRail(); renderSide(); renderBanner(); renderCoach(); renderModeBar(); renderMarks();
   applyZoom(UI.view);
   requestAnimationFrame(renderOverlay);
@@ -1303,7 +1376,7 @@ function renderCoach() {
   const c = $('#coach'); const show = !UI.coachOff && !UI.commenting && !UI.preview;
   c.hidden = !show; if (!show || c.dataset.on) return;
   c.dataset.on = '1';
-  c.innerHTML = `<span><span class="lead">第一次用？</span> <span class="step"><span class="only-key">按 <kbd>C</kbd></span><span class="only-touch">點「✎ 評論」</span></span> <span class="arr">→</span> <span class="step">點一個元素或拖一塊區域，寫一句話</span> <span class="arr">→</span> <span class="step"><span class="only-key">按 <kbd>A</kbd></span><span class="only-touch">點「套用評論」</span>讓 agent 套用</span></span><button class="btn sm" data-coach-off title="之後按 ? 可以再看">知道了</button>`;
+  c.innerHTML = `<span><span class="lead">第一次用？</span> <span class="step"><span class="only-key">按 <kbd>C</kbd></span><span class="only-touch">點「✎ 評論」</span></span> <span class="arr">→</span> <span class="step">點一個元素或拖一塊區域，寫一句話</span> <span class="arr">→</span> <span class="step"><span class="only-key">按 <kbd>⇧</kbd><kbd>A</kbd></span><span class="only-touch">點「套用評論」</span>讓 agent 套用</span> <span class="arr">·</span> <span class="step">或按 <span class="only-key"><kbd>A</kbd></span><span class="only-touch">「Agent」</span>直接說</span></span><button class="btn sm" data-coach-off title="之後按 ? 可以再看">知道了</button>`;
 }
 function dismissCoach() { UI.coachOff = true; store.set('dl-hint', 'off'); renderCoach(); }
 function renderModeBar() {
@@ -1325,6 +1398,11 @@ function renderSide() {
   $('#tcComments').textContent = S.comments.filter(c => c.status !== 'applied').length;
   $('#tcChanges').textContent = S.changes.filter(c => c.kind !== 'question').length;
   const body = $('#sideBody');
+  const chat = UI.side === 'chat';
+  $('.side').classList.toggle('chat', chat);
+  $('#composer').hidden = !chat;
+  $('#btnAgent').classList.toggle('on', chat);
+  if (chat) { body.innerHTML = chatHTML(); renderCtx(); body.scrollTop = body.scrollHeight; return; }
   body.innerHTML = UI.side === 'comments' ? commentsHTML() : changesHTML();
 }
 function cardHTML(c) {
@@ -1364,7 +1442,7 @@ function changesHTML() {
   const groups = {};
   S.changes.forEach(c => (groups[c.src] = groups[c.src] || []).push(c));
   for (const src in groups) {
-    const cm = S.comments.find(c => c.id === src);
+    const cm = S.comments.find(c => c.id === src) || CHATSRC[src];
     s += `<div class="ch-group"><div class="ch-src"><span class="num${cm && cm.status === 'question' ? ' q' : ''}">${cm ? cm.n : '·'}</span><span>${cm ? esc(cm.text) : ''}</span></div>`;
     groups[src].forEach((c, i) => {
       const k = KIND_WORD[c.kind];
@@ -1745,17 +1823,21 @@ function planLines(batch) {
 function startApply() {
   if (UI.preview) { toast('預覽中不能套用，先回到目前版本'); return; }
   if (UI.applying) return;
+  if (UI.chatBusy) { toast('agent 正在回覆對話，等它結束'); return; }
   const batch = S.comments.filter(c => c.status === 'open');
   if (!batch.length) { toast(S.comments.some(c => c.status === 'question') ? '還有 agent 的問題等你回覆' : '沒有待套用的評論 — 按 C 圈一個元素留言'); return; }
   closePopover();
   const before = clone(S);
   const lines = planLines(batch);
   const dur = reduced() ? 600 : 2600;
-  UI.applying = { batch: batch.map(c => c.id), before, dur };
+  CHAT.push({ role: 'user', kind: 'apply', text: `套用 ${batch.length} 則評論`, ctx: batch.map(c => '#' + c.n).join(' ') });
+  const turn = { role: 'agent', status: 'working', steps: lines, live: '' }; CHAT.push(turn);
+  UI.applying = { batch: batch.map(c => c.id), before, dur, turn };
   batch.forEach(c => c.status = 'applying');
+  setPill('edit');
   renderTop(); renderSide(); renderOverlay(); renderModeBar();
   const step = dur / lines.length;
-  lines.forEach((l, i) => setTimeout(() => { const el = $('#agentLine'); if (el) { el.textContent = l; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; } }, i * step));
+  lines.forEach((l, i) => setTimeout(() => { turn.live = l; liveLine(l); const el = $('#agentLine'); if (el) { el.textContent = l; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; } }, i * step));
   setTimeout(finishApply, dur + 120);
 }
 function findModelEl(m, eid) {
@@ -1915,12 +1997,11 @@ function genericApply(m, c, ch) {
     }
   });
 }
-function finishApply() {
-  const A = UI.applying; if (!A) return;
+// one agent round: edit a copy, validate, commit as a new version (shared by comment rounds and chat edits)
+function commitRound(objs, before, note, mid) {
   const issuesBefore = checkIssues(S.model);
   const m = clone(S.model); const changes = [];
-  const batch = S.comments.filter(c => A.batch.includes(c.id));
-  batch.forEach(c => { if (c.seed === 'A') scriptA(m, c, changes); else if (c.seed === 'B') scriptB(m, c, changes); else genericApply(m, c, changes); });
+  objs.forEach(c => { if (c.seed === 'A') scriptA(m, c, changes); else if (c.seed === 'B') scriptB(m, c, changes); else genericApply(m, c, changes); });
   const gone = new Set(changes.filter(c => c.kind === 'del').map(c => c.eid));
   for (let i = changes.length - 1; i >= 0; i--) { const c = changes[i]; if (c.kind === 'mod' && gone.has(c.eid)) changes.splice(i, 1); else if (changes.findIndex(x => x.eid === c.eid && x.kind === c.kind) < i) changes.splice(i, 1); }
   const diff = {};
@@ -1930,48 +2011,236 @@ function finishApply() {
   const realChanges = changes.filter(c => c.kind !== 'question').length;
   const from = S.version;
   if (realChanges) { S.model = m; S.version = from + 1; }
-  S.diff = diff; S.changes = changes; S.roundFrom = from;
-  batch.forEach(c => { if (c.status === 'applying') { c.status = 'applied'; c.appliedIn = S.version; } });
-  S.comments.forEach(c => { if (c.status === 'queued') c.status = 'open'; });
-  UI.applying = null;
+  if (realChanges || !mid.keepMarks) { S.diff = diff; S.changes = changes; S.roundFrom = from; }
+  if (mid.fn) mid.fn();
   const issuesAfter = checkIssues(S.model);
   const resolved = issuesBefore.filter(i => !issuesAfter.some(j => j.key === i.key));
   UI.fx = resolved.map(i => ({ eid: i.eid, alt: i.placeholder ? 'api:' + ((S.model.api.ops.find(o => opKey(o) === i.key) || {}).id) : null }));
   if (realChanges) {
-    past.push({ before: A.before, after: clone(S), ghosts, when: '今天 ' + nowHM(), note: `套用 ${batch.length} 則評論` });
+    past.push({ before, after: clone(S), ghosts, when: '今天 ' + nowHM(), note });
     future = [];
     UI.verFlip = true;
+    UI.animRound = round; UI.ghosts = ghosts; UI.ghostSeen = {}; UI.marksCleared = false; UI.hit = null;
   }
-  UI.animRound = round; UI.ghosts = ghosts; UI.ghostSeen = {}; UI.marksCleared = false; UI.hit = null;
-  UI.side = realChanges ? 'changes' : 'comments';
+  return { changes, realChanges, resolved };
+}
+function finishApply() {
+  const A = UI.applying; if (!A) return;
+  const batch = S.comments.filter(c => A.batch.includes(c.id));
+  const { changes, realChanges, resolved } = commitRound(batch, A.before, `套用 ${batch.length} 則評論`, { fn: () => {
+    batch.forEach(c => { if (c.status === 'applying') { c.status = 'applied'; c.appliedIn = S.version; } });
+    S.comments.forEach(c => { if (c.status === 'queued') c.status = 'open'; });
+    UI.applying = null;
+  } });
+  const qs = batch.filter(c => c.status === 'question');
+  Object.assign(A.turn, { status: 'done', changes, version: realChanges ? S.version : null,
+    text: realChanges ? `套用了 ${batch.length - qs.length} 則評論，${countWords(changes)}。` : '這一輪沒有改動。',
+    after: qs.length ? `有 ${qs.length} 則評論我不確定意思，回寫成問題放在「評論」分頁。` : '' });
+  setPill(null);
+  if (UI.side !== 'chat') UI.side = realChanges ? 'changes' : 'comments';
   clearRel();
   renderAll();
   if (realChanges) toast(`v${S.version} · 套用 ${batch.length} 則評論 · ${realChanges} 處改動`);
   else toast('agent 沒有改動，留了問題給你');
   const nextUp = S.comments.filter(c => c.status === 'open').length;
-  if (nextUp) setTimeout(() => toast(`還有 ${nextUp} 則評論等下一輪 · 按 A 套用`), 1300);
+  if (nextUp) setTimeout(() => toast(`還有 ${nextUp} 則評論等下一輪 · 按 ⇧A 套用`), 1300);
   if (!UI.coachOff) dismissCoach();
   if (resolved.length) setTimeout(() => toast(`✓ 已一致：${[...new Set(resolved.map(r => r.key))].join('、')}`, 'ok'), 700);
 }
 
+/* ================= agent chat (open-slide style agent panel) ================= */
+// The selected element and the current view go along with every message, so "add a retry here" just works.
+// A question gets an answer and no new version; an edit runs the same round as "apply comments":
+// the agent edits a working copy, Specfit validates it and commits a version you can undo.
+const CHAT = [];
+const CHATSRC = {};
+let chatN = 0;
+const ASK_RE = /[?？]\s*$|為什麼|嗎|哪些|什麼|怎麼|解釋|說明|摘要|總結|牽動|影響/;
+const DO_RE = /改成|加上|加一|刪掉|刪除|移除|拿掉|新增|補上|換成/;
+const SUGS = [
+  { text: '名額滿了要回 409，App 提示改選時段', sel: 'seq:m4' },
+  { text: '這支 API 牽動哪些地方？', sel: 'api:postBookings' },
+  { text: 'bookings 加一個 status 欄位', sel: 'er:bookings' },
+  { text: '摘要一下這份設計', sel: null },
+];
+function countWords(ch) {
+  const n = k => ch.filter(c => c.kind === k).length;
+  const parts = [['new', '新增'], ['mod', '修改'], ['del', '刪除']].filter(([k]) => n(k)).map(([k, w]) => `${w} ${n(k)}`);
+  const co = ch.filter(c => c.collateral && c.kind !== 'question').length;
+  return parts.join('、') + (co ? `（其中 ${co} 處是為了保持一致連帶改的）` : '');
+}
+function setPill(mode) {
+  const p = $('#editPill');
+  $('#stage').classList.toggle('editing', mode === 'edit');
+  if (!mode) { p.hidden = true; return; }
+  p.hidden = false;
+  if (!isNarrowScreen()) p.style.top = ($('#panes').offsetTop + 12) + 'px'; else p.style.top = '';
+  p.innerHTML = `<span class="spin"></span><b>Claude Code ${mode === 'edit' ? '正在修改' : '正在讀'}</b><span class="sp2"></span><span class="f">design.md</span>`;
+}
+const isNarrowScreen = () => matchMedia('(max-width: 860px)').matches;
+function liveLine(l) { const el = $('#liveLine'); if (el) { el.textContent = l; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; } }
+function markSel() {
+  $$('.selsrc').forEach(x => x.classList.remove('selsrc'));
+  if (!UI.sel) return;
+  for (const v in panes) { const el = findEl(panes[v], UI.sel); if (el) el.classList.add('selsrc'); }
+}
+function renderCtx() {
+  const box = $('#ctxChips'); if (!box) return;
+  const vn = VNAME[UI.view] || UI.view;
+  let s = `<span class="cchip view" title="目前的視圖會跟著送出"><span>視圖 · ${esc(vn)}</span></span>`;
+  if (UI.sel) s += `<span class="cchip" title="${esc(fullLabel(UI.sel))}"><span>📍 ${esc(trunc(fullLabel(UI.sel), 30))}</span><button data-chat="unsel" aria-label="不帶這個元素">×</button></span>`;
+  else s += `<span class="cchip hint">點圖上的元素，帶進訊息</span>`;
+  box.innerHTML = s;
+  const busy = !!(UI.applying || UI.chatBusy || UI.preview);
+  $('#chatSend').disabled = busy || !$('#chatIn').value.trim();
+  $('#chatIn').placeholder = UI.preview ? '預覽舊版本中，是唯讀的' : UI.applying ? '正在套用評論…' : UI.chatBusy ? 'agent 正在回覆…' : '問 agent，或叫它改設計…';
+}
+function jumpList(items) {
+  if (!items || !items.length) return '';
+  const more = items.length > 8 ? `<div class="muted small" style="padding-left:2px">還有 ${items.length - 8} 處，看「本輪改動」</div>` : '';
+  return `<div class="jl">${items.slice(0, 8).map(j => `<button data-jump="${esc(j.eid)}" data-kind="${j.kind || ''}"><i class="${j.kind || ''}"></i><span>${esc(j.label || fullLabel(j.eid))}</span>${j.collateral ? '<em>連帶</em>' : ''}</button>`).join('')}</div>${more}`;
+}
+function chatHTML() {
+  let s = `<div class="chat-head"><button class="model" data-chat="model" title="用哪個 agent">✳ Claude Code <span class="muted">▾</span></button><span>你機器上的 CLI</span><span class="sp"></span>${CHAT.length ? '<button class="lnk2" data-chat="new" title="清掉這段對話（設計不會變）">＋ 新對話</button>' : ''}</div>`;
+  if (!CHAT.length) {
+    s += `<div class="chat-empty"><b>直接跟 agent 說。</b><br>點一下圖上的元素，它會跟著訊息一起送出，所以「這裡加逾時重試」就夠了。問問題不會改設計；叫它改，圖會立刻重畫，綠色新增、黃色修改，不滿意按撤銷。`
+      + `<div class="sugs">${SUGS.map((g, i) => `<button class="sug" data-chat="sug" data-i="${i}">${esc(g.text)}${g.sel ? `<small>📍 ${esc(g.sel)}</small>` : ''}</button>`).join('')}</div></div>`;
+    return s;
+  }
+  CHAT.forEach(t => {
+    if (t.role === 'user') { s += `<div class="msg-u${t.kind === 'apply' ? ' apply' : ''}">${t.ctx ? `<span class="ctx">${t.kind === 'apply' ? '評論 ' + esc(t.ctx) : '📍 ' + esc(t.ctxLabel || t.ctx)}</span>` : ''}${esc(t.text)}</div>`; return; }
+    if (t.status === 'working') { s += `<div class="msg-a"><div class="working">${t.mode === 'read' ? '在讀設計' : '正在改'}</div><div class="live" id="liveLine">${esc(t.live || '')}</div></div>`; return; }
+    const real = (t.changes || []).filter(c => c.kind !== 'question');
+    const latest = t.version && t.version === S.version && past.length && !UI.preview;
+    s += `<div class="msg-a"><details><summary>${t.steps.length} 個步驟</summary>${t.steps.map(l => `<div class="stepl">${esc(l)}</div>`).join('')}</details>`
+      + `<div>${t.text}</div>${jumpList(real.length ? real.map(c => ({ eid: c.eid, kind: c.kind, label: c.label, collateral: c.collateral })) : t.jumps)}`
+      + (t.after ? `<div class="muted small" style="margin-top:6px">${esc(t.after)}</div>` : '')
+      + (t.version ? `<div class="vrow"><span class="vchip">v${t.version}</span>${latest ? '<button class="btn sm" data-chat="undo">撤銷 <kbd>Z</kbd></button><button class="btn sm" data-chat="changes">看本輪改動</button>' : ''}</div>` : '')
+      + '</div>';
+  });
+  return s;
+}
+function openChat(focus = true) {
+  UI.side = 'chat'; renderSide();
+  if (isNarrowScreen()) $('.side').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
+  if (focus) setTimeout(() => $('#chatIn').focus({ preventScroll: isNarrowScreen() }), 0);
+}
+function play(turn, dur, done) {
+  UI.chatBusy = turn; setPill(turn.mode);
+  renderSide();
+  const step = dur / turn.steps.length;
+  turn.steps.forEach((l, i) => setTimeout(() => { turn.live = l; liveLine(l); }, i * step));
+  setTimeout(() => { UI.chatBusy = null; turn.status = 'done'; done(); setPill(null); }, dur + 120);
+}
+function answer(text, ctx) {
+  const m = S.model;
+  const issues = checkIssues(m).filter(i => !i.placeholder);
+  const nIssue = new Set(issues.map(i => i.key)).size;
+  const issueJumps = issues.slice(0, 6).map(i => ({ eid: i.eid, kind: 'bad', label: `${fullLabel(i.eid)} — ${i.text}` }));
+  if (/摘要|總結|概要/.test(text)) {
+    let nMsg = 0; if (m.seq) walkSeq(m.seq.items, it => { if (it.type !== 'alt') nMsg++; });
+    return { text: `這份設計（v${S.version}）：使用者流程 ${m.flow ? m.flow.nodes.length : 0} 步、Sequence ${nMsg} 則訊息、${m.er ? m.er.tables.length : 0} 張表、${m.api ? m.api.ops.length : 0} 支 API。` + (nIssue ? `目前有 ${nIssue} 處不一致，點下面跳過去：` : '五個視圖互相一致。'), jumps: issueJumps };
+  }
+  if (!ctx) {
+    if (nIssue) return { text: `你沒有選元素，我先看了整份：有 ${nIssue} 處不一致。`, jumps: issueJumps, after: '在圖上點一下想問的元素再問一次，我就知道你指哪裡。' };
+    return { text: '你沒有選元素。在圖上點一下想問的地方，它會跟著訊息一起送出，我就知道你指哪裡。' };
+  }
+  const el = findModelEl(m, ctx);
+  let t = `<code>${esc(ctx)}</code> `;
+  if (/^api:[^@]+$/.test(ctx) && el && el.method) t += `是 <code>${esc(el.method + ' ' + el.path)}</code>，回應 ${el.responses.map(r => r.code).join(' / ')}${el.tables && el.tables.length ? `，讀寫 ${esc(el.tables.join('、'))}` : ''}。`;
+  else if (/^er:[^.:]+$/.test(ctx) && el && el.fields) t += `有 ${el.fields.length} 個欄位：${esc(el.fields.map(f => f.name).join('、'))}。`;
+  else t += `是「${esc(fullLabel(ctx))}」。`;
+  const rel = relatedOf(ctx, m);
+  t += rel.length ? `其他視圖有 ${rel.length} 處跟它連在一起，改它的話這些要一起動：` : '其他視圖沒有元素跟它連在一起。';
+  const own = issues.filter(i => i.eid === ctx);
+  return { text: t, jumps: rel.map(eid => ({ eid })), after: (own.length ? `另外它現在不一致：${own[0].text}。` : '') + '要改就直接說，我會連帶把這些地方一起改。' };
+}
+function inferTarget(text, m) {
+  if (/名額|已滿|滿了|409/.test(text)) return { eid: 'seq:m4', seed: 'A' };
+  if (/status|狀態/.test(text) && /bookings|預約/.test(text)) return { eid: 'er:bookings', seed: 'B' };
+  const t = m.er && m.er.tables.find(x => text.includes(x.id)); if (t) return { eid: 'er:' + t.id };
+  const o = m.api && m.api.ops.find(x => text.includes(x.path)); if (o) return { eid: 'api:' + o.id };
+  return null;
+}
+function sendChat(raw) {
+  const text = (raw || '').trim(); if (!text) return;
+  if (UI.preview) { toast('預覽中是唯讀的，先回到目前版本'); return; }
+  if (UI.applying || UI.chatBusy) { toast('agent 還在忙，這一輪結束再送'); return; }
+  const ctx = UI.sel;
+  CHAT.push({ role: 'user', text, ctx, ctxLabel: ctx ? fullLabel(ctx) : null });
+  $('#chatIn').value = ''; autosize();
+  const ask = ASK_RE.test(text) && !DO_RE.test(text);
+  const turn = { role: 'agent', status: 'working', live: '', mode: ask ? 'read' : 'edit' };
+  CHAT.push(turn);
+  if (ask) {
+    turn.steps = [`讀取 design.md（v${S.version}）`].concat(ctx ? [`讀取 ${blockOf(ctx)}`, '查它在其他視圖的關聯'] : ['一致性檢查']);
+    play(turn, reduced() ? 300 : 1300, () => { Object.assign(turn, answer(text, ctx)); renderSide(); });
+    return;
+  }
+  const guess = inferTarget(text, S.model);
+  const target = ctx || (guess && guess.eid);
+  if (!target) {
+    turn.steps = [`讀取 design.md（v${S.version}）`, '找不到要改的地方'];
+    play(turn, reduced() ? 300 : 900, () => { turn.text = '要改哪一個？在圖上點一下那個元素（它會帶進訊息），再說一次。'; renderSide(); });
+    return;
+  }
+  const id = 'chat' + (++chatN);
+  const seed = guess && guess.eid === target ? guess.seed : (/名額|已滿|滿了|409/.test(text) && target === 'seq:m4' ? 'A' : /status|狀態/.test(text) && target === 'er:bookings' ? 'B' : undefined);
+  const obj = { id, n: '💬', targets: [target], text, seed };
+  CHATSRC[id] = { n: '💬', text };
+  const before = clone(S);
+  turn.steps = [`讀取 design.md（v${S.version}）`, `讀取 ${blockOf(target)}`].concat(seed === 'A' ? ['修改 sequence:booking', '修改 openapi:api', '修改 flow:user-booking', '修改 原文'] : seed === 'B' ? ['修改 erd:core', '修改 sequence:booking', '修改 原文'] : [`修改 ${blockOf(target)}`], ['一致性檢查…', `寫入快照 .history/${S.version}.md`]);
+  play(turn, reduced() ? 500 : 2200, () => {
+    const { changes, realChanges, resolved } = commitRound([obj], before, '對話：' + trunc(text, 18), { keepMarks: true });
+    const q = changes.find(c => c.kind === 'question');
+    turn.changes = changes;
+    turn.version = realChanges ? S.version : null;
+    turn.text = realChanges ? `改好了：${countWords(changes)}。` : q ? esc(obj.question || '這句我不確定要怎麼改。') : '這部分已經是這樣了，沒有改動。';
+    if (resolved.length) turn.after = `順便一致了：${[...new Set(resolved.map(r => r.key))].join('、')}。`;
+    clearRel();
+    renderAll();
+    if (realChanges) toast(`v${S.version} · ${countWords(changes).replace(/（.*）/, '')}`);
+  });
+}
+function autosize() { const ta = $('#chatIn'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 132) + 'px'; }
+$('#chatIn').addEventListener('input', () => { autosize(); renderCtx(); });
+$('#chatIn').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(e.target.value); }
+});
+$('#chatSend').onclick = () => sendChat($('#chatIn').value);
+$('.side').addEventListener('click', e => {
+  const b = e.target.closest('[data-chat]'); if (!b) return;
+  const a = b.dataset.chat;
+  if (a === 'unsel') { UI.sel = null; markSel(); renderCtx(); $('#chatIn').focus(); }
+  else if (a === 'new') { CHAT.length = 0; renderSide(); $('#chatIn').focus(); }
+  else if (a === 'model') toast('在 specfit.json 選 agent：Claude Code 或 Codex');
+  else if (a === 'undo') undo();
+  else if (a === 'changes') setSide('changes');
+  else if (a === 'sug') {
+    const g = SUGS[Number(b.dataset.i)];
+    if (g.sel) { UI.sel = g.sel; const v = viewOfEid(g.sel); if (v !== UI.view) switchView(v); markSel(); }
+    sendChat(g.text);
+  }
+});
+
 /* ================= undo / redo ================= */
 function extraComments(ref) { return S.comments.filter(c => !ref.comments.some(o => o.id === c.id)); }
 function undo() {
-  if (UI.applying) return;
+  if (UI.applying || UI.chatBusy) return;
   if (UI.preview) exitPreview();
   const r = past.pop(); if (!r) { toast('沒有可以撤銷的一輪'); return; }
   const extra = extraComments(r.after);
   S = clone(r.before); S.comments.push(...extra); S.nextN = Math.max(S.nextN, ...S.comments.map(c => c.n + 1));
-  future.push(r); UI.fx = []; UI.ghosts = []; UI.side = 'changes';
+  future.push(r); UI.fx = []; UI.ghosts = []; if (UI.side !== 'chat') UI.side = 'changes';
   renderAll(); toast(`已撤銷這一輪 · 回到 v${S.version}`);
 }
 function redo() {
-  if (UI.applying) return;
+  if (UI.applying || UI.chatBusy) return;
   if (UI.preview) exitPreview();
   const r = future.pop(); if (!r) { toast('沒有可以重做的一輪'); return; }
   const extra = extraComments(r.before).filter(c => !r.after.comments.some(o => o.id === c.id));
   S = clone(r.after); S.comments.push(...extra); S.nextN = Math.max(S.nextN, ...S.comments.map(c => c.n + 1));
-  past.push(r); UI.animRound++; UI.side = 'changes';
+  past.push(r); UI.animRound++; if (UI.side !== 'chat') UI.side = 'changes';
   UI.ghosts = (r.ghosts || []).map(g => ({ ...g, key: UI.animRound + '|' + g.eid, node: null, tag: null })); UI.ghostSeen = {};
   renderAll(); toast(`重做 · 回到 v${S.version}`);
 }
@@ -2248,6 +2517,7 @@ $('#btnTheme').onclick = () => setTheme(effectiveDark() ? 'light' : 'dark');
 /* ================= wiring ================= */
 $('#btnComment').onclick = () => setCommenting(!UI.commenting);
 $('#btnApply').onclick = startApply;
+$('#btnAgent').onclick = () => openChat();
 $('#btnExport').onclick = openExport;
 $('#btnClearMarks').onclick = clearMarks;
 function toggleHelp(force) { const h = $('#help'); h.hidden = force !== undefined ? !force : !h.hidden; $('#btnHelp').classList.toggle('on', !h.hidden); }
@@ -2289,6 +2559,7 @@ panesEl.addEventListener('click', e => {
   if (tg) { const id = tg.dataset.toggle; UI.collapsed.has(id) ? UI.collapsed.delete(id) : UI.collapsed.add(id); tg.parentElement.classList.toggle('collapsed'); renderOverlay(); }
   const chip = e.target.closest('[data-goto]'); if (chip) { switchView(chip.dataset.goto); return; }
   const el = e.target.closest('[data-eid]');
+  if (el && !UI.preview) { UI.sel = el.dataset.eid; markSel(); if (UI.side === 'chat') renderCtx(); }
   if (el && relatedOf(el.dataset.eid, S.model).length && !UI.preview) { clearTimeout(relT); UI.pinned = UI.pinned === el.dataset.eid ? null : el.dataset.eid; applyRel(UI.pinned || el.dataset.eid); }
   else if (!el && UI.pinned) clearRel();
 });
@@ -2332,6 +2603,7 @@ $('#relHint').addEventListener('pointerleave', () => scheduleRel(null));
 document.addEventListener('keydown', e => {
   const typing = e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]');
   if (typing) { if (e.key === 'Escape') { e.target.blur(); closePopover(); } return; }
+  if (e.key === 'Escape' && UI.sel && !UI.verOpen && !UI.preview && $('#popover').hidden && !UI.commenting && !UI.pinned && $('#help').hidden && !$('#scrim')) { UI.sel = null; markSel(); renderCtx(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
   if (k === 'Escape') {
@@ -2348,7 +2620,8 @@ document.addEventListener('keydown', e => {
   if ($('#scrim')) return;
   const v = VIEWS.find(x => x.key === k); if (v) { switchView(v.id); return; }
   if (k === 'c' || k === 'C') { setCommenting(!UI.commenting); e.preventDefault(); return; }
-  if (k === 'a' || k === 'A') { startApply(); return; }
+  if (k === 'a') { openChat(); e.preventDefault(); return; }
+  if (k === 'A') { startApply(); return; }
   if (k === 'e' || k === 'E') { openExport(); e.preventDefault(); return; }
   if (k === 'z') { undo(); return; }
   if (k === 'Z') { redo(); return; }
