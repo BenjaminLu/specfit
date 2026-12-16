@@ -4,7 +4,7 @@
 
 Fit the design before you write the code. Specfit turns a design document into diagrams you can point at. Circle what is wrong, say why, and your own coding agent fixes the design while you watch.
 
-Everything lives in one Markdown file in your repository, `design/<name>/design.md`. The diagrams are drawn from it, so they never drift from the text. Specfit writes only under `design/`; it never touches your code.
+Everything lives in one Markdown file in your repository, `design/<name>/design.md`. The diagrams are drawn from it, so they never drift from the text. Specfit writes only under `design/` (in your repository; `specfit skills install` writes to your agent's skills folder); it never touches your code.
 
 The pictures in this README come from the prototype the page was ported from; the page looks the same.
 
@@ -30,7 +30,7 @@ Run them at the root of the repository the design belongs to.
 
 | Command | What it does |
 | --- | --- |
-| `specfit <name>` | Opens `design/<name>/design.md` in your browser, creating it from a one-line template if it is not there. `--port N` (default 4870), `--no-open`. Ctrl-C stops it. |
+| `specfit <name>` | Opens `design/<name>/design.md` in your browser, creating it from a one-line template if it is not there. `--port N` (default 4870), `--no-open`. Ctrl-C stops it. When the design is already open in another Specfit, it opens that one instead. |
 | `specfit` | Opens the only design, or lists them. |
 | `specfit import <file>` | Turns a `.md` or `.html` document into a design. `--name N`, else the document's first heading. `--force` replaces a design that already has blocks or open comments. |
 | `specfit export [name]` | Writes the exports to `design/<name>/export/` and prints their paths. `--kind K` (repeatable), `--delta`, `--comments`. |
@@ -105,7 +105,7 @@ Not yet: SVG and PNG diagrams, a single-file HTML page and a Confluence-ready pa
 
 ## Files on disk
 
-Specfit writes only under `design/` in your repository:
+Specfit writes only under `design/` in your repository (`specfit skills install` writes to your agent's skills folder):
 
 | Path | What it is | In git |
 | --- | --- | --- |
@@ -118,8 +118,9 @@ Specfit writes only under `design/` in your repository:
 | `design/specfit.json` | Agent settings for every design; you write this one | your choice |
 | `design/<name>/.chat/` | The chat, which stays on your machine | ignored |
 | `design/<name>/.round.lock` | Held while a round runs | ignored |
-| `design/<name>/.apply/` | The agent's working folder during a round, removed when the round ends | |
-| `design/.gitignore` | Written when a design is opened, with `*/.chat/` and `*/.round.lock` | yes |
+| `design/<name>/.server.lock` | Held while Specfit has the design open, with its address | ignored |
+| `design/<name>/.apply/` | The agent's working folder during a round: removed when the round ends; may survive a forced kill | ignored |
+| `design/.gitignore` | Written when a design is opened, with `*/.chat/`, `*/.round.lock`, `*/.apply/`, `*/.server.lock` and `*/.*.lock.*` | yes |
 
 Specfit never edits your repository's own `.gitignore`.
 
@@ -131,8 +132,9 @@ Specfit never handles credentials: there are no keys to configure, and it stores
 
 ### What the agent may do
 
-- It edits only a working copy, `design/<name>/.apply/design.working.md`, and runs inside `design/<name>/.apply/`. It has no shell.
-- Specfit checks the result before anything reaches `design.md`: the ids it must keep, the comments it must answer, blocks that must still parse, and no file touched outside the working copy. A broken rule refuses the round.
+- It edits a working copy, `design/<name>/.apply/design.working.md`, and runs inside `design/<name>/.apply/`. With the Claude default it has only Read and Edit, and no shell. The Codex default runs commands in its `workspace-write` sandbox: it writes only to the working folder and temp, and what it reads is not limited.
+- Specfit checks the result before anything reaches `design.md`: the ids it must keep, the comments it must answer (and no comment of its own), blocks that must still parse, and no other file in the design folder touched. A broken rule refuses the round.
+- A file elsewhere in the repository that changes during a round is listed on the page and in the terminal. With the Claude or Codex default the agent cannot write there, so the change is taken for yours (saving code, a build) and the round is kept; with any other command the round is refused.
 - A round stops after 300 s. If you edit `design.md` by hand while a round runs, your edit wins: the round is reported as stale and its comments go back to open.
 - For an import, repo files are copied into the working folder under the rules in [Import](#import); the agent works on the copies.
 
@@ -152,7 +154,7 @@ Codex:
 codex exec --sandbox workspace-write -C .
 ```
 
-Codex's sandbox limits where it writes, not what it reads. It runs its own default model unless you set one (`-m`).
+Codex runs commands inside its `workspace-write` sandbox, which limits where it writes (the working folder and temp), not what it reads. It runs its own default model unless you set one (`-m`).
 
 ### `design/specfit.json`
 
@@ -174,15 +176,15 @@ Every field is optional. `design/<name>/specfit.json` overrides `design/specfit.
 
 | Field | Meaning |
 | --- | --- |
-| `agent.command` | The CLI and its flags; the prompt goes last. Set it to the Codex default to use Codex. |
-| `agent.model` | The model, passed as `[...modelFlag, model]` right before the prompt. `null` passes no model flag, so the CLI uses its own default. |
+| `agent.command` | The CLI and its flags. Claude and Codex get the prompt on stdin; any other CLI gets it as its last argument, at most 120 KB. Set it to the Codex default to use Codex. |
+| `agent.model` | The model, passed as `[...modelFlag, model]` after `extraArgs`. `null` passes no model flag, so the CLI uses its own default. |
 | `agent.modelFlag` | The flag that takes the model: `["--model"]` for Claude, `["-m"]` for Codex. |
 | `agent.models` | What the page's model picker offers, as `{id, label, note}`. |
 | `agent.extraArgs` | Flags added after `command`, without replacing it. |
 | `agent.loginHint` | The login command to show when the CLI is not logged in. |
 | `lang` | `zh-TW` (the default), `zh-CN` or `en`: the language of the page, the agent's replies and the exports. `?lang=en` on the page's address overrides it for the page. |
 
-Refused in `extraArgs`, `modelFlag` and `model` (put it in `command` itself if you really mean it): `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--permission-mode bypassPermissions`, `Bash` in `--tools` or `--allowedTools`, and `--sandbox danger-full-access`. A flag that takes several values, such as `--tools`, cannot be the last one before the prompt, which it would swallow.
+Refused in `extraArgs`, `modelFlag` and `model` (put it in `command` itself if you really mean it): `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--permission-mode bypassPermissions`, `Bash` in `--tools` or `--allowedTools`, and `--sandbox danger-full-access`. A flag that takes several values, such as `--tools`, cannot be the last one, where it would swallow a prompt passed as an argument.
 
 ## Agent skills
 
@@ -200,7 +202,9 @@ It prints what it installed. A skill already there that differs is kept, with a 
 Specfit 把設計文件畫成五種圖（文件、流程、時序、資料庫、API），讓你直接圈出問題、留一句話，再由你自己的 coding agent（Claude Code 或 Codex）改設計。
 
 - **迴圈：** `C` 圈選並留言，`⇧A` 套用所有留言，`A` 打開對話（可選模型，預設 Opus），`Z`／`⇧Z` 復原與重做，`E` 匯出。
-- **只動 `design/`：** Specfit 只寫 `design/` 底下的檔案，包括開啟設計時寫入的 `design/.gitignore`（`*/.chat/`、`*/.round.lock`）；`source/` 只增不改。agent 只改 `design/<name>/.apply/` 裡的工作副本，沒有 shell。
+- **只動 `design/`：** Specfit 只寫 `design/` 底下的檔案（在你的 repo 裡；`specfit skills install` 會寫到 agent 的 skills 資料夾），包括開啟設計時寫入的 `design/.gitignore`（`*/.chat/`、`*/.round.lock`、`*/.apply/`、`*/.server.lock`、`*/.*.lock.*`）；`source/` 只增不改。
+- **agent 能做什麼：** agent 只改 `design/<name>/.apply/` 裡的工作副本。Claude 預設只有 Read 和 Edit，沒有 shell；Codex 預設會在 `workspace-write` 沙盒裡執行指令，只能寫工作資料夾和暫存目錄，讀取不受限。一輪進行中 repo 裡其他檔案有改動時，頁面和終端機會列出來：用 Claude 或 Codex 預設指令時 agent 寫不到那裡，算你的改動、這一輪照常存下；用其他指令則這一輪作廢。
+- **`.apply/`：** 一輪結束就刪除；強制結束（kill -9）時可能留下，已列入 gitignore。
 - **匯入：** `specfit import`，或在頁面上拖入 `.md`、`.html`、貼上文字；agent 補上四種圖，看不出來的地方留下「待確認」留言。
 - **匯出：** `design.md`、`openapi.yaml`、`schema.dbml`、`changes.md`、`handoff.md`（完整版，或只含上次交付後的變更）。對話內容不會進 handoff。
 - **登入：** Specfit 不碰任何憑證。CLI 沒登入時，請自己執行它的登入指令。
