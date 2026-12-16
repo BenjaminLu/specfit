@@ -106,6 +106,9 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 - **流程**（用户操作）、**Sequence**：Mermaid 渲染成 SVG；每个节点 / 消息可点。
 - **ER**：DBML 渲染成 SVG（表、字段、关系），可拖动布局（布局只存在 `design/.layout.json`，不进设计稿）。
 - **API**：OpenAPI 渲染成精简的文档视图（path 列表 → 展开看 request / response / 例子），不是完整的 Swagger UI。
+  - request body 和每个有 body 的 response 都显示**真正的 JSON 范例**（key 加值，可一键复制，复制出来是合法 JSON），每个 key 旁边一栏标型别、必填、enum、外键（`→ classes.id`）；这一栏不在 JSON 里。captain 2026-12-16：「json response 没有写出真的 json key value 格式」。
+  - 范例值确定性地产生：schema 写了 `example` 就用它，否则按型别 / format / enum 产生（integer → 1、email → `user@example.com`、date-time → 固定时间、enum → 第一个值）。response 层的 `example` 覆盖字段值（例如错误码 `{ "code": "class_full", "message": … }`）。
+  - schema 放 `components/schemas`，response 以 `$ref` 引用；数组显示成 `[ {…} ]`。只有描述、没有 schema 的 2xx response（204 除外）算不一致。
 - **跨视图联动**：hover 一个 API operation，sequence 里调用它的消息、ER 里它读写的表一起高亮（关联靠 5.5 的检查结果）。
 - 文件监听：`design.md` 一存档，当前视图一秒内重画，滚动位置与选中元素保留。
 
@@ -126,6 +129,7 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 - OpenAPI 里引用的资料实体，若写了 `x-table`，对应的表必须在 ER 里存在。
 - 用户操作流程里引用的画面动作若写了 `api:` 标注，对应 operation 必须存在。
 - ER 的关系两端字段都存在、型别一致。
+- OpenAPI schema 写了 `x-table` 时，它的每个字段都要在那张表里存在（例如 `Booking.email` ↔ `bookings.email`）；不一致标在引用这个 schema 的 response 上。
 - 解析失败（Mermaid / DBML / YAML 写坏）时：保留上一版渲染、标出错误行，不白屏。
 
 ### 5.6 对话（Agent 面板，像 open-slide）
