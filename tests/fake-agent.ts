@@ -20,6 +20,67 @@ const dropMarkers = (s: string) => s.replace(APPLYING, '');
 const toQuestions = (s: string) => s.replace(APPLYING, (_m, id: string) => `<!-- @sf-question for=${id} -->Which status code should a full class return?<!-- /@sf-question -->\n`);
 const editM4 = (s: string) => s.replace('app->>api: POST /bookings', 'app->>api: POST /bookings (seats checked)');
 const addStatus = (s: string) => s.replace('  created_at timestamp\n}', '  created_at timestamp\n  status varchar\n}');
+/** What the fake design-import stage adds: the four block kinds and two 待確認 comments. */
+const IMPORT_BLOCKS = `\`\`\`flow id=booking-flow
+flowchart LR
+  browse([瀏覽課程])
+  pick[選時段]
+  submit[送出預約]
+  done([收到確認])
+  %% @api submit POST /bookings
+  browse --> pick
+  pick --> submit
+  submit --> done
+\`\`\`
+
+\`\`\`sequence id=booking
+sequenceDiagram
+  %% @id user
+  participant user as 使用者
+  %% @id api
+  participant api as Booking API
+  %% @id m1
+  %% @api POST /bookings
+  user->>api: POST /bookings
+  %% @id m2
+  api-->>user: 201 Created
+\`\`\`
+
+\`\`\`erd id=core
+Table classes {
+  id int [pk]
+  title varchar
+  seats int
+}
+
+Table bookings {
+  id int [pk]
+  class_id int
+  email varchar
+}
+
+Ref: bookings.class_id > classes.id
+\`\`\`
+<!-- @sf-comment id=c1 target="erd:core#bookings" at=0 status=open -->待確認：取消的預約要不要留紀錄？<!-- /@sf-comment -->
+
+\`\`\`openapi id=api
+openapi: 3.1.0
+info:
+  title: Booking API
+  version: 0.1.0
+paths:
+  /bookings:
+    post:
+      operationId: postBookings
+      summary: 建立預約
+      x-table: [bookings]
+      responses:
+        '201':
+          description: 預約成功
+\`\`\`
+<!-- @sf-comment id=c2 target="openapi:api#postBookings" at=0 status=open -->待確認：名額滿了回哪個狀態碼？<!-- /@sf-comment -->
+`;
+
 /** FAKE_STEP ms between the steps of a slow agent, so a test can watch the working copy change. */
 const step = () => Bun.sleep(Number(process.env.FAKE_STEP ?? 0));
 
@@ -176,6 +237,36 @@ switch (mode) {
     say({ type: 'result', subtype: 'success', is_error: false, result: reply });
     break;
   }
+  case 'import': {
+    // The design-import stage: four blocks after the converted text, two 待確認 comments. FAKE_STEP slows it down.
+    console.log('Read design.working.md');
+    await step();
+    write(`${read().replace(/\n*$/, '\n')}\n${IMPORT_BLOCKS}`);
+    console.log('Edit design.working.md: flow, sequence, ER, API');
+    await step();
+    console.log('Added four blocks and left 2 待確認 comments.');
+    break;
+  }
+  case 'import-from': {
+    // Reads the repo copy and marks the table it derived from it.
+    const { existsSync } = await import('node:fs');
+    if (!existsSync('repo/db/schema.sql')) throw new Error('no repo/db/schema.sql');
+    write(`${read().replace(/\n*$/, '\n')}\n${IMPORT_BLOCKS.replace('Table bookings {', "Table bookings [note: 'from: db/schema.sql'] {")}`);
+    break;
+  }
+  case 'import-rename':
+    // Rewrites the converted text: a heading loses its id line.
+    write(`${read().replace(/<!-- @id [^>]+ -->\n(## )/, '$1')}\n${IMPORT_BLOCKS}`);
+    break;
+  case 'import-nothing':
+    console.log('Nothing to add.');
+    break;
+  case 'import-bad-comment':
+    write(`${read()}\n${IMPORT_BLOCKS.replace('待確認：名額滿了回哪個狀態碼？', '名額滿了回 409')}`);
+    break;
+  case 'import-question':
+    write(`${read()}\n${IMPORT_BLOCKS}<!-- @sf-question id=q1 for=c1 target="erd:core#bookings" -->要不要記錄取消？<!-- /@sf-question -->\n`);
+    break;
   default:
     throw new Error(`unknown FAKE_AGENT ${mode}`);
 }

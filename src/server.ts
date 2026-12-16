@@ -29,6 +29,14 @@
 //
 // GET /api/export/:kind gives one export's text (src/export); POST /api/export/write
 // writes them to design/<name>/export/ and records the handoff version.
+//
+// POST /api/import (multipart: a `file`, or pasted `text` with `format` html|markdown)
+// imports a document into this design while it is still empty (no block, no comment):
+// the converted text is written at once as a version (src/importer.ts), and the answer
+// is 202. The design-import agent stage then runs as the one round, like apply and
+// chat: `import:start`, `import:line`, `import:preview`, then `import:done` or
+// `import:error`. The page sends the file's content; the server never reads a path it
+// is given.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
@@ -43,6 +51,7 @@ import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
+import { ImportError, importStage, prepareImport, type ImportErrorCode, type ImportInput } from './importer.ts';
 import { atomicWrite, DesignStore, StaleError, type VersionEntry } from './store.ts';
 
 export { groupChanges, type ChangeGroup } from './export/changes.ts';
@@ -98,8 +107,8 @@ function uiScript(): Promise<string> {
   return bundle;
 }
 
-/** A design name is one plain path segment: no separators, no leading dot. */
-export const isDesignName = (name: string) => /^[\w-][\w.-]*$/.test(name);
+/** A design name is one plain path segment: letters (CJK too), digits, `_`, `.` and `-`; no separators, no leading dot. */
+export const isDesignName = (name: string) => /^[\p{L}\p{N}\p{M}_-][\p{L}\p{N}\p{M}_.-]*$/u.test(name);
 
 export interface SpecfitServer {
   url: string;
@@ -187,6 +196,31 @@ function editProse(doc: DesignDoc, id: string, input: string): string {
   return md;
 }
 
+/** A design the page may import into: nothing structured in it yet (text alone is fine: an import that stopped early). */
+const importable = (doc: DesignDoc) => !doc.nodes.some(isBlock) && !doc.comments.length && !doc.questions.length;
+
+const IMPORT_STATUS: Record<ImportErrorCode, number> = { later: 415, unsupported: 415, tooLarge: 413, empty: 400, notFile: 400, busy: 409, name: 400 };
+
+/** The document in a POST /api/import body: its `file`, or pasted `text` (`format` html or markdown). Never a path. */
+async function importFormInput(req: Request): Promise<ImportInput> {
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    throw new HttpError(400, 'send the document as multipart/form-data: a file, or pasted text');
+  }
+  const file = form.get('file');
+  if (file instanceof Blob && file.size) {
+    return { filename: (file as File).name || 'upload', bytes: new Uint8Array(await file.arrayBuffer()) };
+  }
+  const text = form.get('text');
+  if (typeof text === 'string' && text.trim()) {
+    const html = form.get('format') === 'html';
+    return { filename: html ? 'pasted.html' : 'pasted.md', bytes: new TextEncoder().encode(text) };
+  }
+  throw new HttpError(400, 'send a file, or the text to import');
+}
+
 export function startServer(opts: { root: string; name: string; port?: number }): SpecfitServer {
   if (!isDesignName(opts.name)) throw new Error(`not a design name: ${opts.name}`);
   const dir = join(opts.root, 'design', opts.name);
@@ -218,9 +252,11 @@ export function startServer(opts: { root: string; name: string; port?: number })
     return { ...c, cli: cmd, agentName: cmd === 'claude' ? 'Claude Code' : cmd === 'codex' ? 'Codex' : cmd, unrestricted: unrestricted(c), agents };
   };
 
-  // The round in progress, if any: an apply round or a chat message.
+  // The round in progress, if any: an apply round, a chat message or an import's agent stage.
   interface Round {
-    kind: 'apply' | 'chat';
+    kind: 'apply' | 'chat' | 'import';
+    /** The imported document, as kept in source/. */
+    file?: string;
     /** The chat message: its text, selected element, view and conversation. */
     msg?: { text: string; target?: string; view: string; conversation: string };
     ids: string[];
@@ -235,7 +271,8 @@ export function startServer(opts: { root: string; name: string; port?: number })
   let round: Round | null = null;
   const roundState = () => (round?.kind === 'apply' ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
   const chatState = () => (round?.kind === 'chat' ? { ...round.msg!, known: [...round.known], at: round.at, lines: round.lines } : null);
-  const doing = () => (round?.kind === 'chat' ? 'working on a chat message' : 'applying comments');
+  const importState = () => (round?.kind === 'import' ? { file: round.file!, at: round.at, lines: round.lines } : null);
+  const doing = () => (round?.kind === 'chat' ? 'working on a chat message' : round?.kind === 'import' ? 'importing a document' : 'applying comments');
   const notDuringRound = (what: string) => {
     if (round) throw new HttpError(409, `the agent is ${doing()}; ${what} when the round ends`);
   };
@@ -279,6 +316,8 @@ export function startServer(opts: { root: string; name: string; port?: number })
       layout: readLayout(),
       apply: roundState(),
       chat: chatState(),
+      import: importState(),
+      importable: importable(doc),
     };
   };
 
@@ -367,7 +406,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
   const startRound = (): { ids: string[]; known: string[] } => {
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
-    if (round) throw new HttpError(409, `busy: ${round.kind === 'chat' ? 'the agent is working on a chat message; apply when it is done' : 'a round is already running; new comments wait for the next one'}`);
+    if (round) throw new HttpError(409, `busy: ${round.kind === 'apply' ? 'a round is already running; new comments wait for the next one' : `the agent is ${doing()}; apply when it is done`}`);
     const startDoc = store.read().doc;
     if (!startDoc.comments.some(c => c.status === 'open')) throw new HttpError(409, 'no open comment to apply');
     installCleanup();
@@ -456,6 +495,55 @@ export function startServer(opts: { root: string; name: string; port?: number })
         endRound(r, 'chat:error', { reason: 'internal', detail, line, ...fail });
       });
     return { conversation, at: r.at, known: [...r.known] };
+  };
+
+  /** Imports a document into this (empty) design: stage 1 now, the agent stage as the round. See the file comment. */
+  const startImport = async (req: Request) => {
+    const input = await importFormInput(req);
+    const cfg = config();
+    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; import when it is done`);
+    if (!importable(store.read().doc)) {
+      throw new HttpError(409, `design/${opts.name} already has diagrams or comments, so the page will not import over it; import into a new design with: specfit import <file> --name <new name>`);
+    }
+    let prep: ReturnType<typeof prepareImport>;
+    try {
+      prep = prepareImport(input, { root: opts.root, name: opts.name });
+    } catch (e) {
+      if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
+      throw e;
+    }
+    installCleanup();
+    const r: Round = { kind: 'import', file: prep.source, ids: [], known: new Set(), at: new Date().toISOString(), lines: [], stop: new AbortController() };
+    round = r;
+    try {
+      changed();
+    } catch (e) {
+      console.error('specfit:', e);
+    }
+    const fail = { loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), file: prep.source };
+    importStage(prep, {
+      config: cfg,
+      signal: r.stop.signal,
+      onStart: work => {
+        broadcast('import:start', { file: prep.source, at: r.at });
+        watchWorkingCopy(r, work);
+      },
+      onLine: l => {
+        const line = trimLine(l);
+        r.lines = [...r.lines, line].slice(-KEEP_LINES);
+        broadcast('import:line', { line });
+      },
+    })
+      .then(res => {
+        if (res.ok) endRound(r, 'import:done', { file: res.source, version: res.version, pending: res.pending, blocks: res.blocks, errors: res.errors, timing: res.timing });
+        else endRound(r, 'import:error', { reason: res.reason, detail: res.detail, version: res.version, ...fail });
+      })
+      .catch((e: unknown) => {
+        console.error('specfit: the import round failed:', e);
+        endRound(r, 'import:error', { reason: 'internal', detail: e instanceof Error ? e.message : String(e), ...fail });
+      });
+    return { name: prep.name, source: prep.source, version: prep.version, at: r.at };
   };
 
   /** Picks the agent and its model: writes design/<name>/specfit.json, only with a model the agent lists. */
@@ -745,8 +833,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
       const q = new URL(req.url).searchParams;
       return json(exportText(store, kind, { lang: config().lang, delta: q.get('delta') === '1', comments: q.get('comments') === '1' }));
     } }],
-    // Wired in Task 7.
-    [/^\/api\/import$/, { POST: () => fail(501, 'import is not wired yet') }],
+    [/^\/api\/import$/, { POST: async req => json(await startImport(req), 202) }],
   ];
 
   const handle = async (req: Request, srv: BunServer<undefined>): Promise<Response> => {

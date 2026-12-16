@@ -4,7 +4,7 @@
 
 import { isBlock, type Block, type SeqItem } from '../../src/model.ts';
 import { T } from '../i18n.ts';
-import { attrs, reg, viewName, viewOf, type RC } from '../state.ts';
+import { attrs, reg, S, viewName, viewOf, type RC } from '../state.ts';
 import { esc, trunc } from '../util.ts';
 
 function count(items: SeqItem[]): number {
@@ -25,9 +25,27 @@ function summary(b: Block): string {
   }
 }
 
+/**
+ * The import panel of a design with nothing structured in it yet: drop or choose a
+ * .md / .html file, or paste the text. main.ts wires it to POST /api/import.
+ */
+function importPanel(): string {
+  return `<section class="import-zone" id="importZone" aria-label="${esc(T('Import a document', '匯入文件'))}">
+  <b>${esc(T('Start from a document you already have', '從手上的文件開始'))}</b>
+  <p>${esc(T(
+    'Drop a .md or .html file here (a Confluence export works), or paste its text. The text goes in as it is; the agent then draws the flow, sequence, ER and API, and leaves 待確認 where the document does not say.',
+    '把 .md 或 .html 檔拖進來（Confluence 匯出的也可以），或貼上文字。原文照原樣放進來；接著 agent 畫出流程、Sequence、ER 和 API，文件沒說清楚的地方留下「待確認」。',
+  ))}</p>
+  <div class="iz-row"><button class="btn" id="importPick">${esc(T('Choose a file…', '選擇檔案…'))}</button><span class="iz-types mono">.md · .html</span><input type="file" id="importFile" accept=".md,.markdown,.txt,.html,.htm" hidden></div>
+  <textarea id="importPaste" rows="5" aria-label="${esc(T('Paste the text', '貼上文字'))}" placeholder="${esc(T('…or paste the text here', '…或把文字貼在這裡'))}"></textarea>
+  <div class="iz-row"><span class="iz-msg" id="importMsg" role="status"></span><button class="btn primary" id="importGo">${esc(T('Import', '匯入'))}</button></div>
+</section>`;
+}
+
 export function renderProse(rc: RC): string {
   const doc = rc.data.doc;
   let s = `<article class="doc"><div class="doc-kicker mono">${esc(rc.data.path)} · v${rc.version}</div><h1>${esc(doc.title)}</h1>`;
+  if (rc.data.importable && !rc.preview && !S.imp) s += importPanel();
   for (const n of doc.nodes) {
     if (isBlock(n)) {
       const t = `${n.kind}:${n.id}`;

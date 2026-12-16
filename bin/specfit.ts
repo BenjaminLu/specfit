@@ -4,10 +4,13 @@
 // template. The process ends on Ctrl-C / SIGTERM, through process.exit.
 // specfit export [name]: writes the exports to design/<name>/export/ and prints
 // their paths.
+// specfit import <file> [--name n]: imports a .md or .html document into
+// design/<name>/ (src/importer.ts): the converted text, then the agent's blocks.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
+import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { DEFAULT_PORT, isDesignName, startServer } from '../src/server.ts';
 import { takeRoundLock } from '../src/round-lock.ts';
@@ -15,12 +18,59 @@ import { DesignStore } from '../src/store.ts';
 
 const USAGE = `usage: specfit [name] [--port N] [--no-open]
        specfit export [name] [--kind K]... [--delta] [--comments]
+       specfit import <file> [--name N]
 
   specfit <name>   open design/<name>/design.md, creating it if missing
   specfit          open the only design, or list them
   specfit export   write design/<name>/export/: ${EXPORT_KINDS.join(', ')} (all by default);
                    --delta adds handoff-delta.md, the changes since the last handoff;
-                   --comments adds design-with-comments.md`;
+                   --comments adds design-with-comments.md
+  specfit import   turn a .md or .html document into design/<name>/design.md: the text as is,
+                   then the agent adds the flow, sequence, ER and API and marks what it could
+                   not tell as 待確認. The name is --name, else the document's first heading.`;
+
+async function importCommand(argv: string[]): Promise<never> {
+  let file: string | undefined;
+  let name: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === '-h' || a === '--help') {
+      console.log(USAGE);
+      process.exit(0);
+    } else if (a === '--name') {
+      name = argv[++i];
+      if (!name) die('--name needs a design name');
+    } else if (a.startsWith('-')) die(`unknown option ${a}\n\n${USAGE}`);
+    else if (file === undefined) file = a;
+    else die(`one file at a time\n\n${USAGE}`);
+  }
+  if (!file) die(`which file?\n\n${USAGE}`);
+  const root = process.cwd();
+  const t0 = performance.now();
+  let prep: Prepared;
+  try {
+    prep = prepareImport(readSourceFile(resolve(file)), { root, name });
+  } catch (e) {
+    die(e instanceof Error ? e.message : String(e));
+  }
+  const where = `design/${prep.name}/design.md`;
+  console.log(`Converted ${basename(file)} into ${where} (v${prep.version}); the original is in design/${prep.name}/${prep.source}.`);
+  console.log('The agent is adding the flow, sequence, ER and API…');
+  let res: ImportResult;
+  try {
+    res = await importStage(prep, { onLine: l => console.error(`  ${l.length > 200 ? `${l.slice(0, 200)}…` : l}`) });
+  } catch (e) {
+    die(e instanceof Error ? e.message : String(e));
+  }
+  const secs = Math.round((performance.now() - t0) / 1000);
+  if (!res.ok) {
+    die(`the agent stage did not finish (${res.reason}): ${res.detail}\nThe converted text is kept in ${where} (v${res.version}). To try again: specfit import ${file} --name ${prep.name}`);
+  }
+  console.log(`${where} v${res.version}: ${res.blocks.length} blocks, ${res.pending} 待確認 to confirm, in ${secs} s.`);
+  for (const e of res.errors) console.log(`  a block does not parse: ${e}`);
+  console.log(`Open it with: specfit ${prep.name}`);
+  process.exit(0);
+}
 
 function exportArgs(argv: string[]) {
   let name: string | undefined;
@@ -86,6 +136,7 @@ function openBrowser(url: string): void {
 }
 
 const argv = process.argv.slice(2);
+if (argv[0] === 'import') await importCommand(argv.slice(1));
 const exporting = argv[0] === 'export';
 const opts = exporting ? { ...args([]), ...exportArgs(argv.slice(1)) } : { ...args(argv), kinds: [], delta: false, comments: false };
 const root = process.cwd();

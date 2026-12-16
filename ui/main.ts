@@ -33,7 +33,7 @@ import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { setLang, T, Tf } from './i18n.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
-import { api, counters, DIAGRAM, fullLabel, hooks, noteText, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type ChatRound, type DocView, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
+import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, noteText, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
 import { $, $$, copyText, esc, reduced, store, toast } from './util.ts';
 import { fillSignatures, copyStore, renderApiBlock, resetApiStore } from './views/api.ts';
 import { renderBlocks } from './views/common.ts';
@@ -88,6 +88,7 @@ function skeleton(d: DocView): string {
       <span><i class="lg-m"></i>${T('Changed', '修改')}</span>
       <span><i class="lg-d"></i>${T('Removed', '刪除')}</span>
       <span><i class="lg-b"></i>${T('Inconsistent', '不一致')}</span>
+      <span id="lgFrom" hidden><i class="lg-f"></i>${T('From code', '來自程式碼')}</span>
     </div>
     <button class="btn sm" id="btnClearMarks" hidden title="${esc(T('Take the green / amber marks off the diagrams', '拿掉圖上的綠 / 黃標示'))}">${T('Clear marks', '清除標示')}</button>
     <div class="zoom" id="zoom" hidden>
@@ -192,7 +193,7 @@ function renderView(v: ViewId, rc: RC): string {
 function contextFor(d: DocView): RC {
   // The working copy shows what the agent changed so far; an old version shows no marks.
   const marks = S.preview || (!S.live && UI.marksCleared === d.version) ? {} : d.diff;
-  return { data: d, diff: marks, issues: issuesBy(d.issues), issueList: d.issues, animIdx: 0, version: d.version, narrow: UI.narrow, preview: !!(S.preview || S.live) };
+  return { data: d, diff: marks, issues: issuesBy(d.issues), issueList: d.issues, animIdx: 0, version: d.version, narrow: UI.narrow, preview: !!(S.preview || S.live), fromCode: fromCodeOf(d.doc) };
 }
 
 function renderPane(v: ViewId): void {
@@ -202,6 +203,11 @@ function renderPane(v: ViewId): void {
   const rc = contextFor(d);
   content.innerHTML = renderView(v, rc);
   if (v === 'api') fillSignatures(rc, content);
+  const paste = v === 'prose' ? content.querySelector<HTMLTextAreaElement>('#importPaste') : null;
+  if (paste) {
+    paste.value = importDraft;
+    showImportNote();
+  }
 }
 
 /** Redraws everything; `side: false` leaves the side panel alone (a preview of the working copy changes nothing there). */
@@ -222,6 +228,7 @@ function renderAll(opts: { side?: boolean } = {}): void {
     }
   }
   $('#docTitle').textContent = d.doc.title || d.name;
+  $('#lgFrom').hidden = !fromCodeOf(d.doc).size;
   UI.relKey = null;
   applyRel();
   markSel();
@@ -491,20 +498,23 @@ function renderTop(): void {
   const openN = openComments().length;
   $('#applyCount').textContent = openN ? String(openN) : '';
   const ab = $<HTMLButtonElement>('#btnApply');
-  ab.disabled = !!(S.round || S.chat);
+  ab.disabled = !!(S.round || S.chat || S.imp);
   $('.bl', ab).textContent = S.round ? T('Applying…', '套用中…') : T('Apply comments', '套用評論');
   const st = $('#status');
   const cb = $<HTMLButtonElement>('#btnComment');
   cb.disabled = !!S.preview;
   cb.title = S.preview ? T('Read-only while previewing an old version', '預覽舊版本時是唯讀的') : T('Comment mode (C)', '評論模式（C）');
-  if (S.round) {
+  const run = S.round ?? S.imp;
+  if (run) {
     if (!$('.agent', st)) {
       st.innerHTML = `<div class="agent" role="status"><div class="agent-top"><b id="agentHead"></b><span class="agent-line" id="agentLine"></span><span class="agent-q" id="agentQ"></span><span class="agent-t" id="agentT"></span></div><div class="bar indet"><i></i></div></div>`;
       tickRound();
     }
-    $('#agentHead').textContent = T(`The agent is applying ${S.round.ids.length} comment${S.round.ids.length === 1 ? '' : 's'}…`, `agent 正在套用 ${S.round.ids.length} 則評論…`);
-    showLine(S.round.lines.at(-1) ?? T('Starting…', '啟動中…'), false);
-    $('#agentQ').textContent = openN ? T(`+${openN} for the next round`, `+${openN} 排進下一輪`) : '';
+    $('#agentHead').textContent = S.round
+      ? T(`The agent is applying ${S.round.ids.length} comment${S.round.ids.length === 1 ? '' : 's'}…`, `agent 正在套用 ${S.round.ids.length} 則評論…`)
+      : Tf('The agent is drawing {f} as diagrams…', 'agent 正在把 {f} 畫成圖…', { f: S.imp!.file.replace(/^source\//, '') });
+    showLine(run.lines.at(-1) ?? T('Starting…', '啟動中…'), false);
+    $('#agentQ').textContent = S.round && openN ? T(`+${openN} for the next round`, `+${openN} 排進下一輪`) : '';
     return;
   }
   const ni = issueCount(d);
@@ -823,6 +833,8 @@ async function reload(before?: DocView | null): Promise<void> {
       // The server's word on the round wins: one that ended while the stream was down ends here too.
       if (d.apply) beginRound({ ...d.apply, lines: S.round?.lines.length ? S.round.lines : d.apply.lines });
       else if (S.round) endRound();
+      if (d.import) beginImport({ ...d.import, lines: S.imp?.lines.length ? S.imp.lines : d.import.lines });
+      else if (S.imp) endImport();
       if (d.chat) beginChat({ ...d.chat, lines: S.chat?.lines.length ? S.chat.lines : d.chat.lines });
       else if (S.chat) {
         endChat();
@@ -893,6 +905,21 @@ function listen(): void {
       clearTimeout(t);
       onChatError(d);
     });
+    on<{ file: string; at: string }>('import:start', d => beginImport({ file: d.file, at: d.at, lines: S.imp?.lines ?? [] }));
+    on<{ line: string }>('import:line', d => {
+      if (!S.imp) return;
+      S.imp.lines = [...S.imp.lines, d.line].slice(-40);
+      showLine(d.line);
+    });
+    on<LivePreview>('import:preview', showLive);
+    on<ImportDone>('import:done', d => {
+      clearTimeout(t);
+      onImportDone(d);
+    });
+    on<ApplyError>('import:error', d => {
+      clearTimeout(t);
+      onImportError(d);
+    });
     // The agent or its model changed (the menu, or a specfit.json edited by hand): the head and the pill follow.
     es.addEventListener('config', () => void reload());
     on<Parameters<typeof onApplyDone>[0]>('apply:done', d => {
@@ -938,10 +965,10 @@ let tick: ReturnType<typeof setInterval> | undefined;
 /** Seconds since the round started, in the strip. */
 function tickRound(): void {
   clearInterval(tick);
-  const t0 = Date.parse(S.round?.at ?? '') || Date.now();
+  const t0 = Date.parse((S.round ?? S.imp)?.at ?? '') || Date.now();
   const put = () => {
     const el = document.getElementById('agentT');
-    if (!S.round || !el) return clearInterval(tick);
+    if (!(S.round ?? S.imp) || !el) return clearInterval(tick);
     el.textContent = `${Math.max(0, Math.round((Date.now() - t0) / 1000))} s`;
   };
   put();
@@ -962,7 +989,7 @@ function showLine(l: string, animate = true): void {
 /** The edit pill and canvas outline while a round runs; it says so once the views show the agent's working copy. */
 function renderPill(): void {
   const p = $('#editPill');
-  const on = !!(S.round || S.chat) && !S.preview;
+  const on = !!(S.round || S.chat || S.imp) && !S.preview;
   $('#stage').classList.toggle('editing', on);
   if (!on) {
     p.hidden = true;
@@ -1038,7 +1065,7 @@ function showLive(p: LivePreview): void {
     liveT = undefined;
     const lp = livePending;
     livePending = null;
-    if (!lp || !(S.round || S.chat) || !S.data) return;
+    if (!lp || !(S.round || S.chat || S.imp) || !S.data) return;
     S.live = { ...S.data, ...lp };
     // The side panel is built from S.data alone: redrawing it would only cost the captain a half-typed edit and the scroll.
     if (!S.preview) renderAll({ side: false });
@@ -1050,6 +1077,7 @@ async function startApply(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version to apply', '預覽中不能套用，先回到目前版本'));
   if (S.round) return toast(T('This round is still running; new comments wait for the next one', '這一輪還在跑，新評論會排進下一輪'));
   if (S.chat) return toast(T('The agent is answering in the chat; apply when it is done', 'agent 正在回覆對話，等它結束再套用'));
+  if (S.imp) return toast(T('The agent is importing a document; apply when it is done', 'agent 正在匯入文件，等它結束再套用'));
   if (!openComments().length) return toast(T('No comment to apply — press C and circle an element', '沒有待套用的評論 — 按 C 圈一個元素留言'));
   if (S.data?.config.unrestricted) toast(T('The agent command has no --restricted: it can reach past the design folder', 'agent 指令沒有 --restricted：它能碰到設計資料夾以外的檔案'));
   closePopover();
@@ -1105,6 +1133,171 @@ function onChatError(e: ApplyError): void {
   void loadChat();
   void reload();
   if (UI.side !== 'chat') toast(T('The agent could not finish your message — see Chat', 'agent 沒有完成你的訊息 — 在「對話」'));
+}
+
+/* ================= import ================= */
+
+interface ImportDone {
+  version: number;
+  pending: number;
+  blocks: string[];
+  errors: string[];
+}
+
+/** What the captain pasted, as the clipboard gave it: HTML when it had some, kept while the text is as pasted. */
+let pastedHtml: { html: string; text: string } | null = null;
+/** The paste box's text, kept across redraws of the prose view. */
+let importDraft = '';
+
+/** A design the page imports into: nothing structured in it yet, and no round running. */
+const canImport = () => !!S.data?.importable && !S.preview && !S.imp && !S.round && !S.chat;
+
+/** The import panel's last word (an error, "Converting…"), kept across redraws of the prose view. */
+let importNote: { text: string; bad: boolean } | null = null;
+
+function showImportNote(): void {
+  const m = document.getElementById('importMsg');
+  if (!m) return;
+  m.textContent = importNote?.text ?? '';
+  m.classList.toggle('bad', !!importNote?.bad);
+}
+
+function importMsg(text: string, bad = true): void {
+  if (!document.getElementById('importMsg')) return toast(text);
+  importNote = { text, bad };
+  showImportNote();
+}
+
+/** The import's agent stage started (or the page learned of it): the strip, the pill, and the panel goes. */
+function beginImport(r: ImportRound): void {
+  const fresh = !S.imp;
+  S.imp = { ...r, lines: [...r.lines] };
+  if (fresh) {
+    showApplyMsg(null);
+    closeExport();
+    renderAll();
+    tickRound();
+  } else renderTop();
+}
+
+function endImport(): void {
+  S.imp = null;
+  S.live = null;
+  clearInterval(tick);
+}
+
+async function sendImport(form: FormData): Promise<void> {
+  if (!canImport()) return toast(T('The agent is busy; import when it is done', 'agent 正在忙，等它結束再匯入'));
+  const go = document.getElementById('importGo') as HTMLButtonElement | null;
+  if (go) go.disabled = true;
+  importMsg(T('Converting…', '轉換中…'), false);
+  const seen = counters.events;
+  try {
+    const r = await fetch('/api/import', { method: 'POST', body: form });
+    const j = (await r.json().catch(() => ({}))) as { error?: string; source?: string; at?: string };
+    if (!r.ok) throw new Error(j.error ?? String(r.status));
+    importDraft = '';
+    importNote = null;
+    pastedHtml = null;
+    // The stream usually says so first.
+    if (counters.events === seen) beginImport({ file: j.source ?? '', at: j.at ?? new Date().toISOString(), lines: [] });
+    void reload();
+  } catch (e) {
+    if (go) go.disabled = false;
+    importMsg(Tf('Not imported: {m}', '沒有匯入：{m}', { m: (e as Error).message }));
+  }
+}
+
+function importFile(f: File): void {
+  if (!canImport()) {
+    return toast(
+      S.data?.importable
+        ? T('The agent is busy; import when it is done', 'agent 正在忙，等它結束再匯入')
+        : T('This design already has diagrams; import into a new one with: specfit import <file> --name <name>', '這份設計已經有圖了；要匯入新的，用：specfit import <檔案> --name <名稱>'),
+    );
+  }
+  if (UI.view !== 'prose') switchView('prose');
+  if (/\.docx?$/i.test(f.name)) {
+    return importMsg(T("Word files (.docx, .doc) aren't supported yet. Open the file, copy its text and paste it here.", 'Word 檔（.docx、.doc）還不支援。打開檔案、複製文字，貼在這裡。'));
+  }
+  if (!/\.(md|markdown|txt|html?)$/i.test(f.name)) return importMsg(T('Specfit imports .md and .html files; paste anything else as text.', 'Specfit 匯入 .md 和 .html 檔；其他格式請貼上文字。'));
+  const form = new FormData();
+  form.append('file', f, f.name);
+  void sendImport(form);
+}
+
+function importPasted(): void {
+  const text = importDraft;
+  if (!text.trim()) return importMsg(T('Paste some text first, or choose a file.', '先貼上文字，或選一個檔案。'));
+  const form = new FormData();
+  const html = pastedHtml && pastedHtml.text === text ? pastedHtml.html : null;
+  form.append('text', html ?? text);
+  form.append('format', html ? 'html' : 'markdown');
+  void sendImport(form);
+}
+
+function onImportDone(d: ImportDone): void {
+  const before = S.data;
+  endImport();
+  void reload(before).then(() => {
+    toast(Tf('v{v} · imported · {n} to confirm', 'v{v} · 匯入完成 · {n} 則待確認', { v: d.version, n: d.pending }), 'ok');
+    if (d.pending) setSide('comments');
+    if (d.errors.length) setTimeout(() => toast(Tf('A block does not parse: {e}', '有區塊解析不了：{e}', { e: d.errors[0]! })), 700);
+  });
+}
+
+function onImportError(e: ApplyError): void {
+  endImport();
+  showApplyMsg(failureHTML(e, 'import'));
+  void reload();
+}
+
+function wireImport(): void {
+  const panesEl = $('#panes');
+  panesEl.addEventListener('click', e => {
+    const t = e.target as Element;
+    if (t.closest('#importPick')) $<HTMLInputElement>('#importFile').click();
+    else if (t.closest('#importGo')) importPasted();
+  });
+  panesEl.addEventListener('change', e => {
+    const input = e.target as HTMLInputElement;
+    if (input.id !== 'importFile' || !input.files?.[0]) return;
+    importFile(input.files[0]);
+    input.value = '';
+  });
+  panesEl.addEventListener('input', e => {
+    const ta = e.target as HTMLTextAreaElement;
+    if (ta.id === 'importPaste') importDraft = ta.value;
+  });
+  panesEl.addEventListener('paste', e => {
+    const ta = e.target as HTMLTextAreaElement;
+    if (ta.id !== 'importPaste') return;
+    const html = e.clipboardData?.getData('text/html');
+    const empty = !ta.value.trim();
+    // After the browser puts the plain text in: that text, as pasted, stands for the HTML.
+    setTimeout(() => {
+      importDraft = ta.value;
+      pastedHtml = html && empty ? { html, text: ta.value } : null;
+    });
+  });
+  // A file dropped anywhere on the page: imported into an empty design, never opened by the browser.
+  const files = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  document.addEventListener('dragover', e => {
+    if (!files(e)) return;
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = canImport() ? 'copy' : 'none';
+    document.body.classList.toggle('dropping', canImport());
+  });
+  document.addEventListener('dragleave', e => {
+    if (!e.relatedTarget) document.body.classList.remove('dropping');
+  });
+  document.addEventListener('drop', e => {
+    if (!files(e)) return;
+    e.preventDefault();
+    document.body.classList.remove('dropping');
+    const f = e.dataTransfer!.files[0];
+    if (f) importFile(f);
+  });
 }
 
 function copyFrom(btn: HTMLElement): void {
@@ -1348,8 +1541,9 @@ async function boot(): Promise<void> {
   for (const v of VIEWS) panes[v.id] = $(`.pane[data-view="${v.id}"]`);
   Object.assign(hooks, { renderAll, renderTop, renderCoach, renderSide, renderOverlay, jumpTo, switchView, reload, setSide, clearRel, renderPill, markSel, beginChat });
   UI.coachOff = store.get('sf-hint') === 'off';
-  UI.view = viewFromHash() ?? UI.view;
+  UI.view = viewFromHash() ?? (d.importable ? 'prose' : UI.view);
   wire();
+  wireImport();
   initCommentMode(scheduleRel);
   initSide();
   initChat();
@@ -1359,10 +1553,11 @@ async function boot(): Promise<void> {
   });
   if (d.apply) S.round = { ...d.apply };
   if (d.chat) S.chat = { ...d.chat };
+  if (d.import) S.imp = { ...d.import };
   await loadChat();
   switchView(UI.view, true);
   renderAll();
-  if (S.round) tickRound();
+  if (S.round || S.imp) tickRound();
   listen();
   if (d.config.configError) toast(Tf('specfit.json: {m}', 'specfit.json 有問題：{m}', { m: d.config.configError }));
   if (d.config.unrestricted) {

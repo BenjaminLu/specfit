@@ -177,6 +177,14 @@ export class DesignStore {
     });
   }
 
+  /** The number the next comment gets (`c<n>`): never one an earlier version used. */
+  nextCommentNumber(): number {
+    return withLock(this.dir, () => {
+      const h = this.loadHist();
+      return Math.max(h.nextCommentN ?? 1, maxCommentN(readFileSync(this.mdPath, 'utf8')) + 1);
+    });
+  }
+
   history(): VersionEntry[] {
     return withLock(this.dir, () => this.loadHist().versions);
   }

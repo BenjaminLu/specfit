@@ -1,0 +1,126 @@
+// Import a document on the page (spec §5.2): drop a file on an empty design, or paste its
+// text. The agent stage is tests/fake-agent.ts (FAKE_AGENT=import); the real Claude Code
+// never runs here.
+// Run: bunx playwright test tests/ui/import.spec.ts
+import type { Page } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { el, expect, test, useFake } from './app.ts';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const exportHtml = readFileSync(join(here, '../../fixtures/import/confluence-export.html'), 'utf8');
+
+/** Drops a file on the page the way a browser does: dragover, then drop, with the file in the DataTransfer. */
+async function drop(page: Page, name: string, text: string, type: string) {
+  const dt = await page.evaluateHandle(
+    ([name, text, type]) => {
+      const d = new DataTransfer();
+      d.items.add(new File([text], name, { type }));
+      return d;
+    },
+    [name, text, type] as const,
+  );
+  await page.dispatchEvent('#panes', 'dragover', { dataTransfer: dt });
+  await page.dispatchEvent('#panes', 'drop', { dataTransfer: dt });
+}
+
+const strip = (page: Page) => page.locator('#status .agent');
+
+test.describe('an empty design', () => {
+  test.use({ fixture: 'empty' });
+
+  test('dropping a .html on the empty page imports it and opens it', async ({ page, app }) => {
+    useFake(app, 'import', { FAKE_STEP: '700' });
+    await page.goto(`${app.url}/`);
+    // With nothing to draw yet, the page opens on the prose view and offers the import.
+    await expect(page.locator('.pane.show #importZone')).toBeVisible();
+    await expect(page.locator('#importZone')).toContainText('從手上的文件開始');
+
+    // An image in the document must never be fetched: it stays a reference in the text.
+    const hostile = exportHtml.replace('</body>', '<p><img src="http://192.0.2.1/pixel.png" onerror="fetch(\'http://192.0.2.1/x\')" alt="外部圖"></p><script>fetch("http://192.0.2.1/s")</script></body>');
+    await drop(page, 'export.html', hostile, 'text/html');
+
+    await expect(strip(page)).toContainText('agent 正在把 export.html 畫成圖');
+    await expect(page.locator('#editPill')).toBeVisible();
+    // The converted text shows at once; the panel is gone while the agent works.
+    await expect(page.locator('.pane.show .ph', { hasText: '使用者流程' })).toBeVisible();
+    await expect(page.locator('#importZone')).toHaveCount(0);
+    await expect(page.locator('#btnApply')).toBeDisabled();
+
+    await expect(strip(page)).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.locator('.toast').last()).toContainText('匯入完成 · 2 則待確認');
+    // The four blocks are chips in the prose, and their views draw.
+    await expect(page.locator('.pane.show .chip')).toHaveCount(4);
+    await page.keyboard.press('4');
+    await expect(el(page, 'erd:core#bookings')).toBeVisible();
+    await page.keyboard.press('5');
+    await expect(el(page, 'openapi:api#postBookings')).toBeVisible();
+    // The 待確認 questions are open comments.
+    await expect(page.locator('.side .tab[data-tab="comments"]')).toHaveClass(/on|active/);
+    await expect(page.locator('#tcComments')).toHaveText('2');
+    await expect(page.locator('#sideBody')).toContainText('待確認：名額滿了回哪個狀態碼？');
+
+    expect(readFileSync(join(app.dir, 'source', 'export.html'), 'utf8')).toBe(hostile);
+    expect(app.md()).toContain('![外部圖](http://192.0.2.1/pixel.png)');
+    expect(app.md()).not.toContain('<script');
+    expect(app.external).toEqual([]);
+    expect(app.errors).toEqual([]);
+  });
+
+  test('a .docx is not imported: the page says it is not supported yet and to paste the text', async ({ page, app }) => {
+    useFake(app, 'import');
+    await page.goto(`${app.url}/`);
+    await drop(page, 'prd.docx', 'PK', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    await expect(page.locator('#importMsg')).toContainText('Word 檔（.docx、.doc）還不支援');
+    await expect(page.locator('#importMsg')).toContainText('貼在這裡');
+    expect(app.md()).toBe('# coffee\n');
+    expect(existsSync(join(app.dir, 'source'))).toBe(false);
+  });
+
+  test('pasted rich text goes in as HTML', async ({ page, app }) => {
+    useFake(app, 'import');
+    await page.goto(`${app.url}/`);
+    // A paste with HTML on the clipboard (the browser then puts its plain text in the box).
+    await expect(page.locator('#importPaste')).toBeVisible();
+    // Found inside the call: the prose view may have been redrawn since the locator found it.
+    await page.evaluate(() => {
+      const ta = document.querySelector<HTMLTextAreaElement>('#importPaste')!;
+      const d = new DataTransfer();
+      d.setData('text/html', '<h2>貼上的需求</h2><table><tr><th>編號</th><th>需求</th></tr><tr><td>R1</td><td>列出課程</td></tr></table>');
+      d.setData('text/plain', '貼上的需求\n編號 需求\nR1 列出課程');
+      ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true }));
+      ta.value = '貼上的需求\n編號 需求\nR1 列出課程';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.locator('#importGo').click();
+    await expect(page.locator('.toast').last()).toContainText('匯入完成', { timeout: 20_000 });
+    await expect(page.locator('.pane.show .chip')).toHaveCount(4);
+    expect(readFileSync(join(app.dir, 'source', 'pasted.html'), 'utf8')).toContain('<table>');
+    expect(app.md()).toContain('| 編號 | 需求 |');
+    expect(app.errors).toEqual([]);
+  });
+});
+
+test('a design with diagrams offers no import, and a dropped file is not imported', async ({ page, app }) => {
+  useFake(app, 'import');
+  await page.goto(`${app.url}/#prose`);
+  await expect(page.locator('.pane.show .chip').first()).toBeVisible();
+  await expect(page.locator('#importZone')).toHaveCount(0);
+  const before = app.md();
+  await drop(page, 'export.html', exportHtml, 'text/html');
+  await expect(page.locator('.toast').last()).toContainText('specfit import');
+  expect(app.md()).toBe(before);
+  expect(existsSync(join(app.dir, 'source'))).toBe(false);
+});
+
+test('elements derived from existing code are grey, with a legend entry', async ({ page, app }) => {
+  await page.goto(`${app.url}/#er`);
+  await expect(el(page, 'erd:core#bookings')).toBeVisible();
+  await expect(page.locator('#lgFrom')).toBeHidden();
+  app.write(app.md().replace('Table bookings {', "Table bookings [note: 'from: db/schema.sql'] {"));
+  await expect(el(page, 'erd:core#bookings')).toHaveClass(/from-code/);
+  await expect(el(page, 'erd:core#classes')).not.toHaveClass(/from-code/);
+  await expect(page.locator('#lgFrom')).toBeVisible();
+  expect(app.errors).toEqual([]);
+});

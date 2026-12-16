@@ -8,7 +8,7 @@ import type { Issue } from '../src/check.ts';
 import type { Comment, DesignDoc } from '../src/model.ts';
 import type { ChangeGroup, ErLayout } from '../src/server.ts';
 import type { VersionEntry } from '../src/store.ts';
-import { T } from './i18n.ts';
+import { T, Tf } from './i18n.ts';
 import { esc } from './util.ts';
 
 export type Mark = 'new' | 'mod' | 'del';
@@ -41,6 +41,17 @@ export interface DocView {
   apply: Round | null;
   /** The chat message in progress. */
   chat: ChatRound | null;
+  /** An import's agent stage in progress. */
+  import: ImportRound | null;
+  /** Nothing structured in the design yet (no block, no comment): the page offers to import a document. */
+  importable: boolean;
+}
+
+/** An import's agent stage: the document (as kept in source/), when it started, the agent's output so far. */
+export interface ImportRound {
+  file: string;
+  at: string;
+  lines: string[];
 }
 
 /** A chat message the agent is working on: the message, when it started, the comments there then, the agent's output so far. */
@@ -96,9 +107,11 @@ export const S: {
   round: Round | null;
   /** The chat message in progress (it holds the one round, as an apply round does). */
   chat: ChatRound | null;
+  /** An import's agent stage in progress (the one round too). */
+  imp: ImportRound | null;
   /** The current conversation (GET /api/chat). */
   log: { conversation: string | null; lines: ChatLine[] };
-} = { data: null, preview: null, live: null, round: null, chat: null, log: { conversation: null, lines: [] } };
+} = { data: null, preview: null, live: null, round: null, chat: null, imp: null, log: { conversation: null, lines: [] } };
 
 /** Round events seen on the stream, so a late POST answer cannot restart a round that already ended. */
 export const counters = { events: 0 };
@@ -148,6 +161,18 @@ export interface RC {
   version: number;
   narrow: boolean;
   preview: boolean;
+  /** Elements derived from existing code (`from:`), shaded grey (spec §5.7). */
+  fromCode: Set<string>;
+}
+
+/** Every element a block marks as derived from existing code, as targets. Over JSON, a block's fromCode is a list. */
+export function fromCodeOf(doc: DesignDoc): Set<string> {
+  const out = new Set<string>();
+  for (const n of doc.nodes) {
+    if (!('kind' in n) || !n.fromCode) continue;
+    for (const el of n.fromCode as Iterable<string>) out.add(`${n.kind}:${n.id}#${el}`);
+  }
+  return out;
 }
 
 /** target → the view that drew it and a short label; refilled on every render. */
@@ -175,6 +200,8 @@ export function noteText(note: string): string {
     const n = m[1]!.split(',').length;
     return T(`Applied ${n} comment${n > 1 ? 's' : ''}`, `套用 ${n} 則評論`);
   }
+  const imp = /^import (.+?)( · text)?$/.exec(note);
+  if (imp) return imp[2] ? Tf('Imported {f}: the text', '匯入 {f}：原文', { f: imp[1]! }) : Tf('Imported {f}: diagrams and questions', '匯入 {f}：圖與待確認', { f: imp[1]! });
   const chat = /^chat: ([\s\S]*)$/.exec(note);
   if (chat) return `${T('Chat: ', '對話：')}${chat[1]}`;
   return note;
@@ -188,6 +215,7 @@ export function stateOf(rc: RC, t: string): 'bad' | Mark | '' {
 export function attrs(rc: RC, t: string, extra = ''): string {
   const s = rc.diff[t];
   let c = `el ${extra}`;
+  if (rc.fromCode.has(t)) c += ' from-code';
   if (s && s !== 'del') c += ` st-${s}`;
   if (rc.issues.has(t)) c += ' st-bad';
   const st = s && s !== 'del' ? ` style="--i:${Math.min(rc.animIdx++, 9)}"` : '';

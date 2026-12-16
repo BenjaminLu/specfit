@@ -262,7 +262,7 @@ const flaggedOf = (start: Snapshot) =>
     .map(i => JSON.stringify({ target: i.target, issue: i.message.en }));
 
 /** A fence tag none of the round's text contains. */
-function nonceFor(...texts: string[]): string {
+export function nonceFor(...texts: string[]): string {
   const all = texts.join('\n');
   for (;;) {
     const n = randomBytes(8).toString('hex');

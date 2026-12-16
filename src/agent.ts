@@ -1,11 +1,13 @@
 // Runs the captain's own agent CLI on the design: applying the open comments
-// (applyRound) and answering a chat message (editRound, through src/chat.ts). Both
-// are the same working-copy round (workingRound) with their own prompt and contract
-// check, and share one lock per design.
+// (applyRound), answering a chat message (editRound, through src/chat.ts) and an
+// import's agent stage (importRound, through src/importer.ts). All three are the same
+// working-copy round (workingRound) with their own prompt and contract check, and
+// share one lock per design.
 //
 // A round never lets the agent touch design.md: the agent runs in `.apply/`, a
 // fresh dir inside the design dir that holds only a working copy
-// (`.apply/design.working.md`), so its sandbox (cwd) reaches nothing else. Specfit
+// (`.apply/design.working.md`) and, for an import, read-only copies of repo files
+// (`.apply/repo/…`), so its sandbox (cwd) reaches nothing else. Specfit
 // validates the copy against the skill's contract and then commits it through
 // DesignStore.writeMd with the hash it started from, or throws it away. A change
 // to design.md during the run is the captain's (by hand or through Specfit): the
@@ -17,14 +19,14 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { checkDoc, relatedOf, type Issue } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { assignIds, targetsOf } from './ids.ts';
 import { isBlock, type Comment, type DesignDoc, type Part, type Question } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { releaseHeldLocks, takeRoundLock } from './round-lock.ts';
-import { DesignStore, insertComment, removeComment, StaleError, storeWrote } from './store.ts';
+import { DesignStore, insertComment, localMinute, removeComment, StaleError, storeWrote } from './store.ts';
 
 export type Lang = 'zh-TW' | 'zh-CN' | 'en';
 /** A model the captain can pick for the agent: its id (the value after `modelFlag`), a name and what it is good for. */
@@ -70,37 +72,58 @@ export const modelArgs = (a: AgentConfig['agent']): string[] => (a.model ? [...(
 
 export const APPLY_DIR = '.apply';
 export const WORKING_FILE = 'design.working.md';
-const MAX_WORKING_BYTES = 800 * 1024;
+export const MAX_WORKING_BYTES = 800 * 1024;
 
 /** The working copy is not something Specfit will read: a link, a pipe, a device, or too large. */
 export class WorkingCopyError extends Error {}
 
+/** A file Specfit will not read: not a regular file (a link, a dir, a pipe, a device), or too large. */
+export class UnsafeFileError extends Error {
+  constructor(
+    message: string,
+    readonly code: 'notFile' | 'tooLarge',
+  ) {
+    super(message);
+  }
+}
+
 /**
- * Reads the agent's working copy, or null when it is gone. Only a regular file of at
- * most 800 KB is read: the open neither follows a symlink (O_NOFOLLOW) nor waits on a
- * named pipe (O_NONBLOCK), and the type is checked on the open descriptor, so an agent
- * that swaps the file for a link to /dev/zero or a FIFO cannot block Specfit, whose
- * timeout runs on the same event loop.
+ * Reads a regular file of at most `maxBytes`, or null when it is not there. The open
+ * neither follows a symlink (O_NOFOLLOW) nor waits on a named pipe (O_NONBLOCK), and
+ * the type is checked on the open descriptor, so a file swapped for a link to
+ * /dev/zero or a FIFO cannot block Specfit, whose timeouts run on the same event
+ * loop. `name` is how messages call the file.
  */
-export function readWorking(path: string): string | null {
+export function readRegularFile(path: string, maxBytes: number, name: string): Buffer | null {
   let fd: number;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') return null;
-    if (code === 'ELOOP') throw new WorkingCopyError(`${WORKING_FILE} is not a regular file (the agent made it a symlink)`);
+    if (code === 'ELOOP') throw new UnsafeFileError(`${name} is not a regular file (it is a symlink)`, 'notFile');
     throw e;
   }
+  const tooLarge = () => new UnsafeFileError(`${name} is larger than ${maxBytes >= 1024 * 1024 ? `${maxBytes / 1024 / 1024} MB` : `${maxBytes / 1024} KB`}`, 'tooLarge');
   try {
     const st = fstatSync(fd);
-    if (!st.isFile()) throw new WorkingCopyError(`${WORKING_FILE} is not a regular file`);
-    if (st.size > MAX_WORKING_BYTES) throw new WorkingCopyError(`${WORKING_FILE} is larger than ${MAX_WORKING_BYTES / 1024} KB`);
-    const text = readFileSync(fd, 'utf8');
-    if (Buffer.byteLength(text) > MAX_WORKING_BYTES) throw new WorkingCopyError(`${WORKING_FILE} is larger than ${MAX_WORKING_BYTES / 1024} KB`);
-    return text;
+    if (!st.isFile()) throw new UnsafeFileError(`${name} is not a regular file`, 'notFile');
+    if (st.size > maxBytes) throw tooLarge();
+    const bytes = readFileSync(fd);
+    if (bytes.length > maxBytes) throw tooLarge();
+    return bytes;
   } finally {
     closeSync(fd);
+  }
+}
+
+/** Reads the agent's working copy (at most 800 KB, a regular file; see readRegularFile), or null when it is gone. */
+export function readWorking(path: string): string | null {
+  try {
+    return readRegularFile(path, MAX_WORKING_BYTES, WORKING_FILE)?.toString('utf8') ?? null;
+  } catch (e) {
+    if (!(e instanceof UnsafeFileError)) throw e;
+    throw new WorkingCopyError(e.message.replace('(it is a symlink)', '(the agent made it a symlink)'));
   }
 }
 const MAX_COMMENTS = 20;
@@ -506,8 +529,11 @@ interface RoundSpec {
   skill: Skill;
   /** The version note of the commit. */
   note(): string;
-  /** From the design at the start: the working copy and the prompt, or why the round ends before the agent runs. */
-  prepare(start: Snapshot): { workMd: string; prompt: string } | { stop: Fail | 'nothing' };
+  /**
+   * From the design at the start: the working copy and the prompt, or why the round ends before the agent runs.
+   * `files` are more files for the agent to read, written into the working dir beside the copy (relative paths).
+   */
+  prepare(start: Snapshot): { workMd: string; prompt: string; files?: Map<string, Uint8Array> } | { stop: Fail | 'nothing' };
   /** A working copy that comes back as it went out is an answer: no version, no validation. */
   unchangedIsAnswer?: boolean;
   /** Contract problems of the agent's edit (empty when it keeps the rules). */
@@ -561,6 +587,12 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     mkdirSync(applyDir);
     liveDirs.add(applyDir);
     writeFileSync(work, workMd);
+    for (const [rel, bytes] of prep.files ?? []) {
+      const p = join(applyDir, rel);
+      if (isAbsolute(rel) || rel.split(/[\\/]/).some(s => s === '..' || s === '') || p === work) throw new Error(`not a working-dir path: ${rel}`);
+      mkdirSync(dirname(p), { recursive: true });
+      writeFileSync(p, bytes, { flag: 'wx' });
+    }
     const gitBefore = gitState(store.dir);
     const filesBefore = designFiles(store.dir);
     opts.onStart?.(work);
@@ -731,6 +763,100 @@ export async function editRound(
     },
     opts,
   );
+}
+
+/** An import may be slow (spec §5.2): a whole document to read and four blocks to write. */
+export const IMPORT_TIMEOUT_MS = 600_000;
+/** How a comment the import agent leaves starts: 待確認 in the captain's language. */
+export const PENDING_PREFIX: Record<Lang, string> = { 'zh-TW': '待確認：', 'zh-CN': '待确认：', en: 'To confirm: ' };
+export const PENDING_RE = /^\s*(?:待確認|待确认|to confirm)\s*[：:]/i;
+
+/**
+ * The design-import agent stage (spec §5.2). The working copy is the converted
+ * document, already committed as its own version, so a failed round leaves it there.
+ * The agent adds the four block kinds and leaves an open 待確認 comment wherever the
+ * document does not say. Same sandbox, lock, outside-write check and stale rule as
+ * apply and chat; `files` (read-only copies of the repo's schema and routes) go into
+ * the working dir beside the copy. The contract: every id and marker already in the
+ * document is kept, at least one block is added, every new comment is an open
+ * 待確認 question with a target, and no question marker is added. New comments get
+ * fresh ids from `firstComment` and the time of the commit.
+ */
+export async function importRound(
+  store: DesignStore,
+  config: AgentConfig,
+  opts: RoundOpts & {
+    note: string;
+    prompt(start: Snapshot): string | { tooLong: string };
+    files?: Map<string, Uint8Array>;
+    firstComment: number;
+    onStart?(workPath: string): void;
+  },
+): Promise<(RoundOk | Fail) & { timing: Timing }> {
+  let work: DesignDoc | null = null;
+  return workingRound(
+    store,
+    config,
+    {
+      skill: 'design-import',
+      note: () => opts.note,
+      prepare: start => {
+        const prompt = opts.prompt(start);
+        if (typeof prompt !== 'string') return { stop: { ok: false, reason: 'contract', detail: prompt.tooLong } };
+        return { workMd: start.md, prompt, files: opts.files };
+      },
+      check: (w, end) => {
+        work = w;
+        return importProblems(w, end);
+      },
+      finish: end => numberNewComments(work!, end, opts.firstComment),
+    },
+    { ...opts, timeoutMs: opts.timeoutMs ?? IMPORT_TIMEOUT_MS },
+  );
+}
+
+const commentKey = (c: Comment) => `${c.id}|${c.status}|${c.target.join(' ')}|${c.text}`;
+
+/** `end`'s comments that were not in `work` (as they were), and `work`'s that are gone or changed. */
+function newComments(work: DesignDoc, end: DesignDoc): { added: Comment[]; missing: Comment[] } {
+  const pool = new Map<string, Comment[]>();
+  for (const c of work.comments) pool.set(commentKey(c), [...(pool.get(commentKey(c)) ?? []), c]);
+  const added: Comment[] = [];
+  for (const c of end.comments) {
+    const same = pool.get(commentKey(c));
+    if (same?.length) same.shift();
+    else added.push(c);
+  }
+  return { added, missing: [...pool.values()].flat() };
+}
+
+function importProblems(work: DesignDoc, end: DesignDoc): string[] {
+  const problems = idProblems(work, end, []);
+  const { added, missing } = newComments(work, end);
+  for (const c of missing) problems.push(`comment ${c.id} was changed or removed`);
+  for (const c of added) {
+    const what = `the new comment "${c.text.length > 40 ? `${c.text.slice(0, 40)}…` : c.text}"`;
+    if (c.status !== 'open') problems.push(`${what} must have status=open`);
+    if (!PENDING_RE.test(c.text)) problems.push(`${what} must start with 待確認：`);
+    if (!c.target.length) problems.push(`${what} has no target`);
+  }
+  const qkey = (q: Question) => `${q.id}|${q.for}|${q.text}`;
+  const endQ = new Set(end.questions.map(qkey));
+  for (const q of work.questions) if (!endQ.has(qkey(q))) problems.push(`question ${q.id || `for ${q.for}`} was changed or removed`);
+  if (end.questions.length > work.questions.length) problems.push('a question marker was added; leave a 待確認 comment instead');
+  const blocks = (d: DesignDoc) => new Set(d.nodes.filter(isBlock).map(b => `${b.kind}:${b.id}`));
+  const before = blocks(work);
+  if (![...blocks(end)].some(b => !before.has(b))) problems.push('the agent added no flow, sequence, ER or API block');
+  return problems;
+}
+
+/** The validated import: new comments numbered from `first`, stamped now and open; new elements given ids. */
+function numberNewComments(work: DesignDoc, end: DesignDoc, first: number): DesignDoc {
+  const fresh = new Set(newComments(work, end).added);
+  const at = localMinute(new Date());
+  let n = first;
+  const parts = end.parts.map((p): Part => (p.type === 'comment' && fresh.has(p.comment) ? { type: 'comment', comment: { ...p.comment, id: `c${n++}`, at, status: 'open', raw: undefined } } : p));
+  return assignIds(parseDoc(serializeDoc({ ...end, parts }))).doc;
 }
 
 /** A chat edit leaves every comment and question marker as it was: answers go in the reply. */

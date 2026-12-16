@@ -1,6 +1,6 @@
 // Starts Specfit on a temp copy of the fixture for the page suite and prints
 // {"url","dir"} as one JSON line. Ends when stdin closes or on SIGTERM.
-// argv: [lang]
+// argv: [lang] [empty]: `-` for no lang; `empty` starts a design with only its title (the import page).
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,8 +9,9 @@ import { startServer } from '../../src/server.ts';
 const root = mkdtempSync(join(tmpdir(), 'specfit-ui-'));
 const dir = join(root, 'design', 'coffee');
 mkdirSync(dir, { recursive: true });
-cpSync(join(import.meta.dir, '../../fixtures/coffee/design.md'), join(dir, 'design.md'));
-const lang = process.argv[2];
+if (process.argv[3] === 'empty') writeFileSync(join(dir, 'design.md'), '# coffee\n');
+else cpSync(join(import.meta.dir, '../../fixtures/coffee/design.md'), join(dir, 'design.md'));
+const lang = process.argv[2] === '-' ? undefined : process.argv[2];
 if (lang) writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ lang }));
 const server = startServer({ root, name: 'coffee', port: 0 });
 console.log(JSON.stringify({ url: server.url, dir }));

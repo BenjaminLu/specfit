@@ -273,9 +273,10 @@ describe('server', () => {
     expect((await get('/api/version/0')).status).toBe(404);
   });
 
-  test('POST /api/import is not wired yet (501)', async () => {
+  test('POST /api/import takes a multipart document only, from the page (tests/import.test.ts has the rest)', async () => {
     start();
-    expect((await send('POST', '/api/import', {})).status).toBe(501);
+    expect((await send('POST', '/api/import', {})).status).toBe(400);
+    expect((await send('POST', '/api/import', {}, null)).status).toBe(403);
   });
 
   test('GET / serves the page', async () => {

@@ -20,8 +20,8 @@ export interface App {
   external: string[];
 }
 
-async function serve(lang?: string): Promise<{ child: ChildProcess; url: string; dir: string }> {
-  const child = spawn('bun', [join(here, 'serve.ts'), ...(lang ? [lang] : [])], { stdio: ['pipe', 'pipe', 'inherit'] });
+async function serve(lang?: string, fixture?: 'empty'): Promise<{ child: ChildProcess; url: string; dir: string }> {
+  const child = spawn('bun', [join(here, 'serve.ts'), lang ?? '-', ...(fixture ? [fixture] : [])], { stdio: ['pipe', 'pipe', 'inherit'] });
   const line = await new Promise<string>((resolve, reject) => {
     createInterface({ input: child.stdout! }).once('line', resolve);
     child.once('exit', code => reject(new Error(`serve.ts exited ${code}`)));
@@ -29,10 +29,12 @@ async function serve(lang?: string): Promise<{ child: ChildProcess; url: string;
   return { child, ...(JSON.parse(line) as { url: string; dir: string }) };
 }
 
-export const test = base.extend<{ lang: string | undefined; app: App }>({
+export const test = base.extend<{ lang: string | undefined; fixture: 'empty' | undefined; app: App }>({
   lang: [undefined, { option: true }],
-  app: async ({ page, context, lang }, use) => {
-    const { child, url, dir } = await serve(lang);
+  /** `empty`: a design with only its title, as `specfit <new name>` makes it. */
+  fixture: [undefined, { option: true }],
+  app: async ({ page, context, lang, fixture }, use) => {
+    const { child, url, dir } = await serve(lang, fixture);
     const errors: string[] = [];
     page.on('console', m => {
       if (m.type() === 'error') errors.push(m.text());

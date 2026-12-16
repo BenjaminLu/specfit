@@ -196,11 +196,11 @@ export function focusCard(id: string): void {
 }
 
 const busy = () =>
-  toast(S.chat ? T('The agent is working on your message; undo or redo when it is done', 'agent 正在處理你的訊息，這一輪結束再撤銷或重做') : T('The agent is applying; undo or redo when the round ends', 'agent 套用中，這一輪結束再撤銷或重做'));
+  toast(S.imp ? T('The agent is importing a document; undo or redo when it is done', 'agent 正在匯入文件，等它結束再撤銷或重做') : S.chat ? T('The agent is working on your message; undo or redo when it is done', 'agent 正在處理你的訊息，這一輪結束再撤銷或重做') : T('The agent is applying; undo or redo when the round ends', 'agent 套用中，這一輪結束再撤銷或重做'));
 
 export async function undo(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));
-  if (S.round || S.chat) return busy();
+  if (S.round || S.chat || S.imp) return busy();
   try {
     const r = await api<{ version: number }>('POST', '/api/undo');
     toast(T(`Undone · back to v${r.version}`, `已撤銷 · 回到 v${r.version}`));
@@ -212,7 +212,7 @@ export async function undo(): Promise<void> {
 
 export async function redo(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));
-  if (S.round || S.chat) return busy();
+  if (S.round || S.chat || S.imp) return busy();
   try {
     const r = await api<{ version: number }>('POST', '/api/redo');
     toast(T(`Redone · v${r.version}`, `已重做 · v${r.version}`));
