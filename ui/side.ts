@@ -1,11 +1,13 @@
 // The right-hand panel, ported from the prototype: 對話 (a stub until the agent chat
-// arrives), 評論 (the comments in design.md, editable) and 本輪改動 (what the current
-// version changed against the one before, with undo / redo through the server).
+// arrives), 評論 (the comments in design.md, editable; during a round, its comments are
+// applying and new ones wait for the next) and 本輪改動 (what the current version
+// changed against the one before, grouped by comment after an apply round, with undo /
+// redo through the server).
 
 import type { Comment } from '../src/model.ts';
 import { deleteComment, findEl, numOf, showHoverOn, curPane, hideHover, popOpen, targetLabel, updateComment } from './comment-mode.ts';
 import { T, Tf } from './i18n.ts';
-import { api, fullLabel, hooks, noteText, S, UI } from './state.ts';
+import { api, fullLabel, hooks, noteText, S, statusOf, UI, type Mark } from './state.ts';
 import { $, $$, esc, toast, trunc } from './util.ts';
 
 export function setSide(t: typeof UI.side): void {
@@ -18,15 +20,17 @@ const hm = (at: string) => /T(\d\d:\d\d)/.exec(at)?.[1] ?? at;
 function cardHTML(c: Comment): string {
   const targets = c.target;
   const label = targets.length ? targetLabel(targets) : T('(no element)', '（沒有元素）');
+  const st = statusOf(c);
   const pill = {
     open: `<span class="pill open">${T('To apply', '待套用')}</span>`,
+    queued: `<span class="pill queued">${T('Next round', '下一輪')}</span>`,
     applying: `<span class="pill">${T('Applying…', '套用中…')}</span>`,
     applied: `<span class="pill">${T('Applied', '已套用')}</span>`,
-  }[c.status];
-  return `<div class="card${UI.focusComment === c.id ? ' focus' : ''}" data-cid="${esc(c.id)}"><div class="card-h"><span class="num${c.status === 'applied' ? ' done' : ''}">${esc(numOf(c.id))}</span><span class="tgt" title="${esc(label)}">${esc(label)}</span></div>
+  }[st];
+  return `<div class="card${UI.focusComment === c.id ? ' focus' : ''}${st === 'queued' ? ' is-queued' : ''}" data-cid="${esc(c.id)}"><div class="card-h"><span class="num${st === 'applied' ? ' done' : ''}">${esc(numOf(c.id))}</span><span class="tgt" title="${esc(label)}">${esc(label)}</span></div>
     <div class="card-t" data-text="${esc(c.id)}">${esc(c.text)}</div>
     <div class="card-f">${pill}<span>${esc(hm(c.at))}</span><span class="sp"></span>${
-      c.status === 'open' ? `<button class="lnk" data-edit="${esc(c.id)}">${T('Edit', '編輯')}</button><button class="lnk" data-del="${esc(c.id)}">${T('Delete', '刪除')}</button>` : ''
+      st === 'open' || st === 'queued' ? `<button class="lnk" data-edit="${esc(c.id)}">${T('Edit', '編輯')}</button><button class="lnk" data-del="${esc(c.id)}">${T('Delete', '刪除')}</button>` : ''
     }</div></div>`;
 }
 
@@ -55,9 +59,10 @@ function commentsHTML(): string {
       [
         ['applying', T('The agent is applying', 'agent 套用中')],
         ['open', T('To apply', '待套用')],
+        ['queued', T('Next round', '排進下一輪')],
       ] as const
     )
-      .map(([st, h]) => [h, live.filter(c => c.status === st)] as const)
+      .map(([st, h]) => [h, live.filter(c => statusOf(c) === st)] as const)
       .filter(g => g[1].length);
     for (const [h, list] of groups) {
       if (groups.length > 1 || doc.questions.length) s += `<div class="sec-h">${h} · ${list.length}</div>`;
@@ -70,6 +75,31 @@ function commentsHTML(): string {
 
 const KIND = () => ({ new: T('Added', '新增'), mod: T('Changed', '修改'), del: T('Removed', '刪除') });
 
+const changeRow = (t: string, k: Mark, n: number, collateral = false) => {
+  const label = fullLabel(t);
+  return `<button class="ch ${k}" data-jump="${esc(t)}" data-kind="${k}" style="animation-delay:${n * 40}ms"><span class="bar2"></span><span class="k">${KIND()[k]}</span><span class="w" title="${esc(label)}">${esc(label)}</span>${
+    collateral ? `<span class="co" title="${esc(T('Changed to keep the views consistent', '為了保持一致而連帶修改'))}">${T('Linked', '連帶')}</span>` : ''
+  }</button>`;
+};
+
+/** An apply round's changes under the comment each answers. */
+function groupsHTML(): string {
+  const d = S.data!;
+  let n = 0;
+  return d
+    .changes!.map(g => {
+      const c = g.src ? d.doc.comments.find(x => x.id === g.src) : undefined;
+      const head = c
+        ? `<span class="num${g.question ? ' q' : ''}">${esc(numOf(c.id))}</span><span>${esc(c.text)}</span>`
+        : `<span class="num">·</span><span>${T('Changed to keep the views consistent', '為了保持一致而連帶修改')}</span>`;
+      const rows = g.question
+        ? `<button class="ch question" data-ask="${esc(g.src ?? '')}"><span class="bar2"></span><span class="k">${T('The agent asks', 'agent 有問題')}</span><span class="w">${T('Nothing changed; see the question in Comments', '沒有改動；問題在「評論」')}</span></button>`
+        : g.items.map(it => changeRow(it.target, it.kind, n++, it.collateral)).join('');
+      return `<div class="ch-group"><div class="ch-src">${head}</div>${rows}</div>`;
+    })
+    .join('');
+}
+
 function changesHTML(): string {
   const d = S.data;
   if (!d) return '';
@@ -77,21 +107,23 @@ function changesHTML(): string {
   const prev = i > 0 ? d.history[i - 1] : undefined;
   const next = i >= 0 && i < d.history.length - 1 ? d.history[i + 1] : undefined;
   const entries = Object.entries(d.diff);
-  const buttons = `${prev ? `<button class="btn sm" data-act="undo">${T(`Undo v${d.version}`, `撤銷 v${d.version}`)} <kbd>Z</kbd></button>` : ''}${
+  const undoLabel = d.changes ? T('Undo this round', '撤銷這一輪') : T(`Undo v${d.version}`, `撤銷 v${d.version}`);
+  const buttons = `${prev ? `<button class="btn sm" data-act="undo">${undoLabel} <kbd>Z</kbd></button>` : ''}${
     next ? `<button class="btn sm" data-act="redo">${T(`Redo v${next.v}`, `重做 v${next.v}`)} <kbd>⇧Z</kbd></button>` : ''
   }`;
   if (!prev) return `<div class="empty-note">${T('This is the first version.<br>What the next one changes shows here.', '這是第一版。<br>下一版改了什麼會列在這裡。')}${next ? `<br><br>${buttons}` : ''}</div>`;
   let s = `<div class="ch-head"><b>v${prev.v} → v${d.version}</b><span class="muted small">${esc(T(`${entries.length} changes`, `${entries.length} 處改動`))}</span><span class="sp"></span>${buttons}</div>`;
+  if (d.changes?.length) {
+    if (UI.marksCleared === d.version) s += `<div class="ch-cleared">${T('The marks on the diagrams are cleared; the items below still jump there.', '圖上的標示已清除；點下面的項目仍會跳過去並閃一下。')}</div>`;
+    return s + groupsHTML();
+  }
   s += `<div class="ch-src"><span>${esc(noteText(d.history[i]!.note))}</span></div>`;
   if (!entries.length) return `${s}<div class="empty-note">${T('No element changed in this version<br>(a comment or a layout-only edit).', '這一版沒有改到元素<br>（只有評論或排版）。')}</div>`;
   if (UI.marksCleared === d.version) s += `<div class="ch-cleared">${T('The marks on the diagrams are cleared; the items below still jump there.', '圖上的標示已清除；點下面的項目仍會跳過去並閃一下。')}</div>`;
   const order = { new: 0, mod: 1, del: 2 } as const;
   s += entries
     .sort((a, b) => order[a[1]] - order[b[1]])
-    .map(([t, k], n) => {
-      const label = fullLabel(t);
-      return `<button class="ch ${k}" data-jump="${esc(t)}" data-kind="${k}" style="animation-delay:${n * 40}ms"><span class="bar2"></span><span class="k">${KIND()[k]}</span><span class="w" title="${esc(label)}">${esc(label)}</span></button>`;
-    })
+    .map(([t, k], n) => changeRow(t, k, n))
     .join('');
   return s;
 }
@@ -118,8 +150,11 @@ export function focusCard(id: string): void {
   if (card && !matchMedia('(max-width: 860px)').matches) card.scrollIntoView({ block: 'nearest' });
 }
 
+const busy = () => toast(T('The agent is applying; undo or redo when the round ends', 'agent 套用中，這一輪結束再撤銷或重做'));
+
 export async function undo(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));
+  if (S.round) return busy();
   try {
     const r = await api<{ version: number }>('POST', '/api/undo');
     toast(T(`Undone · back to v${r.version}`, `已撤銷 · 回到 v${r.version}`));
@@ -131,6 +166,7 @@ export async function undo(): Promise<void> {
 
 export async function redo(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));
+  if (S.round) return busy();
   try {
     const r = await api<{ version: number }>('POST', '/api/redo');
     toast(T(`Redone · v${r.version}`, `已重做 · v${r.version}`));
@@ -176,6 +212,7 @@ export function initSide(): void {
       inp.addEventListener('blur', () => done(true));
       return;
     }
+    if (target.closest('[data-ask]')) return setSide('comments');
     const j = target.closest<HTMLElement>('[data-jump]');
     if (j) {
       $$('.ch').forEach(b => b.classList.toggle('hit', b === j));

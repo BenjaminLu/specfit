@@ -273,9 +273,8 @@ describe('server', () => {
     expect((await get('/api/version/0')).status).toBe(404);
   });
 
-  test('POST /api/apply and /api/import are not wired yet (501)', async () => {
+  test('POST /api/import is not wired yet (501)', async () => {
     start();
-    expect((await send('POST', '/api/apply', {})).status).toBe(501);
     expect((await send('POST', '/api/import', {})).status).toBe(501);
   });
 
@@ -343,6 +342,215 @@ describe('server', () => {
   test('importing the DBML parser does not keep the process alive', async () => {
     const child = spawn(process.execPath, ['-e', `await import(${JSON.stringify(join(import.meta.dir, '../src/parse/dbml.ts'))})`], { stdio: 'ignore' });
     expect(await exitsWithin(child, 5000)).toBe(0);
+  });
+});
+
+describe('apply over the server', () => {
+  const fake = join(import.meta.dir, 'fake-agent.ts');
+  /** Points design/specfit.json at the fake agent in `mode`; extra env goes on the command line through env(1). */
+  const useFake = (mode: string, env: Record<string, string> = {}) =>
+    writeFileSync(
+      join(root, 'design', 'specfit.json'),
+      JSON.stringify({ agent: { command: ['env', `FAKE_AGENT=${mode}`, ...Object.entries(env).map(([k, v]) => `${k}=${v}`), process.execPath, fake], loginHint: 'claude, then /login' }, lang: 'en' }),
+    );
+  const until = async (sub: Awaited<ReturnType<typeof subscribe>>, event: string, ms = 10_000) => {
+    const t0 = performance.now();
+    while (!sub.events.some(e => e.event === event) && performance.now() - t0 < ms) await Bun.sleep(20);
+    const e = sub.events.find(x => x.event === event);
+    if (!e) throw new Error(`no ${event} within ${ms} ms; got ${sub.events.map(x => x.event).join(', ')}`);
+    return e;
+  };
+
+  test('POST /api/apply runs one round: 202 with its ids, lines, then apply:done and one new version', async () => {
+    useFake('two');
+    start();
+    const sub = await subscribe();
+    await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '送出前要先確認還有名額，滿了回 409' });
+    await send('POST', '/api/comments', { target: 'erd:core#bookings', text: '要記錄預約狀態' });
+    const r = await send('POST', '/api/apply', {});
+    expect(r.status).toBe(202);
+    expect(r.body.ids).toEqual(['c2', 'c1']); // target order: erd:core#bookings, then sequence:booking#m4
+    expect((await until(sub, 'apply:start')).data.ids).toEqual(['c2', 'c1']);
+    const done = await until(sub, 'apply:done');
+    sub.close();
+    expect(sub.events.filter(e => e.event === 'apply:line').map(e => e.data.line)).toContain('Edit design.working.md: bookings.status');
+    expect(done.data.ok).toBe(true);
+    expect(done.data.resolved.sort()).toEqual(['c1', 'c2']);
+    expect(done.data.diff['sequence:booking#m4']).toBe('mod');
+    expect(done.data.diff['erd:core#bookings.status']).toBe('new');
+    const { body } = await get('/api/doc');
+    expect(body.apply).toBe(null);
+    expect(body.history.map((h: any) => h.note)).toEqual(['initial', 'comment c1', 'comment c2', 'apply c2,c1']);
+    // the changes tab groups by comment
+    expect(body.changes).toEqual([
+      { src: 'c2', items: [{ target: 'erd:core#bookings.status', kind: 'new', collateral: false }] },
+      { src: 'c1', items: [{ target: 'sequence:booking#m4', kind: 'mod', collateral: false }] },
+    ]);
+  });
+
+  test('ruling 2: the working-copy writes of a slow round make no version; only the commit does', async () => {
+    useFake('two', { FAKE_STEP: '500' });
+    start();
+    const sub = await subscribe();
+    await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '送出前要先確認還有名額' });
+    await send('POST', '/api/apply', {});
+    await until(sub, 'apply:done');
+    await Bun.sleep(400); // past the watcher's debounce and settle
+    sub.close();
+    const { body } = await get('/api/doc');
+    expect(body.history.map((h: any) => h.note)).toEqual(['initial', 'comment c1', 'apply c1']);
+    expect(sub.events.filter(e => e.event === 'doc').map(e => e.data.version)).toEqual([2, 3]);
+  });
+
+  test('ruling 1: the working copy streams as apply:preview while the agent works, diffed against the start', async () => {
+    useFake('two', { FAKE_STEP: '900' });
+    start();
+    const sub = await subscribe();
+    await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '送出前要先確認還有名額' });
+    await send('POST', '/api/comments', { target: 'erd:core#bookings', text: '要記錄預約狀態' });
+    const t0 = performance.now();
+    await send('POST', '/api/apply', {});
+    const first = await until(sub, 'apply:preview');
+    expect(first.at - t0).toBeLessThan(2900);
+    expect(sub.events.some(e => e.event === 'apply:done')).toBe(false);
+    expect(first.data.diff).toEqual({ 'sequence:booking#m4': 'mod' });
+    expect(first.data.doc.comments.find((c: any) => c.id === 'c1').status).toBe('applying');
+    // design.md itself is untouched while the preview shows the change
+    expect(md()).not.toContain('(seats checked)');
+    await until(sub, 'apply:done');
+    sub.close();
+    const previews = sub.events.filter(e => e.event === 'apply:preview');
+    expect(previews.length).toBeGreaterThanOrEqual(2);
+    expect(previews.at(-1)!.data.diff['erd:core#bookings.status']).toBe('new');
+  });
+
+  test('ruling 1: a half-written working copy is never sent as a preview', async () => {
+    useFake('half', { FAKE_STEP: '900' });
+    start();
+    const sub = await subscribe();
+    await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下' });
+    await send('POST', '/api/apply', {});
+    await until(sub, 'apply:done');
+    sub.close();
+    const previews = sub.events.filter(e => e.event === 'apply:preview');
+    expect(previews.length).toBe(1);
+    const blocks = (d: any) => d.doc.nodes.filter((n: any) => n.kind && n.raw !== undefined && 'error' in n && n.error);
+    expect(blocks(previews[0]!.data)).toEqual([]);
+    expect(previews[0]!.data.diff).toEqual({ 'sequence:booking#m4': 'mod' });
+  });
+
+  test('ruling 5: a second POST /api/apply while one runs is 409 busy; comments still go in, edits to the round wait', async () => {
+    useFake('comment-meanwhile', { FAKE_WAIT: '800' });
+    start();
+    const sub = await subscribe();
+    await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下這步' });
+    expect((await send('POST', '/api/apply', {})).status).toBe(202);
+    const again = await send('POST', '/api/apply', {});
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatch(/^busy/);
+    expect((await get('/api/doc')).body.apply.ids).toEqual(['c1']);
+    expect((await send('POST', '/api/comments', { target: 'erd:core#bookings', text: '下一輪' })).status).toBe(201);
+    expect((await send('PATCH', '/api/comments/c1', { text: 'x' })).status).toBe(409);
+    expect((await send('DELETE', '/api/comments/c1')).status).toBe(409);
+    expect((await send('POST', '/api/undo')).status).toBe(409);
+    expect((await send('POST', '/api/prose/p-goal', { text: 'x' })).status).toBe(409);
+    const done = await until(sub, 'apply:done');
+    sub.close();
+    expect(done.data.resolved).toEqual(['c1']);
+    const { body } = await get('/api/doc');
+    expect(body.doc.comments.map((c: any) => [c.id, c.status])).toEqual(expect.arrayContaining([['c1', 'applied'], ['c2', 'open']]));
+  });
+
+  test("a hand edit of design.md during a round: apply:error stale, the edit kept as the captain's version", async () => {
+    useFake('comment-meanwhile', { FAKE_WAIT: '900' });
+    start();
+    const sub = await subscribe();
+    await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下這步' });
+    await send('POST', '/api/apply', {});
+    await Bun.sleep(150);
+    writeFileSync(join(dir, 'design.md'), md().replace('付款、候補名單與取消預約不在這一版。', '我手改的'));
+    const err = await until(sub, 'apply:error');
+    sub.close();
+    expect(err.data.reason).toBe('stale');
+    expect(md()).toContain('我手改的');
+    expect(md()).not.toContain('(seats checked)');
+    const { body } = await get('/api/doc');
+    expect(body.history.map((h: any) => h.note)).toEqual(['initial', 'comment c1', 'manual edit']);
+    expect(body.doc.comments[0].status).toBe('open');
+  });
+
+  test('not logged in: apply:error notLoggedIn with the login hint; a 403 or agent text about logins is not', async () => {
+    useFake('not-logged-in');
+    start();
+    let sub = await subscribe();
+    await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下' });
+    await send('POST', '/api/apply', {});
+    const e1 = await until(sub, 'apply:error');
+    sub.close();
+    expect(e1.data.reason).toBe('notLoggedIn');
+    expect(e1.data.loginHint).toBe('claude, then /login');
+    useFake('says-unauthorized');
+    sub = await subscribe();
+    await send('POST', '/api/apply', {});
+    const e2 = await until(sub, 'apply:error');
+    sub.close();
+    expect(e2.data.reason).toBe('agent');
+    expect(e2.data.detail).toContain('403');
+  });
+
+  test('a broken specfit.json refuses the round (400) instead of falling back to the default agent', async () => {
+    writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: 'claude -p' } }));
+    start();
+    await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下' });
+    const r = await send('POST', '/api/apply', {});
+    expect(r.status).toBe(400);
+    expect(r.body.error).toContain('agent.command');
+  });
+
+  test('nothing open to apply is 409', async () => {
+    useFake('happy');
+    start();
+    expect((await send('POST', '/api/apply', {})).status).toBe(409);
+  });
+
+  test('an error inside the round is apply:error internal; the server keeps serving', async () => {
+    useFake('comment-meanwhile', { FAKE_WAIT: '700' });
+    start();
+    const sub = await subscribe();
+    await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下這步' });
+    await send('POST', '/api/apply', {});
+    await Bun.sleep(150);
+    rmSync(join(dir, 'design.md'));
+    const err = await until(sub, 'apply:error');
+    sub.close();
+    expect(err.data.reason).toBe('internal');
+    writeFileSync(join(dir, 'design.md'), readFileSync(fixture, 'utf8'));
+    expect((await get('/api/doc')).status).toBe(200);
+    expect((await get('/api/doc')).body.apply).toBe(null);
+  });
+});
+
+describe('groupChanges', () => {
+  test('a change goes to the comment it is on, in, or beside; a linked one is collateral, to the comment that names it', async () => {
+    const { groupChanges } = await import('../src/server.ts');
+    const { parseDoc } = await import('../src/parse/doc.ts');
+    const base = readFileSync(fixture, 'utf8');
+    const c = (id: string, target: string, text: string) => `<!-- @sf-comment id=${id} target="${target}" at=2026-12-16T10:00 status=applied -->${text}<!-- /@sf-comment -->\n`;
+    const doc = parseDoc(base + '\n' + c('c1', 'sequence:booking#m4', '滿了回 409') + c('c2', 'erd:core#bookings', '要記錄預約狀態'));
+    const diff = new Map<string, 'new' | 'mod' | 'del'>([
+      ['sequence:booking#m4', 'mod'],
+      ['sequence:booking#m9', 'new'],
+      ['erd:core#bookings.status', 'new'],
+      ['openapi:api#postBookings@409', 'new'],
+      ['openapi:api#postBookings@201', 'mod'],
+      ['prose:doc#p-flow', 'mod'],
+    ]);
+    expect(groupChanges(doc, doc, diff, 'apply c2,c1')).toEqual([
+      { src: 'c2', items: [{ target: 'erd:core#bookings.status', kind: 'new', collateral: false }, { target: 'openapi:api#postBookings@201', kind: 'mod', collateral: true }] },
+      { src: 'c1', items: [{ target: 'sequence:booking#m4', kind: 'mod', collateral: false }, { target: 'sequence:booking#m9', kind: 'new', collateral: false }, { target: 'openapi:api#postBookings@409', kind: 'new', collateral: true }] },
+      { src: null, items: [{ target: 'prose:doc#p-flow', kind: 'mod', collateral: true }] },
+    ]);
+    expect(groupChanges(doc, doc, diff, 'comment c3')).toBe(null);
   });
 });
 

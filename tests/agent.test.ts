@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyRound, defaultConfig, loadConfig, type AgentConfig } from '../src/agent.ts';
+import { applyRound, defaultConfig, loadConfig, unrestricted, type AgentConfig } from '../src/agent.ts';
 import { DesignStore } from '../src/store.ts';
 
 const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
@@ -35,7 +35,7 @@ beforeEach(() => {
   cpSync(fixture, join(dir, 'design.md'));
 });
 afterEach(() => {
-  for (const k of ['FAKE_AGENT', 'FAKE_RECORD', 'FAKE_PIDS', 'FAKE_WAIT']) delete process.env[k];
+  for (const k of ['FAKE_AGENT', 'FAKE_RECORD', 'FAKE_PIDS', 'FAKE_WAIT', 'FAKE_ARGV']) delete process.env[k];
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -290,6 +290,51 @@ describe('applyRound', () => {
     expect(r.detail).toContain('fake login');
   });
 
+  test('agent text about logins on stdout and a 403 on stderr → agent, not notLoggedIn', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const r = await run('says-unauthorized', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('agent');
+    expect(r.detail).toContain('403 Forbidden');
+  });
+
+  test('agent.extraArgs go after the command and before the prompt', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const argv = join(root, 'argv.json');
+    process.env.FAKE_AGENT = 'happy';
+    process.env.FAKE_ARGV = argv;
+    const r = await applyRound(s, { agent: { command: [process.execPath, fake, '--one', 'x'], extraArgs: ['--model', 'sonnet'], loginHint: '' }, lang: 'en' }, { timeoutMs: 10_000 });
+    delete process.env.FAKE_ARGV;
+    expect(r.ok).toBe(true);
+    expect(JSON.parse(readFileSync(argv, 'utf8'))).toEqual(['--one', 'x', '--model', 'sonnet']);
+  });
+
+  test('an uncaught error mid-round stops Specfit loudly: agent group killed, .apply removed, exit 1', async () => {
+    const pids = join(root, 'pids');
+    const child = spawn(process.execPath, [join(import.meta.dir, 'apply-child.ts'), dir, fake, 'throw'], {
+      env: { ...process.env, FAKE_AGENT: 'sleep', FAKE_PIDS: pids },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr!.on('data', d => (stderr += String(d)));
+    const exited = new Promise<number | null>(res => child.on('exit', code => res(code)));
+    for (let i = 0; i < 100 && !existsSync(pids); i++) await Bun.sleep(50);
+    const [agent, grandchild] = readFileSync(pids, 'utf8').split(' ').map(Number);
+    expect(await exited).toBe(1);
+    let gone = false;
+    for (let i = 0; i < 40 && !gone; i++) {
+      gone = !alive(agent!) && !alive(grandchild!);
+      if (!gone) await Bun.sleep(50);
+    }
+    expect(gone).toBe(true);
+    expect(existsSync(join(dir, '.apply'))).toBe(false);
+    expect(stderr).toContain('a bug in some request');
+    expect(stderr).toContain('the apply round in progress was stopped and design.md is unchanged');
+  });
+
   test('agent exits non-zero without editing → agent', async () => {
     const s = new DesignStore(dir);
     s.addComment(['sequence:booking#m4'], '改一下這步');
@@ -393,5 +438,16 @@ describe('defaultConfig', () => {
     writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify(defaultConfig('codex', 'en')));
     writeFileSync(join(dir, 'specfit.json'), JSON.stringify({ lang: 'zh-CN' }));
     expect(loadConfig(dir)).toEqual({ ...defaultConfig('codex'), lang: 'zh-CN' });
+  });
+  test('loadConfig refuses a malformed agent block; unrestricted() flags a claude command without --restricted', () => {
+    writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: 'claude -p' } }));
+    expect(() => loadConfig(dir)).toThrow('design/specfit.json: agent.command must be a non-empty list of strings');
+    writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { extraArgs: '--model sonnet' } }));
+    expect(() => loadConfig(dir)).toThrow('agent.extraArgs must be a list of strings');
+    writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { extraArgs: ['--model', 'sonnet'] } }));
+    expect(loadConfig(dir).agent.extraArgs).toEqual(['--model', 'sonnet']);
+    expect(unrestricted(loadConfig(dir))).toBe(false);
+    expect(unrestricted({ agent: { command: ['claude', '-p', '--permission-mode', 'acceptEdits'], loginHint: '' }, lang: 'en' })).toBe(true);
+    expect(unrestricted(defaultConfig('codex'))).toBe(false);
   });
 });

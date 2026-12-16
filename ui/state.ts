@@ -4,8 +4,8 @@
 // main.ts fills, so no module imports main.
 
 import type { Issue } from '../src/check.ts';
-import type { DesignDoc } from '../src/model.ts';
-import type { ErLayout } from '../src/server.ts';
+import type { Comment, DesignDoc } from '../src/model.ts';
+import type { ChangeGroup, ErLayout } from '../src/server.ts';
 import type { VersionEntry } from '../src/store.ts';
 import { T } from './i18n.ts';
 import { esc } from './util.ts';
@@ -20,11 +20,25 @@ export interface DocView {
   issues: Issue[];
   version: number;
   diff: Record<string, Mark>;
+  /** An apply version's changes, grouped by the comment they answer. */
+  changes: ChangeGroup[] | null;
   history: VersionEntry[];
-  config: { lang: string; configError?: string };
+  config: { lang: string; configError?: string; agentName: string; unrestricted: boolean; agent: { loginHint: string; command: string[] } };
   related: Record<string, string[]>;
   layout: ErLayout;
+  /** The apply round in progress. */
+  apply: Round | null;
 }
+
+/** An apply round: its comments, when it started, the agent's output so far. */
+export interface Round {
+  ids: string[];
+  at: string;
+  lines: string[];
+}
+
+/** `apply:preview`: the agent's working copy, drawn while it works. */
+export type LivePreview = Pick<DocView, 'doc' | 'issues' | 'diff' | 'related'>;
 
 export type ViewId = 'prose' | 'flow' | 'seq' | 'er' | 'api';
 
@@ -47,7 +61,20 @@ export function viewOf(target: string): ViewId {
 
 export const DIAGRAM: Partial<Record<ViewId, true>> = { flow: true, seq: true, er: true };
 
-export const S: { data: DocView | null; preview: (DocView & { note: string; at: string }) | null } = { data: null, preview: null };
+export const S: {
+  data: DocView | null;
+  /** An old version the captain opened read-only. */
+  preview: (DocView & { note: string; at: string }) | null;
+  /** The agent's working copy during a round (S.data with its doc swapped), until the round ends. */
+  live: DocView | null;
+  round: Round | null;
+} = { data: null, preview: null, live: null, round: null };
+
+/** A comment as the page shows it: during a round, its comments are applying and the other open ones wait for the next. */
+export function statusOf(c: Comment): Comment['status'] | 'queued' {
+  if (!S.round || c.status !== 'open') return c.status;
+  return S.round.ids.includes(c.id) ? 'applying' : 'queued';
+}
 
 export const UI = {
   view: 'seq' as ViewId,
@@ -102,10 +129,15 @@ export const fullLabel = (t: string) => {
   return r ? `${viewName(r.view)} · ${r.label}` : t;
 };
 
-/** A version's note in words: the store writes `initial` and `manual edit`. */
+/** A version's note in words: the store writes `initial`, `manual edit` and `apply c1,c2`. */
 export function noteText(note: string): string {
   if (note === 'initial') return T('First version', '第一版');
   if (note === 'manual edit') return T('Edited by hand', '手動編輯');
+  const m = /^apply (c\d+(?:,c\d+)*)$/.exec(note);
+  if (m) {
+    const n = m[1]!.split(',').length;
+    return T(`Applied ${n} comment${n > 1 ? 's' : ''}`, `套用 ${n} 則評論`);
+  }
   return note;
 }
 
@@ -123,8 +155,8 @@ export function attrs(rc: RC, t: string, extra = ''): string {
   return `class="${c}" data-eid="${esc(t)}"${st}`;
 }
 
-/** The current design (or the previewed version). */
-export const shown = (): DocView | null => S.preview ?? S.data;
+/** What the views draw: a previewed old version, else the agent's working copy during a round, else the current design. */
+export const shown = (): DocView | null => S.preview ?? S.live ?? S.data;
 
 export const hooks = {
   renderAll: () => {},

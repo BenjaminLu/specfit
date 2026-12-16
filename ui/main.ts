@@ -1,7 +1,12 @@
 // The Specfit page: design.md as five views (原文, 流程, Sequence, ER, API), ported
 // from prototype/design-loop.html onto the real model. The server owns every write;
-// the page asks it (comments, prose edits, undo / redo, layout) and redraws when the
-// file watcher says design.md changed, keeping the view and the scroll position.
+// the page asks it (comments, prose edits, undo / redo, layout, apply) and redraws when
+// the file watcher says design.md changed, keeping the view and the scroll position.
+//
+// An apply round (⇧A) runs on the server; the page follows it over SSE: a progress
+// strip with the agent's latest line, the views redrawn from the agent's working copy
+// as a marked preview (comment mode stays on; new comments wait for the next round),
+// then the committed version with its marks, ghosts and changes, or the reason it failed.
 
 import { isBlock, type ApiBlock, type ErdBlock, type FlowBlock, type SeqBlock } from '../src/model.ts';
 import type { Issue } from '../src/check.ts';
@@ -25,7 +30,7 @@ import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { setLang, T, Tf } from './i18n.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
-import { api, DIAGRAM, fullLabel, hooks, noteText, REG, S, shown, UI, VIEWS, viewName, viewOf, type DocView, type RC, type ViewId } from './state.ts';
+import { api, DIAGRAM, fullLabel, hooks, noteText, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type DocView, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
 import { $, $$, copyText, esc, reduced, store, toast } from './util.ts';
 import { fillSignatures, copyStore, renderApiBlock, resetApiStore } from './views/api.ts';
 import { renderBlocks } from './views/common.ts';
@@ -65,6 +70,9 @@ function skeleton(d: DocView): string {
 </header>
 <nav class="rail" id="rail" aria-label="${esc(T('Views', '視圖'))}"></nav>
 <main class="stage" id="stage">
+  <div class="edit-pill" id="editPill" hidden role="status"></div>
+  <div id="agentWarn" class="strip agent-warn" hidden role="note"></div>
+  <div id="applyMsg" class="strip apply-msg" hidden role="alert"></div>
   <div id="previewBanner" class="strip preview-banner" hidden></div>
   <div id="coach" class="strip coach" hidden></div>
   <div id="modeBar" class="strip modebar" hidden role="status"></div>
@@ -174,8 +182,9 @@ function renderView(v: ViewId, rc: RC): string {
 }
 
 function contextFor(d: DocView): RC {
-  const marks = S.preview || UI.marksCleared === d.version ? {} : d.diff;
-  return { data: d, diff: marks, issues: issuesBy(d.issues), issueList: d.issues, animIdx: 0, version: d.version, narrow: UI.narrow, preview: !!S.preview };
+  // The working copy shows what the agent changed so far; an old version shows no marks.
+  const marks = S.preview || (!S.live && UI.marksCleared === d.version) ? {} : d.diff;
+  return { data: d, diff: marks, issues: issuesBy(d.issues), issueList: d.issues, animIdx: 0, version: d.version, narrow: UI.narrow, preview: !!(S.preview || S.live) };
 }
 
 function renderPane(v: ViewId): void {
@@ -198,7 +207,7 @@ function renderAll(): void {
     renderPane(v.id);
     const content = $('.content', panes[v.id]);
     content.classList.remove('anim');
-    if (!S.preview && UI.animVersion === d.version && UI.animSeen[v.id] !== d.version && v.id === UI.view) {
+    if (!S.preview && !S.live && UI.animVersion === d.version && UI.animSeen[v.id] !== d.version && v.id === UI.view) {
       content.classList.add('anim');
       UI.animSeen[v.id] = d.version;
     }
@@ -211,6 +220,7 @@ function renderAll(): void {
   renderRail();
   renderSide();
   renderBanner();
+  renderPill();
   renderCoach();
   renderModeBar();
   renderMarks();
@@ -251,19 +261,32 @@ interface Ghost {
 }
 let ghosts: Ghost[] = [];
 
-function captureGhosts(removed: string[]): void {
+/** Ghosts of `removed`, cut from a render of `before` (the version they were removed from) off the page. */
+function captureGhosts(removed: string[], before: DocView): void {
   ghosts.forEach(g => {
     g.node?.remove();
     g.tag?.remove();
   });
   ghosts = [];
-  for (const t of removed) {
+  const drawn: Partial<Record<ViewId, HTMLElement>> = {};
+  const offPage = (v: ViewId) => {
+    if (!drawn[v]) {
+      const box = document.createElement('div');
+      box.innerHTML = renderView(v, { ...contextFor(before), diff: {}, preview: true });
+      drawn[v] = box;
+    }
+    return drawn[v];
+  };
+  // A removed table takes its fields with it: one ghost, not one per field.
+  const inside = (t: string) => removed.some(r => r !== t && (t.startsWith(`${r}.`) || t.startsWith(`${r}@`)));
+  for (const t of removed.filter(x => !inside(x))) {
     const view = viewOf(t);
-    const el = findEl(panes[view], t);
+    const el = findEl(offPage(view), t);
     if (!el) continue;
     const html = el.outerHTML.replace(/ data-eid=/g, ' data-geid=').replace(/ style="--i:\d+"/g, '');
     if (el instanceof SVGElement) {
-      const svg = el.ownerSVGElement!;
+      const svg = el.closest('svg.diagram') as SVGSVGElement | null;
+      if (!svg) continue;
       ghosts.push({ target: t, view, html, svg: { w: Number(svg.dataset.w), h: Number(svg.dataset.h), narrow: UI.narrow } });
     } else {
       let prev = el.previousElementSibling as HTMLElement | null;
@@ -275,7 +298,7 @@ function captureGhosts(removed: string[]): void {
 }
 
 function drawGhosts(): void {
-  if (S.preview) return;
+  if (S.preview || S.live) return;
   const pane = curPane();
   const inner = innerOf(pane);
   const ov = $('.overlay', pane);
@@ -450,21 +473,36 @@ function zoomFit(): void {
 
 /* ================= top bar, rail, versions ================= */
 
-const openComments = () => S.data?.doc.comments.filter(c => c.status === 'open') ?? [];
+/** Open comments not in the round that is running (so: the next round's). */
+const openComments = () => S.data?.doc.comments.filter(c => c.status === 'open' && statusOf(c) !== 'applying') ?? [];
 
 function renderTop(): void {
   const d = S.data;
   if (!d) return;
   const openN = openComments().length;
   $('#applyCount').textContent = openN ? String(openN) : '';
+  const ab = $<HTMLButtonElement>('#btnApply');
+  ab.disabled = !!S.round;
+  $('.bl', ab).textContent = S.round ? T('Applying…', '套用中…') : T('Apply comments', '套用評論');
+  const st = $('#status');
+  const cb = $<HTMLButtonElement>('#btnComment');
+  cb.disabled = !!S.preview;
+  cb.title = S.preview ? T('Read-only while previewing an old version', '預覽舊版本時是唯讀的') : T('Comment mode (C)', '評論模式（C）');
+  if (S.round) {
+    if (!$('.agent', st)) {
+      st.innerHTML = `<div class="agent" role="status"><div class="agent-top"><b id="agentHead"></b><span class="agent-line" id="agentLine"></span><span class="agent-q" id="agentQ"></span><span class="agent-t" id="agentT"></span></div><div class="bar indet"><i></i></div></div>`;
+      tickRound();
+    }
+    $('#agentHead').textContent = T(`The agent is applying ${S.round.ids.length} comment${S.round.ids.length === 1 ? '' : 's'}…`, `agent 正在套用 ${S.round.ids.length} 則評論…`);
+    showLine(S.round.lines.at(-1) ?? T('Starting…', '啟動中…'), false);
+    $('#agentQ').textContent = openN ? T(`+${openN} for the next round`, `+${openN} 排進下一輪`) : '';
+    return;
+  }
   const ni = issueCount(d);
   const nc = d.doc.comments.filter(c => c.status !== 'applied').length + d.doc.questions.length;
   $('#status').innerHTML = `<button class="stat" id="statBtn" title="${esc(T('Jump to an inconsistency', '跳到不一致處'))}"><span class="ver">v${d.version}</span> · <span>${esc(T(`${nc} comments`, `${nc} 則評論`))}</span> · ${
     ni ? `<span class="bad">${esc(T(`${ni} inconsistent`, `${ni} 處不一致`))}</span>` : `<span class="ok">${esc(T('✓ All consistent', '✓ 全部一致'))}</span>`
   }</button>`;
-  const cb = $<HTMLButtonElement>('#btnComment');
-  cb.disabled = !!S.preview;
-  cb.title = S.preview ? T('Read-only while previewing an old version', '預覽舊版本時是唯讀的') : T('Comment mode (C)', '評論模式（C）');
 }
 
 function renderRail(): void {
@@ -591,7 +629,7 @@ function clearMarks(): void {
 /* ================= related (cross-view), selection, jump ================= */
 
 let relCounts: Partial<Record<ViewId, number>> = {};
-const relatedOf = (t: string) => (S.preview ? [] : (S.data?.related[t] ?? []));
+const relatedOf = (t: string) => (S.preview ? [] : ((S.live ?? S.data)?.related[t] ?? []));
 
 function applyRel(eid?: string | null): void {
   const src = eid !== undefined ? eid : UI.pinned;
@@ -709,6 +747,7 @@ function jumpTo(t: string): void {
 
 function editProse(el: HTMLElement): void {
   if (UI.commenting || S.preview || UI.editingProse) return;
+  if (S.round) return toast(T('The agent is applying; edit the text when the round ends', 'agent 套用中，這一輪結束再改字'));
   const id = el.dataset.prose!;
   const before = el.textContent ?? '';
   UI.editingProse = id;
@@ -756,7 +795,8 @@ function editProse(el: HTMLElement): void {
 let pendingReload = false;
 let loading: Promise<void> | null = null;
 
-async function reload(): Promise<void> {
+/** Reads the design again; `before` is what removed elements are cut from as ghosts (default: what the page had). */
+async function reload(before?: DocView | null): Promise<void> {
   if (UI.editingProse) {
     pendingReload = true;
     return;
@@ -769,12 +809,17 @@ async function reload(): Promise<void> {
   loading = (async () => {
     try {
       const d = await api<DocView>('GET', '/api/doc');
-      const prev = S.data;
+      const prev = before ?? S.data;
       S.data = d;
+      // The server's word on the round wins: one that ended while the stream was down ends here too.
+      if (d.apply) beginRound({ ...d.apply, lines: S.round?.lines.length ? S.round.lines : d.apply.lines });
+      else if (S.round) endRound();
+      if (S.live) S.live = { ...d, doc: S.live.doc, issues: S.live.issues, diff: S.live.diff, related: S.live.related };
       if (prev && d.version !== prev.version) {
         UI.verFlip = true;
         if (Object.keys(d.diff).length) UI.animVersion = d.version;
-        if (!S.preview) captureGhosts(Object.entries(d.diff).filter(([, k]) => k === 'del').map(([t]) => t));
+        const removed = Object.entries(d.diff).filter(([, k]) => k === 'del').map(([t]) => t);
+        if (!S.preview && removed.length) captureGhosts(removed, prev);
       }
       renderAll();
     } catch (e) {
@@ -795,6 +840,30 @@ function listen(): void {
     es.addEventListener('doc', () => {
       clearTimeout(t);
       t = setTimeout(() => void reload(), 20);
+    });
+    const on = <D>(event: string, fn: (d: D) => void) =>
+      es!.addEventListener(event, e => {
+        applyEvents++;
+        try {
+          fn(JSON.parse((e as MessageEvent<string>).data) as D);
+        } catch (err) {
+          console.warn(`specfit: bad ${event} event`, err);
+        }
+      });
+    on<{ ids: string[]; at: string }>('apply:start', d => beginRound({ ids: d.ids, at: d.at, lines: S.round?.lines ?? [] }));
+    on<{ line: string }>('apply:line', d => {
+      if (!S.round) return;
+      S.round.lines = [...S.round.lines, d.line].slice(-40);
+      showLine(d.line);
+    });
+    on<LivePreview>('apply:preview', showLive);
+    on<Parameters<typeof onApplyDone>[0]>('apply:done', d => {
+      clearTimeout(t);
+      onApplyDone(d);
+    });
+    on<ApplyError>('apply:error', d => {
+      clearTimeout(t);
+      onApplyError(d);
     });
     // on connect and after a reconnect, catch up on whatever changed since the last read
     es.addEventListener('open', () => {
@@ -825,15 +894,174 @@ function toggleHelp(force?: boolean): void {
   $('#btnHelp').classList.toggle('on', !h.hidden);
 }
 
+/* ================= apply round ================= */
+
+let tick: ReturnType<typeof setInterval> | undefined;
+/** Seconds since the round started, in the strip. */
+function tickRound(): void {
+  clearInterval(tick);
+  const t0 = Date.parse(S.round?.at ?? '') || Date.now();
+  const put = () => {
+    const el = document.getElementById('agentT');
+    if (!S.round || !el) return clearInterval(tick);
+    el.textContent = `${Math.max(0, Math.round((Date.now() - t0) / 1000))} s`;
+  };
+  put();
+  tick = setInterval(put, 1000);
+}
+
+function showLine(l: string, animate = true): void {
+  const el = document.getElementById('agentLine');
+  if (!el || el.textContent === l) return;
+  el.textContent = l;
+  el.title = l;
+  if (!animate) return;
+  el.style.animation = 'none';
+  void el.offsetWidth;
+  el.style.animation = '';
+}
+
+/** The edit pill and canvas outline while a round runs; it says so once the views show the agent's working copy. */
+function renderPill(): void {
+  const p = $('#editPill');
+  const on = !!S.round && !S.preview;
+  $('#stage').classList.toggle('editing', on);
+  if (!on) {
+    p.hidden = true;
+    return;
+  }
+  p.hidden = false;
+  if (!phoneLayout()) p.style.top = `${$('#panes').offsetTop + 12}px`;
+  else p.style.top = '';
+  const n = S.live ? Object.keys(S.live.diff).length : 0;
+  const html = S.live
+    ? `<span class="spin"></span><b>${T('Preview: the agent is editing', '預覽：agent 正在改')}</b><span class="sp2"></span><span class="f">${esc(T(`${n} change${n === 1 ? '' : 's'} so far · not saved yet`, `目前 ${n} 處改動 · 還沒存`))}</span>`
+    : `<span class="spin"></span><b>${esc(Tf('{a} is editing', '{a} 正在修改', { a: S.data?.config.agentName ?? 'agent' }))}</b><span class="sp2"></span><span class="f">design.md</span>`;
+  if (p.dataset.html !== html) {
+    p.innerHTML = html;
+    p.dataset.html = html;
+  }
+}
+
+/** Why the last round failed, until the captain closes it or the next round starts. */
+function showApplyMsg(html: string | null): void {
+  const m = $('#applyMsg');
+  m.hidden = !html;
+  m.innerHTML = html ? `<span>${html}</span><button class="btn sm" data-msg-close>${T('Got it', '知道了')}</button>` : '';
+}
+
+interface ApplyError {
+  reason: 'stale' | 'contract' | 'agent' | 'timeout' | 'notLoggedIn' | 'missingCli' | 'internal';
+  detail: string;
+  loginHint: string;
+  agent: string;
+}
+
+function failureHTML(e: ApplyError): string {
+  const d = `<span class="detail">${esc(e.detail)}</span>`;
+  const cli = esc(e.agent);
+  const login = `<code>${esc(e.loginHint)}</code>`;
+  switch (e.reason) {
+    case 'stale':
+      return T(
+        "You changed design.md during the round: your edit is kept, and the agent's changes were set aside. The comments are open again; press ⇧A to run them on your version.",
+        '你在這一輪進行中改了 design.md：你的修改保留了，agent 這一輪的改動沒有用。評論回到待套用，按 ⇧A 在你的版本上重跑。',
+      );
+    case 'notLoggedIn':
+      return Tf('{cli} is not logged in. Log in yourself in a terminal: {login}, then press ⇧A again.', '{cli} 沒有登入。請自己在終端機登入：{login}，再按一次 ⇧A。', { cli, login });
+    case 'missingCli':
+      return Tf('{cli} was not found. Install it and log in ({login}), or set agent.command in design/specfit.json.', '找不到 {cli}。安裝後登入（{login}），或在 design/specfit.json 設定 agent.command。', { cli, login });
+    case 'timeout':
+      return Tf("The agent took too long and was stopped; design.md is unchanged. {d}", 'agent 太久沒做完，已經停掉，design.md 沒變。{d}', { d });
+    case 'contract':
+      return Tf("The agent did not follow the rules, so the round was undone; design.md is unchanged. {d}", 'agent 沒照規則改，這一輪退回了，design.md 沒變。{d}', { d });
+    case 'agent':
+      return Tf('The agent stopped with an error; design.md is unchanged. {d}', 'agent 中途出錯，design.md 沒變。{d}', { d });
+    default:
+      return Tf('Specfit hit an error and stopped the round; design.md is unchanged. {d}', 'Specfit 出錯，這一輪停了，design.md 沒變。{d}', { d });
+  }
+}
+
+function beginRound(r: Round): void {
+  const fresh = !S.round;
+  S.round = { ...r, lines: [...r.lines] };
+  if (fresh) {
+    showApplyMsg(null);
+    closeExport();
+  }
+  renderTop();
+  renderSide();
+  renderModeBar();
+  renderPill();
+  requestAnimationFrame(renderOverlay);
+}
+
+/** The round ended: the preview goes, the committed version (whatever it is now) comes back. */
+function endRound(): void {
+  S.round = null;
+  S.live = null;
+  clearInterval(tick);
+  renderModeBar();
+}
+
+/** Counts round events from the stream, so a late POST answer cannot restart a round that already ended. */
+let applyEvents = 0;
+
+let liveT: ReturnType<typeof setTimeout> | undefined;
+let livePending: LivePreview | null = null;
+/** Draws the working copy, at most every 250 ms (the server already sends only settled copies). */
+function showLive(p: LivePreview): void {
+  livePending = p;
+  if (liveT) return;
+  liveT = setTimeout(() => {
+    liveT = undefined;
+    const lp = livePending;
+    livePending = null;
+    if (!lp || !S.round || !S.data) return;
+    S.live = { ...S.data, ...lp };
+    if (!S.preview) renderAll();
+    else renderPill();
+  }, 250);
+}
+
 async function startApply(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version to apply', '預覽中不能套用，先回到目前版本'));
+  if (S.round) return toast(T('This round is still running; new comments wait for the next one', '這一輪還在跑，新評論會排進下一輪'));
   if (!openComments().length) return toast(T('No comment to apply — press C and circle an element', '沒有待套用的評論 — 按 C 圈一個元素留言'));
+  if (S.data?.config.unrestricted) toast(T('The agent command has no --restricted: it can reach past the design folder', 'agent 指令沒有 --restricted：它能碰到設計資料夾以外的檔案'));
+  closePopover();
+  const seen = applyEvents;
   try {
-    await api('POST', '/api/apply');
-    await reload();
+    const r = await api<{ ids: string[] }>('POST', '/api/apply');
+    // The stream usually says so first; a round that already ended (a missing CLI) must not come back.
+    if (applyEvents === seen && r.ids.length) beginRound({ ids: r.ids, at: new Date().toISOString(), lines: [] });
   } catch (e) {
     toast(Tf('Apply did not start: {m}', '套用沒有開始：{m}', { m: (e as Error).message }));
+    await reload();
   }
+}
+
+function onApplyDone(r: { version: number; resolved: string[]; questions: unknown[]; diff: Record<string, string>; errors: string[] }): void {
+  const before = S.data;
+  endRound();
+  const n = Object.keys(r.diff).length;
+  UI.side = n ? 'changes' : 'comments';
+  void reload(before).then(() => {
+    const k = r.resolved.length;
+    if (n) toast(T(`v${r.version} · applied ${k} comment${k === 1 ? '' : 's'} · ${n} change${n === 1 ? '' : 's'}`, `v${r.version} · 套用 ${k} 則評論 · ${n} 處改動`), 'ok');
+    else toast(T('The agent changed nothing and left you questions', 'agent 沒有改動，留了問題給你'));
+    if (r.questions.length) setTimeout(() => toast(T(`The agent asks ${r.questions.length} question(s) — see Comments`, `agent 有 ${r.questions.length} 個問題 — 在「評論」`)), 700);
+    if (r.errors.length) setTimeout(() => toast(Tf('A block no longer parses: {e}', '有區塊解析不了：{e}', { e: r.errors[0]! })), 1400);
+    const next = openComments().length;
+    if (next) setTimeout(() => toast(T(`${next} comment(s) wait for the next round · press ⇧A`, `還有 ${next} 則評論等下一輪 · 按 ⇧A 套用`)), 2100);
+    if (!UI.coachOff) dismissCoach();
+  });
+}
+
+function onApplyError(e: ApplyError): void {
+  endRound();
+  showApplyMsg(failureHTML(e));
+  void reload();
 }
 
 function copyFrom(btn: HTMLElement): void {
@@ -854,6 +1082,9 @@ function wire(): void {
   $('#btnAgent').onclick = () => setSide('chat');
   $('#btnExport').onclick = openExport;
   $('#btnClearMarks').onclick = clearMarks;
+  $('#applyMsg').addEventListener('click', e => {
+    if ((e.target as Element).closest('[data-msg-close]')) showApplyMsg(null);
+  });
   $('#btnHelp').onclick = e => {
     e.stopPropagation();
     toggleHelp();
@@ -1076,10 +1307,20 @@ async function boot(): Promise<void> {
     renderPane('er');
     applyZoom('er');
   });
+  if (d.apply) S.round = { ...d.apply };
   switchView(UI.view, true);
   renderAll();
+  if (S.round) tickRound();
   listen();
   if (d.config.configError) toast(Tf('specfit.json: {m}', 'specfit.json 有問題：{m}', { m: d.config.configError }));
+  if (d.config.unrestricted) {
+    const w = $('#agentWarn');
+    w.hidden = false;
+    w.innerHTML = `<span>${T(
+      'The agent command in design/specfit.json has no <code>--restricted</code>, so the agent can read and edit past the design folder. Add it, or remove agent.command to use the default.',
+      'design/specfit.json 的 agent 指令沒有 <code>--restricted</code>，agent 能讀寫設計資料夾以外的檔案。加上它，或拿掉 agent.command 用預設的指令。',
+    )}</span>`;
+  }
 }
 
 void boot();

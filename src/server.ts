@@ -10,12 +10,22 @@
 // The page is ui/main.ts bundled by Bun.build on the first request, with
 // ui/styles.css inlined. The ER layout lives in .layout.json beside design.md and
 // never in the design itself.
+//
+// POST /api/apply starts one apply round (src/agent.ts) and answers 202 at once; a
+// second one while it runs is 409 busy. The round streams over SSE: `apply:start`
+// (its comment ids), `apply:line` (the agent's output), `apply:preview` (the working
+// copy as it changes, settled and throttled, never one that newly fails to parse),
+// then `apply:done` or `apply:error`. The agent only ever writes its working copy in
+// `.apply/`, which the watcher never reads, so the round makes exactly one version:
+// its final commit. While it runs, comments can still be added (they wait for the
+// next round); edits that would change what the round started from (undo, redo, a
+// prose edit, editing or deleting one of its comments) are refused 409.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, watch } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
-import { defaultConfig, loadConfig } from './agent.ts';
+import { applyRound, defaultConfig, installCleanup, loadConfig, unrestricted, type AgentConfig, type ApplyResult } from './agent.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
@@ -28,6 +38,10 @@ const PORT_TRIES = 20;
 const DEBOUNCE_MS = 80;
 /** A change is taken once two reads this far apart agree, so a half-written file is not recorded. */
 const SETTLE_MS = 50;
+/** The working copy is read this often during a round; a preview goes out once two reads agree, so at most ~3 a second. */
+const PREVIEW_POLL_MS = 300;
+const MAX_LINE = 400;
+const KEEP_LINES = 40;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const HOST = '127.0.0.1';
 const UI_DIR = join(import.meta.dir, '..', 'ui');
@@ -120,6 +134,61 @@ function targets(v: unknown): string[] {
   return list as string[];
 }
 
+/** The CLI a command runs: `env FOO=1 claude -p` → claude. */
+const cliName = (command: string[]) => basename(command.find((w, i) => !(i === 0 && basename(w) === 'env') && !/^\w+=/.test(w)) ?? command[0] ?? '');
+
+const blockOf = (t: string) => (t.includes('#') ? t.slice(0, t.indexOf('#')) : t);
+/** `erd:core#bookings` covers `erd:core#bookings.status`; `openapi:api#postBookings` covers `…@409`. */
+const covers = (a: string, b: string) => a === b || b.startsWith(`${a}.`) || b.startsWith(`${a}@`) || a.startsWith(`${b}.`) || a.startsWith(`${b}@`);
+
+export interface ChangeGroup {
+  /** The comment the changes answer; null for changes no comment points at. */
+  src: string | null;
+  items: { target: string; kind: 'new' | 'mod' | 'del'; collateral: boolean }[];
+  /** The comment came back as a question: nothing of it changed. */
+  question?: true;
+}
+
+/**
+ * An apply version's changes, grouped by the comment they answer: a change on (or
+ * inside) a comment's target, then one in the same block, belongs to it; one in a
+ * view linked to the target is that comment's collateral (to the comment that names
+ * it, when several are linked); anything else is a group of its own. A heuristic for
+ * reading the round, not a record of what the agent meant. Null for a version that is
+ * not an apply round.
+ */
+export function groupChanges(doc: DesignDoc, before: DesignDoc | null, diff: Map<string, 'new' | 'mod' | 'del'>, note: string): ChangeGroup[] | null {
+  const m = /^apply ((?:c\d+)(?:,c\d+)*)$/.exec(note);
+  if (!m) return null;
+  const ids = m[1]!.split(',');
+  const comments = ids.map(id => doc.comments.find(c => c.id === id) ?? before?.comments.find(c => c.id === id)).filter(c => c !== undefined);
+  const groups = new Map<string | null, ChangeGroup>(comments.map(c => [c.id, { src: c.id, items: [] }]));
+  const related = (t: string) => [...relatedOf(doc, t), ...(before ? relatedOf(before, t) : [])];
+  for (const [target, kind] of diff) {
+    let src: string | null = null;
+    let collateral = true;
+    const direct = comments.find(c => c.target.some(t => covers(t, target)));
+    const sameBlock = direct ?? comments.find(c => c.target.some(t => blockOf(t) === blockOf(target)));
+    if (sameBlock) {
+      src = sameBlock.id;
+      collateral = false;
+    } else {
+      // Several comments can reach the same element through a shared table; the one that names it (409, status) wins.
+      const linked = comments.filter(c => c.target.some(t => related(t).some(r => covers(r, target))));
+      const last = target.split(/[#.@:]/).at(-1) ?? '';
+      const named = last.length > 1 ? linked.find(c => c.text.toLowerCase().includes(last.toLowerCase())) : undefined;
+      if (linked.length) src = (named ?? linked[0]!).id;
+    }
+    if (!groups.has(src)) groups.set(src, { src, items: [] });
+    groups.get(src)!.items.push({ target, kind, collateral });
+  }
+  const asked = new Set(doc.questions.map(q => q.for));
+  return [...groups.values()].flatMap(g => {
+    if (g.items.length) return [g];
+    return g.src && asked.has(g.src) ? [{ ...g, question: true as const }] : [];
+  });
+}
+
 /** The doc with prose `id`'s text replaced, or an HttpError when that would change anything else. */
 function editProse(doc: DesignDoc, id: string, input: string): string {
   const i = doc.parts.findIndex(p => p.type === 'node' && !isBlock(p.node) && p.node.id === id);
@@ -157,12 +226,31 @@ export function startServer(opts: { root: string; name: string; port?: number })
   const store = new DesignStore(dir);
   store.ensureIds();
 
-  const config = () => {
+  const config = (): AgentConfig & { configError?: string } => {
     try {
       return loadConfig(dir);
     } catch (e) {
       return { ...defaultConfig(), configError: e instanceof Error ? e.message : String(e) };
     }
+  };
+  /** What the page needs to know about the agent: its name, how to log in, and whether its command is sandboxed. */
+  const pageConfig = () => {
+    const c = config();
+    const cmd = cliName(c.agent.command);
+    return { ...c, agentName: cmd === 'claude' ? 'Claude Code' : cmd === 'codex' ? 'Codex' : cmd, unrestricted: unrestricted(c) };
+  };
+
+  // The apply round in progress, if any.
+  interface Round {
+    ids: string[];
+    at: string;
+    lines: string[];
+    poll?: ReturnType<typeof setInterval>;
+  }
+  let round: Round | null = null;
+  const roundState = () => (round ? { ids: round.ids, at: round.at, lines: round.lines } : null);
+  const notDuringRound = (what: string) => {
+    if (round) throw new HttpError(409, `the agent is applying comments; ${what} when the round ends`);
   };
 
   const layoutPath = join(dir, '.layout.json');
@@ -184,18 +272,124 @@ export function startServer(opts: { root: string; name: string; port?: number })
       const r = relatedOf(doc, t);
       if (r.length) related[t] = r;
     }
+    const diff = prev ? diffDocs(prev, doc) : new Map<string, 'new' | 'mod' | 'del'>();
     return {
       name: opts.name,
       path: `design/${opts.name}/design.md`,
       doc,
       issues: checkDoc(doc),
       version,
-      diff: prev ? diffDocs(prev, doc) : new Map(),
+      diff,
+      changes: at >= 0 ? groupChanges(doc, prev, diff, history[at]!.note) : null,
       history,
-      config: config(),
+      config: pageConfig(),
       related,
       layout: readLayout(),
+      apply: roundState(),
     };
+  };
+
+  /** The working copy as the page draws it: the doc, its issues and links, and what it changed so far. */
+  const previewOf = (base: DesignDoc, doc: DesignDoc) => {
+    const related: Record<string, string[]> = {};
+    for (const t of targetsOf(doc).keys()) {
+      const r = relatedOf(doc, t);
+      if (r.length) related[t] = r;
+    }
+    return { doc, issues: checkDoc(doc), diff: diffDocs(base, doc), related };
+  };
+  const blockKeys = (d: DesignDoc, broken: boolean) => new Set(d.nodes.filter(isBlock).filter(b => !broken || b.error).map(b => `${b.kind}:${b.id}`));
+  /**
+   * A working copy worth drawing: no block broken that parsed at the start, and no
+   * block gone. A file caught half-written fails one or the other; so does an agent
+   * midway through rewriting a block, or removing one (rare in a round). Either way
+   * the preview waits, and the round's result shows the final state.
+   */
+  const drawable = (doc: DesignDoc, base: { all: Set<string>; broken: Set<string> }) => {
+    const all = blockKeys(doc, false);
+    return [...blockKeys(doc, true)].every(b => base.broken.has(b)) && [...base.all].every(b => all.has(b));
+  };
+
+  /** Polls the working copy; a settled change that parses as well as the start did goes out as `apply:preview`. */
+  const watchWorkingCopy = (r: Round, work: string) => {
+    let sent: string;
+    let base: DesignDoc;
+    let blocks: { all: Set<string>; broken: Set<string> };
+    try {
+      sent = readFileSync(work, 'utf8');
+      base = parseDoc(sent);
+      blocks = { all: blockKeys(base, false), broken: blockKeys(base, true) };
+    } catch (e) {
+      console.error('specfit: no preview for this round:', e);
+      return;
+    }
+    let last = sent;
+    r.poll = setInterval(() => {
+      try {
+        let text: string;
+        try {
+          text = readFileSync(work, 'utf8');
+        } catch {
+          return; // mid-replace, or the round just ended
+        }
+        const settled = text === last;
+        last = text;
+        if (!settled || text === sent) return;
+        const doc = parseDoc(text);
+        if (!drawable(doc, blocks)) return;
+        sent = text;
+        if (round === r) broadcast('apply:preview', previewOf(base, doc));
+      } catch (e) {
+        console.error('specfit: preview failed:', e);
+      }
+    }, PREVIEW_POLL_MS);
+  };
+
+  const startRound = (): string[] => {
+    const cfg = config();
+    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
+    if (round) throw new HttpError(409, 'busy: a round is already running; new comments wait for the next one');
+    if (!store.read().doc.comments.some(c => c.status === 'open')) throw new HttpError(409, 'no open comment to apply');
+    installCleanup();
+    const r: Round = { ids: [], at: new Date().toISOString(), lines: [] };
+    round = r;
+    const end = (event: 'apply:done' | 'apply:error', data: unknown) => {
+      clearInterval(r.poll);
+      if (round !== r) return;
+      round = null;
+      try {
+        changed();
+      } catch (e) {
+        console.error('specfit:', e);
+      }
+      broadcast(event, data);
+    };
+    applyRound(store, cfg, {
+      onStart: (ids, work) => {
+        r.ids = ids;
+        broadcast('apply:start', { ids, at: r.at });
+        watchWorkingCopy(r, work);
+      },
+      onLine: l => {
+        const line = l.length > MAX_LINE ? `${l.slice(0, MAX_LINE)}…` : l;
+        r.lines = [...r.lines, line].slice(-KEEP_LINES);
+        broadcast('apply:line', { line });
+      },
+    })
+      .then((res: ApplyResult) => {
+        if (res.ok) {
+          end('apply:done', res);
+        } else {
+          end('apply:error', { reason: res.reason, detail: res.detail, loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), timing: res.timing });
+        }
+      })
+      .catch((e: unknown) => {
+        console.error('specfit: the apply round failed:', e);
+        end('apply:error', { reason: 'internal', detail: e instanceof Error ? e.message : String(e), loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command) });
+      });
+    // applyRound runs synchronously up to the agent's start, so the ids are known here
+    // (empty when it ended before starting one; its result then follows over SSE).
+    return r.ids;
   };
 
   // SSE clients, and the hash of design.md as last announced to them.
@@ -322,21 +516,25 @@ export function startServer(opts: { root: string; name: string; port?: number })
         const text = nonEmptyText((await body(req)).text, 'text');
         const id = decodeURIComponent(m[1]!);
         if (!store.read().doc.comments.some(c => c.id === id)) throw new HttpError(404, `no comment ${id}`);
+        if (round?.ids.includes(id)) throw new HttpError(409, `comment ${id} is being applied; edit it when the round ends`);
         store.updateComment(id, text);
         return json({ version: changed() });
       },
       DELETE: (_, m) => {
         const id = decodeURIComponent(m[1]!);
         if (!store.read().doc.comments.some(c => c.id === id)) throw new HttpError(404, `no comment ${id}`);
+        if (round?.ids.includes(id)) throw new HttpError(409, `comment ${id} is being applied; delete it when the round ends`);
         store.deleteComment(id);
         return json({ version: changed() });
       },
     }],
     [/^\/api\/undo$/, { POST: () => {
+      notDuringRound('undo');
       if (store.undo() === null) throw new HttpError(409, 'nothing to undo');
       return json({ version: changed() });
     } }],
     [/^\/api\/redo$/, { POST: () => {
+      notDuringRound('redo');
       if (store.redo() === null) throw new HttpError(409, 'nothing to redo');
       return json({ version: changed() });
     } }],
@@ -344,12 +542,13 @@ export function startServer(opts: { root: string; name: string; port?: number })
       const text = (await body(req)).text;
       if (typeof text !== 'string') throw new HttpError(400, 'text must be a string');
       const id = decodeURIComponent(m[1]!);
+      notDuringRound('edit the text');
       const cur = store.read();
       store.writeMd(editProse(cur.doc, id, text), `edit ${id}`, { expectHash: cur.hash });
       return json({ version: changed() });
     } }],
-    // Wired in Task 6 (apply) and Task 7 (import).
-    [/^\/api\/apply$/, { POST: () => fail(501, 'apply is not wired yet') }],
+    [/^\/api\/apply$/, { POST: () => json({ ids: startRound() }, 202) }],
+    // Wired in Task 7.
     [/^\/api\/import$/, { POST: () => fail(501, 'import is not wired yet') }],
   ];
 
@@ -398,6 +597,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
     async stop() {
       watcher.close();
       clearTimeout(timer);
+      clearInterval(round?.poll);
       for (const c of clients) {
         try {
           c.close();

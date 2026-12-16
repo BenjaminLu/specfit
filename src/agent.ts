@@ -24,8 +24,14 @@ import { DesignStore, insertComment, removeComment, StaleError, storeWrote } fro
 
 export type Lang = 'zh-TW' | 'zh-CN' | 'en';
 export interface AgentConfig {
-  /** The prompt is passed as the last argument; the command runs with the design dir as cwd. */
-  agent: { command: string[]; loginHint: string };
+  /**
+   * The prompt is passed as the last argument, after `extraArgs`; the command runs in
+   * the round's working dir. `extraArgs` adds flags to the command without replacing
+   * it, e.g. `["--model", "sonnet"]` or `["--settings", "/path/to/settings.json"]`
+   * (Claude's `--restricted` ignores the captain's own settings). The last flag must
+   * take exactly one value, so a variadic flag cannot swallow the prompt.
+   */
+  agent: { command: string[]; loginHint: string; extraArgs?: string[] };
   lang: Lang;
 }
 
@@ -35,8 +41,11 @@ const MAX_COMMENTS = 20;
 const MAX_PROMPT_BYTES = 200 * 1024;
 const DEFAULT_TIMEOUT_MS = 300_000;
 const DELETE_INTENT = /刪|删|delete|remove|不要|拿掉/i;
-// The brief's three phrases, plus what `claude -p` prints when its login is gone.
-const NOT_LOGGED_IN = /not logged in|login required|unauthori[sz]ed|please run \/login|invalid api key/i;
+// Only words that clearly say the CLI has no login. A 401/403 or "invalid API key"
+// can also come from settings `--restricted` ignored (Bedrock, Vertex, apiKeyHelper,
+// a model the account lacks), so those are an `agent` failure with the CLI's own text.
+// Checked against stderr and the CLI's error result only, never the agent's prose.
+const NOT_LOGGED_IN = /not logged in|login required|please run \/login|run `?codex login/i;
 
 /**
  * Claude: `--restricted` removes the shell tools, ignores user/project settings and
@@ -59,16 +68,27 @@ export function defaultConfig(agent: 'claude' | 'codex' = 'claude', lang: Lang =
   };
 }
 
-/** `design/specfit.json`, overridden by `design/<name>/specfit.json`, over the Claude default. */
+const strings = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === 'string');
+
+/** `design/specfit.json`, overridden by `design/<name>/specfit.json`, over the Claude default. Throws on a malformed file. */
 export function loadConfig(designDir: string): AgentConfig {
   let cfg = defaultConfig();
   for (const p of [join(designDir, '..', 'specfit.json'), join(designDir, 'specfit.json')]) {
     if (!existsSync(p)) continue;
     const j = JSON.parse(readFileSync(p, 'utf8')) as Partial<AgentConfig>;
-    cfg = { agent: { ...cfg.agent, ...j.agent }, lang: j.lang ?? cfg.lang };
+    const a = (j.agent ?? {}) as Partial<AgentConfig['agent']>;
+    const where = basename(join(p, '..')) === 'design' ? 'design/specfit.json' : `design/${basename(join(p, '..'))}/specfit.json`;
+    if (a.command !== undefined && (!strings(a.command) || !a.command.length || !a.command[0])) throw new Error(`${where}: agent.command must be a non-empty list of strings`);
+    if (a.extraArgs !== undefined && !strings(a.extraArgs)) throw new Error(`${where}: agent.extraArgs must be a list of strings`);
+    if (a.loginHint !== undefined && typeof a.loginHint !== 'string') throw new Error(`${where}: agent.loginHint must be a string`);
+    if (j.lang !== undefined && !['zh-TW', 'zh-CN', 'en'].includes(j.lang)) throw new Error(`${where}: lang must be zh-TW, zh-CN or en`);
+    cfg = { agent: { ...cfg.agent, ...a }, lang: j.lang ?? cfg.lang };
   }
   return cfg;
 }
+
+/** A Claude command without `--restricted` can read and edit past the round's working dir. */
+export const unrestricted = (cfg: AgentConfig) => basename(cfg.agent.command[0] ?? '') === 'claude' && !cfg.agent.command.includes('--restricted') && !(cfg.agent.extraArgs ?? []).includes('--restricted');
 
 export function skillText(skill: 'design-apply' | 'design-import'): string {
   const md = readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8');
@@ -84,6 +104,8 @@ export interface RunResult {
   missing: boolean;
   /** Readable stdout lines (stream-json events turned into text). */
   lines: string[];
+  /** What the CLI itself reported as an error (a stream-json error result), as opposed to the agent's text. */
+  errorLines: string[];
   firstByteMs: number | null;
   /** First readable line (for Claude, its first words or tool call, not a startup event). */
   firstLineMs: number | null;
@@ -92,9 +114,17 @@ export interface RunResult {
 
 // Agents run in their own process group so a timeout can kill everything they
 // started. That also means they outlive Specfit unless Specfit kills them: these
-// handlers do, on exit, SIGINT, SIGTERM and an uncaught exception. A SIGKILL of
-// Specfit cannot be caught; the agent then runs on until it ends by itself, and
-// the next round's start removes the `.apply/` it left.
+// handlers do, on exit, SIGINT, SIGTERM, an uncaught exception and an unhandled
+// rejection. A SIGKILL of Specfit cannot be caught; the agent then runs on until it
+// ends by itself, and the next round's start removes the `.apply/` it left.
+//
+// An uncaught error still ends the process (exit 1): after one, nothing says the
+// store or the round is in a state worth going on from. The server keeps that rare:
+// every request, the round itself, the watcher and the preview poll catch their own
+// errors (a 500, an `apply:error`, a log line). What does get here stops the agent's
+// whole process group first, removes the working copy, and says so on stderr, so a
+// round is never left running, or silently dropped, behind a dead server. design.md
+// is untouched: a round only writes it in its final commit.
 const liveGroups = new Set<number>();
 const liveDirs = new Set<string>();
 let cleanupInstalled = false;
@@ -112,7 +142,7 @@ function cleanupNow(): void {
   liveDirs.clear();
 }
 
-function installCleanup(): void {
+export function installCleanup(): void {
   if (cleanupInstalled) return;
   cleanupInstalled = true;
   process.on('exit', cleanupNow);
@@ -125,11 +155,15 @@ function installCleanup(): void {
     };
     process.on(sig, onSignal);
   }
-  process.on('uncaughtException', e => {
+  const fatal = (e: unknown) => {
+    const rounds = liveGroups.size;
     cleanupNow();
     console.error(e);
+    console.error(`specfit: stopped on an unexpected error${rounds ? '; the apply round in progress was stopped and design.md is unchanged' : ''}`);
     process.exit(1);
-  });
+  };
+  process.on('uncaughtException', fatal);
+  process.on('unhandledRejection', fatal);
 }
 
 /** Runs the agent with the skill text and `prompt` as its last argument, in its own process group. */
@@ -142,9 +176,10 @@ export function runAgent(opts: {
   onLine?(l: string): void;
 }): Promise<RunResult> {
   const full = `${skillText(opts.skill)}\n\n${opts.prompt}`;
-  const [cmd, ...args] = opts.config.agent.command;
+  const [cmd, ...args] = [...opts.config.agent.command, ...(opts.config.agent.extraArgs ?? [])];
   const t0 = performance.now();
   const lines: string[] = [];
+  const errorLines: string[] = [];
   let stderr = '';
   let firstByteMs: number | null = null;
   let firstLineMs: number | null = null;
@@ -156,7 +191,7 @@ export function runAgent(opts: {
     const done = (exitCode: number) => {
       clearTimeout(timer);
       clearTimeout(killTimer);
-      resolve({ ok: exitCode === 0 && !timedOut && !missing, exitCode, stderrTail: stderr.slice(-4000), timedOut, missing, lines, firstByteMs, firstLineMs, totalMs: performance.now() - t0 });
+      resolve({ ok: exitCode === 0 && !timedOut && !missing, exitCode, stderrTail: stderr.slice(-4000), timedOut, missing, lines, errorLines, firstByteMs, firstLineMs, totalMs: performance.now() - t0 });
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
@@ -182,10 +217,13 @@ export function runAgent(opts: {
       killTimer = setTimeout(() => killGroup('SIGKILL'), 1000);
     }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
-    const emit = (l: string) => {
-      firstLineMs ??= performance.now() - t0;
-      lines.push(l);
-      opts.onLine?.(l);
+    const emit = (r: { text: string[]; error: boolean }) => {
+      if (r.error) errorLines.push(...r.text);
+      for (const l of r.text) {
+        firstLineMs ??= performance.now() - t0;
+        lines.push(l);
+        opts.onLine?.(l);
+      }
     };
     let outBuf = '';
     child.stdout!.setEncoding('utf8');
@@ -194,7 +232,7 @@ export function runAgent(opts: {
       outBuf += chunk;
       let nl: number;
       while ((nl = outBuf.indexOf('\n')) >= 0) {
-        readable(outBuf.slice(0, nl)).forEach(emit);
+        emit(readable(outBuf.slice(0, nl)));
         outBuf = outBuf.slice(nl + 1);
       }
     });
@@ -216,7 +254,7 @@ export function runAgent(opts: {
       done(-1);
     });
     child.on('close', code => {
-      if (outBuf) readable(outBuf).forEach(emit);
+      if (outBuf) emit(readable(outBuf));
       if (timedOut) killGroup('SIGKILL');
       liveGroups.delete(child.pid!);
       done(code ?? -1);
@@ -225,24 +263,27 @@ export function runAgent(opts: {
 }
 
 /** One stdout line as text: Claude stream-json events become what they say or do; other lines pass through. */
-function readable(line: string): string[] {
-  if (!line.startsWith('{')) return line.trim() ? [line] : [];
+function readable(line: string): { text: string[]; error: boolean } {
+  const plain = (text: string[]) => ({ text, error: false });
+  if (!line.startsWith('{')) return plain(line.trim() ? [line] : []);
   let ev: { type?: unknown; is_error?: boolean; result?: unknown; message?: { content?: { type: string; text?: string; name?: string; input?: { file_path?: string } }[] } };
   try {
     ev = JSON.parse(line);
   } catch {
-    return [line];
+    return plain([line]);
   }
-  if (typeof ev.type !== 'string') return [line];
+  if (typeof ev.type !== 'string') return plain([line]);
   if (ev.type === 'assistant') {
-    return (ev.message?.content ?? []).flatMap(c => {
-      if (c.type === 'text') return (c.text ?? '').split('\n').filter(s => s.trim());
-      if (c.type === 'tool_use') return [`${c.name}${c.input?.file_path ? ` ${basename(c.input.file_path)}` : ''}`];
-      return [];
-    });
+    return plain(
+      (ev.message?.content ?? []).flatMap(c => {
+        if (c.type === 'text') return (c.text ?? '').split('\n').filter(s => s.trim());
+        if (c.type === 'tool_use') return [`${c.name}${c.input?.file_path ? ` ${basename(c.input.file_path)}` : ''}`];
+        return [];
+      }),
+    );
   }
-  if (ev.type === 'result' && ev.is_error) return String(ev.result ?? 'agent error').split('\n');
-  return [];
+  if (ev.type === 'result' && ev.is_error) return { text: String(ev.result ?? 'agent error').split('\n'), error: true };
+  return plain([]);
 }
 
 export type ApplyResult = (
@@ -291,7 +332,12 @@ const running = new Set<string>();
 export async function applyRound(
   store: DesignStore,
   config: AgentConfig,
-  opts: { timeoutMs?: number; onLine?(l: string): void } = {},
+  opts: {
+    timeoutMs?: number;
+    onLine?(l: string): void;
+    /** Called once the working copy is written, just before the agent starts: the round's comment ids and the working copy's path. */
+    onStart?(ids: string[], workPath: string): void;
+  } = {},
 ): Promise<ApplyResult> {
   const t0 = performance.now();
   let firstByteMs: number | null = null;
@@ -327,6 +373,7 @@ export async function applyRound(
     writeFileSync(work, workMd);
     const gitBefore = gitState(store.dir);
     const filesBefore = designFiles(store.dir);
+    opts.onStart?.(round.map(c => c.id), work);
 
     const run = await runAgent({ dir: applyDir, skill: 'design-apply', prompt: roundPrompt(round, config.lang, issues), config, timeoutMs: opts.timeoutMs, onLine: opts.onLine });
     ({ firstByteMs, firstLineMs } = run);
@@ -337,7 +384,7 @@ export async function applyRound(
     if (run.timedOut) return fail('timeout', `the agent ran past ${Math.round((opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000)} s and was stopped; design.md is unchanged`);
     const endMd = existsSync(work) ? readFileSync(work, 'utf8') : null;
     if (run.exitCode !== 0) {
-      if (NOT_LOGGED_IN.test(`${run.stderrTail}\n${run.lines.slice(-20).join('\n')}`)) return fail('notLoggedIn', `${cmd} is not logged in. Log in yourself: ${config.agent.loginHint}`);
+      if (NOT_LOGGED_IN.test(`${run.stderrTail}\n${run.errorLines.join('\n')}`)) return fail('notLoggedIn', `${cmd} is not logged in. Log in yourself: ${config.agent.loginHint}`);
       if (endMd === workMd) return fail('agent', `${cmd} exited with code ${run.exitCode}: ${lastLines(run.stderrTail || run.lines.join('\n'))}`);
     }
     if (endMd === null) return fail('contract', `the agent deleted ${WORKING_FILE}`);

@@ -5,7 +5,7 @@
 // beside an arrow's label or at an element's top-right corner.
 
 import { T, Tf } from './i18n.ts';
-import { api, fullLabel, hooks, REG, S, UI, viewName } from './state.ts';
+import { api, fullLabel, hooks, REG, S, statusOf, UI, viewName } from './state.ts';
 import { $, $$, toast } from './util.ts';
 
 /** c7 → 7 */
@@ -55,7 +55,9 @@ export function renderDots(): void {
   const iw = inner.scrollWidth;
   const counts: Record<string, number> = {};
   const items = [
-    ...S.data.doc.comments.filter(c => c.status !== 'applied').map(c => ({ id: c.id, kind: c.status === 'applying' ? 'applying' : '', label: numOf(c.id), target: c.target, text: c.text })),
+    ...S.data.doc.comments
+      .filter(c => c.status !== 'applied')
+      .map(c => ({ id: c.id, kind: { applying: 'applying', queued: 'queued', open: '', applied: '' }[statusOf(c)], label: numOf(c.id), target: c.target, text: c.text })),
     ...S.data.doc.questions.map(q => ({ id: q.id, kind: 'q', label: '?', target: q.target, text: q.text })),
   ];
   for (const c of items) {
@@ -124,7 +126,9 @@ export function renderModeBar(): void {
   const b = $('#modeBar');
   b.hidden = !UI.commenting;
   if (!UI.commenting) return;
-  b.innerHTML = `<span><b>✎ ${T('Comment mode', '評論模式')}</b> — ${T('click an element or drag over an area, write a line', '點一個元素或拖一塊區域，寫一句話')}<span class="only-key">${T(', press <kbd>Enter</kbd>', '按 <kbd>Enter</kbd>')}</span>${T('; you can keep going.', '，可以連續圈。')}</span><button class="btn sm" data-mode-exit>${T('Leave', '離開')} <kbd class="only-key">Esc</kbd></button>`;
+  b.innerHTML = `<span><b>✎ ${T('Comment mode', '評論模式')}</b> — ${T('click an element or drag over an area, write a line', '點一個元素或拖一塊區域，寫一句話')}<span class="only-key">${T(', press <kbd>Enter</kbd>', '按 <kbd>Enter</kbd>')}</span>${T('; you can keep going.', '，可以連續圈。')}${
+    S.round ? ` <span class="q">${T('The agent is applying; new comments wait for the next round.', 'agent 套用中，新評論會排進下一輪。')}</span>` : ''
+  }</span><button class="btn sm" data-mode-exit>${T('Leave', '離開')} <kbd class="only-key">Esc</kbd></button>`;
 }
 
 /* ---------- popover ---------- */
@@ -150,6 +154,10 @@ export function openPopover(targets: string[], anchor: Element, editId?: string)
   ta.value = c ? c.text : '';
   ta.classList.remove('need');
   ta.placeholder = T('What should change here? Type, or dictate', '這裡要怎麼改？打字，或用聽寫口述');
+  $('#popHint').innerHTML =
+    S.round && !c
+      ? T('The agent is applying · this one waits for the next round', '套用中 · 這則排進下一輪')
+      : `<span class="only-key">${T('Enter saves · Shift+Enter new line · Esc cancels', 'Enter 儲存 · Shift+Enter 換行 · Esc 取消')}</span>`;
   $('#popDel').hidden = !c;
   $('#popSave').textContent = c ? T('Update', '更新') : T('Save', '儲存');
   p.hidden = false;
@@ -246,6 +254,7 @@ async function saveComment(): Promise<void> {
       UI.fresh = r.comment.id;
       UI.focusComment = r.comment.id;
       UI.side = 'comments';
+      if (S.round) toast(T(`Comment #${numOf(r.comment.id)} waits for the next round`, `評論 #${numOf(r.comment.id)} 已排進下一輪`));
     }
     await hooks.reload();
   } catch (e) {
@@ -389,7 +398,7 @@ export function initCommentMode(scheduleRel: (t: string | null) => void): void {
 /** Opens the editor on a comment dot (from a click on the dot). */
 export function editFromDot(dot: HTMLElement): void {
   const c = S.data?.doc.comments.find(x => x.id === dot.dataset.cid);
-  if (!c || c.status !== 'open') return;
+  if (!c || c.status !== 'open' || statusOf(c) === 'applying') return;
   const el = c.target.map(t => findEl(curPane(), t)).find(Boolean);
   openPopover(c.target, el ?? dot, c.id);
 }

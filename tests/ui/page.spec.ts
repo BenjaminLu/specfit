@@ -1,64 +1,12 @@
 // The Specfit page against a real server on a temp copy of the fixture.
 // Run: bunx playwright test tests/ui/page.spec.ts
-import { test as base, expect, type Page } from '@playwright/test';
-import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
+import type { Page } from '@playwright/test';
+import { doc, el, expect, open, test } from './app.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-
-interface App {
-  url: string;
-  dir: string;
-  md: () => string;
-  write: (md: string) => void;
-  errors: string[];
-  /** Every request the page made to a host other than 127.0.0.1. */
-  external: string[];
-}
-
-async function serve(lang?: string): Promise<{ child: ChildProcess; url: string; dir: string }> {
-  const child = spawn('bun', [join(here, 'serve.ts'), ...(lang ? [lang] : [])], { stdio: ['pipe', 'pipe', 'inherit'] });
-  const line = await new Promise<string>((resolve, reject) => {
-    createInterface({ input: child.stdout! }).once('line', resolve);
-    child.once('exit', code => reject(new Error(`serve.ts exited ${code}`)));
-  });
-  return { child, ...(JSON.parse(line) as { url: string; dir: string }) };
-}
-
-const test = base.extend<{ lang: string | undefined; app: App }>({
-  lang: [undefined, { option: true }],
-  app: async ({ page, context, lang }, use) => {
-    const { child, url, dir } = await serve(lang);
-    const errors: string[] = [];
-    page.on('console', m => {
-      if (m.type() === 'error') errors.push(m.text());
-    });
-    page.on('pageerror', e => errors.push(String(e)));
-    const external: string[] = [];
-    page.on('request', r => {
-      const u = new URL(r.url());
-      if (u.protocol !== 'data:' && u.hostname !== '127.0.0.1') external.push(r.url());
-    });
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url });
-    const mdPath = join(dir, 'design.md');
-    await use({ url, dir, md: () => readFileSync(mdPath, 'utf8'), write: md => writeFileSync(mdPath, md), errors, external });
-    child.stdin!.end();
-    child.kill('SIGTERM');
-  },
-});
-
-async function open(page: Page, app: App, hash = 'sequence', query = '') {
-  await page.goto(`${app.url}/${query}#${hash}`);
-  await expect(page.locator('.pane.show .content')).not.toBeEmpty();
-}
-
-const el = (page: Page, target: string) => page.locator(`.pane.show [data-eid="${target}"]`);
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
-const doc = async (app: App) => (await (await fetch(`${app.url}/api/doc`)).json()) as { version: number; history: { v: number; note: string }[] };
 
 test('renders five views from the fixture; sequence shows the red ! issue on GET /classes/{id}/seats', async ({ page, app }) => {
   await open(page, app, 'sequence');

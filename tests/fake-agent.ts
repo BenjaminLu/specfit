@@ -1,12 +1,14 @@
 // A stand-in for the captain's agent CLI. Specfit runs it the way it runs `claude -p`:
-// cwd is the design dir, the prompt is the last argument. FAKE_AGENT picks the behaviour;
-// FAKE_RECORD, when set, is a file that receives the prompt.
+// cwd is the round's working dir, the prompt is the last argument. FAKE_AGENT picks the
+// behaviour; FAKE_RECORD, when set, is a file that receives the prompt, and FAKE_ARGV one
+// that receives the arguments before it.
 
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const prompt = process.argv[process.argv.length - 1]!;
 if (process.env.FAKE_RECORD) writeFileSync(process.env.FAKE_RECORD, prompt);
+if (process.env.FAKE_ARGV) writeFileSync(process.env.FAKE_ARGV, JSON.stringify(process.argv.slice(2, -1)));
 
 const file = /^File to edit: (\S+)$/m.exec(prompt)?.[1];
 const mode = process.env.FAKE_AGENT ?? 'happy';
@@ -17,6 +19,9 @@ const APPLYING = /<!-- @sf-comment id=(c\d+)[^>]*status=applying -->.*?<!-- \/@s
 const dropMarkers = (s: string) => s.replace(APPLYING, '');
 const toQuestions = (s: string) => s.replace(APPLYING, (_m, id: string) => `<!-- @sf-question for=${id} -->Which status code should a full class return?<!-- /@sf-question -->\n`);
 const editM4 = (s: string) => s.replace('app->>api: POST /bookings', 'app->>api: POST /bookings (seats checked)');
+const addStatus = (s: string) => s.replace('  created_at timestamp\n}', '  created_at timestamp\n  status varchar\n}');
+/** FAKE_STEP ms between the steps of a slow agent, so a test can watch the working copy change. */
+const step = () => Bun.sleep(Number(process.env.FAKE_STEP ?? 0));
 
 switch (mode) {
   case 'happy':
@@ -74,6 +79,41 @@ switch (mode) {
     await Bun.sleep(30_000);
     break;
   }
+  case 'two':
+    // The prototype's two comments (m4, bookings), applied in two visible steps.
+    console.log('Reading design.working.md');
+    await step();
+    write(editM4(read()));
+    console.log('Edit design.working.md: m4 checks the seats first');
+    await step();
+    write(addStatus(dropMarkers(read())));
+    console.log('Edit design.working.md: bookings.status');
+    await step();
+    console.log('collateral: openapi:api#postBookings');
+    break;
+  case 'slow-rename':
+    // A visible first step, then a contract break.
+    write(editM4(read()));
+    console.log('Edit design.working.md: m4');
+    await step();
+    write(dropMarkers(read()).replace('%% @id m4\n', '%% @id m4-renamed\n'));
+    await step();
+    break;
+  case 'half': {
+    // Leaves the file half-written for a while (cut inside a block), then finishes it.
+    const full = editM4(dropMarkers(read()));
+    const cut = full.indexOf('app->>api: POST /bookings');
+    write(full.slice(0, cut));
+    await step();
+    write(full);
+    await step();
+    break;
+  }
+  case 'says-unauthorized':
+    // Agent text about logins, and a 403 from the provider: not a missing login.
+    console.log('The API returns 401 Unauthorized when the user is not logged in.');
+    console.error('API Error: 403 Forbidden (Unauthorized for model)');
+    process.exit(1);
   case 'not-logged-in':
     console.error('Error: not logged in. Please run /login');
     process.exit(1);
