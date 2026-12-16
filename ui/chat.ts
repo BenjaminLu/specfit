@@ -1,4 +1,4 @@
-// The 對話 tab (spec §5.6), ported from the prototype's agent panel: the conversation
+// The Chat tab (spec §5.6), ported from the prototype's agent panel: the conversation
 // (`chatHTML`), the composer with the view and the selected element as chips
 // (`renderCtx`), the agent and model picker (`modelMenu`) and the suggestions. The
 // prototype's simulated answers are gone: a message goes to the server, which runs the
@@ -144,7 +144,7 @@ export function replyHTML(text: string, links: string[]): string {
       const label = REG.get(t)?.label ?? t;
       const l = quote(label);
       // The link shows the element's label, so a label the agent wrote beside it would read twice:
-      // "`flow:x#submit`（送出預約）" and "`POST /bookings`（`openapi:api#postBookings`）" both become one link.
+      // "`flow:x#submit` (Submit)" and "`POST /bookings` (`openapi:api#postBookings`)", also in full-width brackets, both become one link.
       const after = tail ? null : new RegExp(`^\\s*[（(]\\s*\`?${l}\`?\\s*[)）]`).exec(text.slice(end));
       const lead = new RegExp(`\`?${l}\`?\\s*[（(]\\s*$`).exec(before);
       const close = !tail && lead ? /^\s*[)）]/.exec(text.slice(end)) : null;

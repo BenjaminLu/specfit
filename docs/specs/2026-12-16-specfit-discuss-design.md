@@ -124,7 +124,7 @@ Anthropic's Agent SDK documentation says third-party developers may not offer cl
 
 After the v1 plan's packaging task, which is already under way: first designs in `~/Specfit` ([plan](../superpowers/plans/2026-12-16-specfit-home.md)), then Discuss ([plan](../superpowers/plans/2026-12-16-specfit-discuss.md)). Both belong to v1.
 
-A clickable version with a scripted agent is in `prototype/design-loop.html` (the Discuss tab).
+A clickable version with a scripted agent is in `prototype/index.html` (the Discuss tab).
 
 ## 8. Left to the builder
 

@@ -1,6 +1,6 @@
 # Specfit: circle, talk, and fix the design until it is right
 
-> Status: approved by the captain on 2026-12-16 (prototype: `prototype/design-loop.html`). Name: Specfit (settled by the captain on 2026-12-16). The captain's quotes are translated from Chinese.
+> Status: approved by the captain on 2026-12-16 (prototype: `prototype/index.html`). Name: Specfit (settled by the captain on 2026-12-16). The captain's quotes are translated from Chinese.
 
 ## 1. Intent and why
 

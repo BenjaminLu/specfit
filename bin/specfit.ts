@@ -46,7 +46,7 @@ keep them in another folder; --here uses design/ in the current folder instead.
                    --comments adds design-with-comments.md
   specfit import   turn a .md or .html document into a design: the text as is, then the
                    agent adds the flow, sequence, ER and API and marks what it could not
-                   tell as 待確認. The name is --name, else the document's first heading.
+                   tell as "To confirm". The name is --name, else the document's first heading.
                    --force replaces an existing design that has blocks or open comments.
                    --repo links the design to that repo first (see specfit link).
   specfit link     link a design to git repos on this machine, each with a branch (the one
@@ -221,7 +221,7 @@ async function importCommand(argv: string[]): Promise<never> {
   if (!res.ok) {
     die(`the agent stage did not finish (${res.reason}): ${res.detail}\nThe converted text is kept in ${where} (v${res.version}). To try again: specfit import ${file} --name ${prep.name}${flag}`);
   }
-  console.log(`${where} v${res.version}: ${res.blocks.length} blocks, ${res.pending} 待確認 to confirm, in ${secs} s.`);
+  console.log(`${where} v${res.version}: ${res.blocks.length} blocks, ${res.pending} to confirm, in ${secs} s.`);
   for (const e of res.errors) console.log(`  a block does not parse: ${e}`);
   if (res.outside.length) console.error(`specfit: ${outsideWarning(prep.dir, res.outside)}`);
   console.log(`Open it with: specfit ${prep.name}${flag}`);

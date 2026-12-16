@@ -1,4 +1,4 @@
-// The scripted agent of the Discuss tab: the prototype's questions (prototype/design-loop.html)
+// The scripted agent of the Discuss tab: the prototype's questions (prototype/index.html)
 // on fixtures/coffee, in the language the message asks for. It answers each message by what it
 // says, as the real one does, so a test can take the discussion anywhere.
 import type { DiscussAgent } from '../../src/discuss/controller.ts';

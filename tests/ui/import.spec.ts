@@ -56,7 +56,7 @@ test.describe('an empty design', () => {
     await expect(el(page, 'erd:core#bookings')).toBeVisible();
     await page.keyboard.press('5');
     await expect(el(page, 'openapi:api#postBookings')).toBeVisible();
-    // The 待確認 questions are open comments.
+    // The "to confirm" questions are open comments.
     await expect(page.locator('.side .tab[data-tab="comments"]')).toHaveClass(/on|active/);
     await expect(page.locator('#tcComments')).toHaveText('2');
     await expect(page.locator('#sideBody')).toContainText('待確認：名額滿了回哪個狀態碼？');

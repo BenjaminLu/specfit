@@ -23,11 +23,11 @@ if (model !== undefined && !/^[\w][\w.:/-]*$/.test(model)) throw new Error(`--mo
 const out = join(repo, `docs/measurements/2026-12-16-apply-speed${model ? `-${model}` : ''}.md`);
 
 const COMMENTS: [string, string][] = [
-  ['sequence:booking#m4', '送出前要先確認還有名額，滿了回 409'],
-  ['erd:core#bookings', '要記錄預約狀態：pending / confirmed / cancelled'],
-  ['flow:user-booking#submit', '這一步之後要寄確認信給使用者'],
-  ['openapi:api#getClasses', '查詢太頻繁時回 429'],
-  ['erd:core#classes', '這張表要加 updated_at 欄位'],
+  ['sequence:booking#m4', 'Check that seats are left before submitting; return 409 when full'],
+  ['erd:core#bookings', 'Record the booking status: pending / confirmed / cancelled'],
+  ['flow:user-booking#submit', 'Send the customer a confirmation email after this step'],
+  ['openapi:api#getClasses', 'Return 429 when queried too often'],
+  ['erd:core#classes', 'Add an updated_at column to this table'],
 ];
 const ROUNDS = [1, 2, 2, 3, 5];
 const SEATS = 'GET /classes/{id}/seats';

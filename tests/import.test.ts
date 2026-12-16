@@ -131,7 +131,7 @@ describe('conversion to Markdown', () => {
 });
 
 describe('importDocument', () => {
-  test('after the fake import agent, design.md has the four blocks and the pending 待確認 comments are open', async () => {
+  test('after the fake import agent, design.md has the four blocks and the pending "to confirm" comments are open', async () => {
     env('import');
     const r = await run(prdMd);
     if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
@@ -157,7 +157,7 @@ describe('importDocument', () => {
     expect(s.addComment(['erd:core#classes'], '再看看').id).toBe('c3');
   });
 
-  test('#2 a comment the captain adds mid-import keeps its id; the import agent 待確認 comments are numbered after it', async () => {
+  test('#2 a comment the captain adds mid-import keeps its id; the import agent\'s "to confirm" comments are numbered after it', async () => {
     env('import', { FAKE_STEP: '500' });
     const prep = prepareImport({ filename: 'prd.md', bytes: readFileSync(prdMd) }, { home: join(root, 'design'), name: 'coffee' });
     const p = importStage(prep, { config: cfg(), repo: false, timeoutMs: 10_000 });
@@ -257,7 +257,7 @@ describe('importDocument', () => {
     for (const [mode, why] of [
       ['import-rename', /was removed or renamed/],
       ['import-nothing', /added no flow, sequence, ER or API block/],
-      ['import-bad-comment', /待確認/],
+      ['import-bad-comment', /To confirm/],
       ['import-question', /question/],
     ] as const) {
       env(mode);
@@ -474,7 +474,7 @@ describe('POST /api/import and specfit import', () => {
     const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', prdMd, '--name', 'coffee'], { cwd: root, env: cliEnv(), encoding: 'utf8', timeout: 20_000 });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('design/coffee/design.md');
-    expect(r.stdout).toMatch(/2 .*待確認/);
+    expect(r.stdout).toMatch(/2 to confirm/);
     expect(existsSync(join(root, 'design', 'coffee', 'source', 'prd.md'))).toBe(true);
     const bad = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', join(root, 'x.docx')], { cwd: root, env: cliEnv(), encoding: 'utf8' });
     writeFileSync(join(root, 'x.docx'), 'PK');
@@ -544,7 +544,7 @@ describe('review: the import contract', () => {
     expect(designMd('reword')).toContain('來回好幾次才約得成。');
   });
 
-  test('I2: a 待確認 comment on an element that is not in the design → contract', async () => {
+  test('I2: a "to confirm" comment on an element that is not in the design → contract', async () => {
     env('import-bad-target');
     const r = await run(prdMd, 'target');
     expect(r.ok).toBe(false);

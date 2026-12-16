@@ -880,19 +880,19 @@ export async function editRound(
 
 /** An import may be slow (spec §5.2): a whole document to read and four blocks to write. */
 export const IMPORT_TIMEOUT_MS = 600_000;
-/** How a comment the import agent leaves starts: 待確認 in the captain's language. */
+/** How a comment the import agent leaves starts, in the captain's language. */
 export const PENDING_PREFIX: Record<Lang, string> = { 'zh-TW': '待確認：', 'zh-CN': '待确认：', en: 'To confirm: ' };
 export const PENDING_RE = /^\s*(?:待確認|待确认|to confirm)\s*[：:]/i;
 
 /**
  * The design-import agent stage (spec §5.2). The working copy is the converted
  * document, already committed as its own version, so a failed round leaves it there.
- * The agent adds the four block kinds and leaves an open 待確認 comment wherever the
+ * The agent adds the four block kinds and leaves an open "to confirm" comment wherever the
  * document does not say. Same sandbox, lock, outside-write check and stale rule as
  * apply and chat; `files` (read-only copies of the repo's schema and routes) go into
  * the working dir beside the copy. The contract: every id and marker already in the
  * document is kept, at least one block is added, every new comment is an open
- * 待確認 question with a target, and no question marker is added. New comments get
+ * "to confirm" question with a target, and no question marker is added. New comments get
  * fresh ids from `firstComment`, or past any comment the captain added during the run,
  * and the time of the commit.
  */
@@ -974,7 +974,7 @@ function importProblems(work: DesignDoc, end: DesignDoc, given: Set<string>): st
   for (const c of added) {
     const what = `the new comment "${c.text.length > 40 ? `${c.text.slice(0, 40)}…` : c.text}"`;
     if (c.status !== 'open') problems.push(`${what} must have status=open`);
-    if (!PENDING_RE.test(c.text)) problems.push(`${what} must start with 待確認：`);
+    if (!PENDING_RE.test(c.text)) problems.push(`${what} must start with "To confirm:" in the captain's language`);
     if (!c.target.length) problems.push(`${what} has no target`);
     for (const t of c.target) if (!targets.has(t)) problems.push(`${what} points at ${t}, which is not in the design`);
   }
@@ -988,7 +988,7 @@ function importProblems(work: DesignDoc, end: DesignDoc, given: Set<string>): st
   const qkey = (q: Question) => `${q.id}|${q.for}|${q.text}`;
   const endQ = new Set(end.questions.map(qkey));
   for (const q of work.questions) if (!endQ.has(qkey(q))) problems.push(`question ${q.id || `for ${q.for}`} was changed or removed`);
-  if (end.questions.length > work.questions.length) problems.push('a question marker was added; leave a 待確認 comment instead');
+  if (end.questions.length > work.questions.length) problems.push('a question marker was added; leave a "to confirm" comment instead');
   const blocks = (d: DesignDoc) => new Set(d.nodes.filter(isBlock).map(b => `${b.kind}:${b.id}`));
   const before = blocks(work);
   if (![...blocks(end)].some(b => !before.has(b))) problems.push('the agent added no flow, sequence, ER or API block');

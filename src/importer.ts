@@ -6,7 +6,7 @@
 //    file there is never rewritten, and a changed file under the same name is kept
 //    beside it. The Markdown, with ids, becomes a version of design.md on its own.
 // 2. The design-import agent stage (src/agent.ts importRound): the agent adds the four
-//    block kinds and leaves an open 待確認 comment wherever the document does not say.
+//    block kinds and leaves an open "to confirm" comment wherever the document does not say.
 //    When the design sits in a git repo, the agent also gets read-only copies of the
 //    repo's schema, migrations, routes and API description, and marks what it derived
 //    from them. A failed stage leaves the converted text.
@@ -226,7 +226,7 @@ export function toMarkdown(filename: string, bytes: Uint8Array): string {
  * A design name from a heading or a file name: letters (CJK included), digits, `_`,
  * `.` and `-`; every run of anything else (whitespace, slashes, punctuation) becomes
  * one `-`. At most 60 characters, and never starting or ending with `-` or `.`.
- * `"咖啡手沖課程預約 PRD"` → `咖啡手沖課程預約-PRD`. Empty when nothing is left.
+ * Whitespace becomes `-`, and Chinese characters stay. Empty when nothing is left.
  */
 export function slugName(text: string): string {
   const s = text
@@ -509,7 +509,7 @@ export type ImportResult =
       ok: true;
       name: string;
       version: number;
-      /** Open 待確認 comments in the design. */
+      /** Open "to confirm" comments in the design. */
       pending: number;
       /** The blocks in the design, as `kind:id`. */
       blocks: string[];
