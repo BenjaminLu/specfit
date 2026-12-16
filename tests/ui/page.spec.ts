@@ -36,8 +36,9 @@ test('no request leaves 127.0.0.1 in any of the five views, and the bundled font
     await expect(page.locator('.pane.show .content')).not.toBeEmpty();
   }
   await page.evaluate(() => document.fonts.ready);
-  for (const font of ['500 14px Geist', '500 12px "Geist Mono"', '500 20px Newsreader']) {
-    expect(await page.evaluate(f => document.fonts.check(f) && [...document.fonts].some(x => x.status === 'loaded' && f.includes(x.family.replace(/"/g, ''))), font)).toBe(true);
+  // The family compared whole: "Geist Mono" is not "Geist".
+  for (const [font, family] of [['500 14px Geist', 'Geist'], ['500 12px "Geist Mono"', 'Geist Mono'], ['500 20px Newsreader', 'Newsreader']] as const) {
+    expect(await page.evaluate(([f, fam]) => document.fonts.check(f) && [...document.fonts].some(x => x.status === 'loaded' && x.family.replace(/"/g, '') === fam), [font, family] as const), family).toBe(true);
   }
   expect(app.external).toEqual([]);
 });
@@ -56,10 +57,16 @@ test('a comment on the missing-operation placeholder is one plain token in desig
   expect(target).not.toMatch(/[%\s]/);
   await page.reload();
   await expect(page.locator('.pane.show .cdot')).toHaveCount(1);
-  const dot = (await page.locator('.pane.show .cdot').boundingBox())!;
-  const box = (await el(page, 'openapi:api#missing:GET:/classes/{id}/seats').boundingBox())!;
-  expect(dot.y + dot.height / 2).toBeGreaterThanOrEqual(box.y - 12);
-  expect(dot.y + dot.height / 2).toBeLessThanOrEqual(box.y + box.height);
+  // The dot is placed after layout settles (fonts, the overlay's frame): read both boxes until it sits on the element.
+  await expect
+    .poll(async () => {
+      const dot = await page.locator('.pane.show .cdot').boundingBox();
+      const box = await el(page, 'openapi:api#missing:GET:/classes/{id}/seats').boundingBox();
+      if (!dot || !box) return false;
+      const y = dot.y + dot.height / 2;
+      return y >= box.y - 12 && y <= box.y + box.height;
+    })
+    .toBe(true);
 });
 
 test('the request body says the signature covers the compact JSON in the curl', async ({ page, app }) => {
