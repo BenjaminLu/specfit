@@ -61,7 +61,7 @@ describe('end to end', () => {
     mkdirSync(design(), { recursive: true });
     useFake('import');
     const imp = spawnSync(process.execPath, [bin, 'import', prd, '--name', 'coffee', '--here'], { cwd: root, env, encoding: 'utf8', timeout: 20_000 });
-    expect(imp.stderr + imp.stdout).toContain('2 待確認');
+    expect(imp.stderr + imp.stdout).toContain('2 to confirm');
     expect(imp.status).toBe(0);
     expect(existsSync(design('coffee', 'source', 'prd.md'))).toBe(true);
     expect(md()).toContain('```sequence id=booking');
@@ -126,7 +126,7 @@ describe('end to end', () => {
       expect(c.status).toBe(201);
       expect(md()).toContain('target="sequence:booking#m1"');
 
-      // 4. apply: the two 待確認 and the new comment, in one round
+      // 4. apply: the two "to confirm" and the new comment, in one round
       useFake('replace', {
         FAKE_EDITS: JSON.stringify([
           ['user->>api: POST /bookings', 'user->>api: POST /bookings (seats checked)'],

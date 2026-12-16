@@ -1,6 +1,6 @@
-// The right-hand panel, ported from the prototype: 討論 (ui/discuss.ts), 對話 (the agent chat, ui/chat.ts;
-// open on load), 評論 (the comments in design.md, editable; during a round, its comments are
-// applying and new ones wait for the next) and 本輪改動 (what the current version
+// The right-hand panel, ported from the prototype: Discuss (ui/discuss.ts), Chat (the agent chat, ui/chat.ts;
+// open on load), Comments (the comments in design.md, editable; during a round, its comments are
+// applying and new ones wait for the next) and Changes (what the current version
 // changed against the one before, grouped by comment after an apply round, with undo /
 // redo through the server).
 

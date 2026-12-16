@@ -23,8 +23,8 @@ other file, here or anywhere else. Do not run commands and do not fetch anything
 replacements or insertions, and stop.
 
 - Keep every heading and paragraph, and every `<!-- @id … -->` line above one, exactly as it is: do not reword, fix
-  or reformat the imported text, even where it is wrong or contradicts itself (ask with 待確認 instead). Add blocks after the
-  paragraph they illustrate; when nothing fits, add them at the end under a `## 設計` heading (or the captain's language).
+  or reformat the imported text, even where it is wrong or contradicts itself (ask with a "To confirm" comment instead). Add blocks after the
+  paragraph they illustrate; when nothing fits, add them at the end under a `## Design` heading, in the captain's language.
 - Leave every `@sf-comment` and `@sf-question` marker that is already in the file exactly as it is.
 
 ## The four blocks
@@ -46,16 +46,15 @@ Add one block of each kind, each with a short id that is unique in the file:
 Keep the views consistent: every `%% @api` matches an operation in the `openapi` block, and every field an operation
 reads or writes is in the `erd` block.
 
-## Where you cannot tell: 待確認
+## Where you cannot tell: "To confirm"
 
 Never guess. When the document does not say something a block needs (a status code, a field type, who calls what, what
 happens when it fails), write the element as far as the document goes, and leave a comment marker right after the
 block or paragraph it belongs to, on its own line:
 
-    <!-- @sf-comment id=c1 target="<target>" at=0 status=open -->待確認：<one short question><!-- /@sf-comment -->
+    <!-- @sf-comment id=c1 target="<target>" at=0 status=open --><prefix><one short question><!-- /@sf-comment -->
 
-- The text starts with `待確認：` (`待确认：` when the captain's language is Simplified Chinese, `To confirm: ` when it is
-  English), followed by one short question in the captain's language, named in the prompt.
+- The text starts with the prefix the prompt gives (`To confirm: ` in English), followed by one short question in the captain's language, named in the prompt.
 - `target` is the closest element, and it must exist in the file when you are done, written `<kind>:<blockId>#<elementId>`: `prose:doc#<id>` for a heading or paragraph
   (its `<!-- @id -->`), `flow:<block>#<node>`, `sequence:<block>#<id>`, `erd:<block>#<table>` or
   `#<table>.<field>`, `openapi:<block>#<operationId>` or `#<operationId>@<status>`.
@@ -77,4 +76,4 @@ for that the code does not have yet get no mark; with no files under `repo/`, ma
 
 ## The end of your reply
 
-Say in one or two sentences what you added and how many 待確認 comments you left.
+Say in one or two sentences what you added and how many "To confirm" comments you left.

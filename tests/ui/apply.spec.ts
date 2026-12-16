@@ -119,7 +119,7 @@ test('after the round: mint / amber marks, the changes tab grouped by comment, a
   await page.keyboard.press('Shift+A');
   await roundOver(page);
 
-  // the chat tab (open on load) keeps the round in the conversation; 本輪改動 groups it by comment
+  // the chat tab (open on load) keeps the round in the conversation; the Changes tab groups it by comment
   await expect(page.locator('.tab[data-tab="chat"]')).toHaveClass(/active/);
   await page.locator('.tab[data-tab="changes"]').click();
   await expect(el(page, 'sequence:booking#m4')).toHaveClass(/st-mod/);

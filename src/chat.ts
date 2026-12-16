@@ -9,7 +9,7 @@
 // `<design>/.chat/<conversation>.jsonl`: every message and reply, and every
 // apply round too (the conversation is the record of what was done). It stays on this
 // machine: nothing reads it but the page and the next prompt; never design.md, an
-// export or a handoff. 新對話 starts a new file; the newest file is the current one.
+// export or a handoff. New chat starts a new file; the newest file is the current one.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

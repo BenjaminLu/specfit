@@ -29,7 +29,7 @@ const dropMarkers = (s: string) => s.replace(APPLYING, '');
 const toQuestions = (s: string) => s.replace(APPLYING, (_m, id: string) => `<!-- @sf-question for=${id} -->Which status code should a full class return?<!-- /@sf-question -->\n`);
 const editM4 = (s: string) => s.replace('app->>api: POST /bookings', 'app->>api: POST /bookings (seats checked)');
 const addStatus = (s: string) => s.replace('  created_at timestamp\n}', '  created_at timestamp\n  status varchar\n}');
-/** What the fake design-import stage adds: the four block kinds and two 待確認 comments. */
+/** What the fake design-import stage adds: the four block kinds and two "to confirm" comments. */
 const IMPORT_BLOCKS = `\`\`\`flow id=booking-flow
 flowchart LR
   browse([瀏覽課程])
@@ -288,7 +288,7 @@ switch (mode) {
     break;
   }
   case 'import': {
-    // The design-import stage: four blocks after the converted text, two 待確認 comments. FAKE_STEP slows it down.
+    // The design-import stage: four blocks after the converted text, two "to confirm" comments. FAKE_STEP slows it down.
     console.log('Read design.working.md');
     await step();
     write(`${read().replace(/\n*$/, '\n')}\n${IMPORT_BLOCKS}`);

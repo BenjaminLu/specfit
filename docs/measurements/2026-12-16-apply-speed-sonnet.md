@@ -1,13 +1,13 @@
 # Apply speed, 2026-12-16
 
 Real apply rounds through Claude Code (model: sonnet) on fresh copies of `fixtures/coffee/`, run by `bun scripts/measure-apply.ts`.
-Each round with n comments uses the first n of these, in this order:
+Each round with n comments uses the first n of these, in this order (the rounds used them in Traditional Chinese; translated here):
 
-- `sequence:booking#m4`: 送出前要先確認還有名額，滿了回 409
-- `erd:core#bookings`: 要記錄預約狀態：pending / confirmed / cancelled
-- `flow:user-booking#submit`: 這一步之後要寄確認信給使用者
-- `openapi:api#getClasses`: 查詢太頻繁時回 429
-- `erd:core#classes`: 這張表要加 updated_at 欄位
+- `sequence:booking#m4`: Check that seats are left before submitting; return 409 when full
+- `erd:core#bookings`: Record the booking status: pending / confirmed / cancelled
+- `flow:user-booking#submit`: Send the customer a confirmation email after this step
+- `openapi:api#getClasses`: Return 429 when queried too often
+- `erd:core#classes`: Add an updated_at column to this table
 
 Times run from spawning the agent. "Validation" is Specfit's contract check of the agent's edit. "Seats issue fixed" is
 whether the fixture's red `GET /classes/{id}/seats` inconsistency is gone afterwards (only asked when the m4 comment was in the

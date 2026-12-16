@@ -1,5 +1,5 @@
-// The Specfit page: design.md as five views (原文, 流程, Sequence, ER, API), ported
-// from prototype/design-loop.html onto the real model. The server owns every write;
+// The Specfit page: design.md as five views (Prose, Flow, Sequence, ER, API), ported
+// from prototype/index.html onto the real model. The server owns every write;
 // the page asks it (comments, prose edits, undo / redo, layout, apply) and redraws when
 // the file watcher says design.md changed, keeping the view and the scroll position.
 //

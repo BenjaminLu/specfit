@@ -86,7 +86,7 @@ test('home: default, override, here', () => {
   - `moveNested`: `design/coffee` moves with its `.history` and `.chat`. When `coffee` already exists at the top, both stay where they are and `[]` is returned.
 - [ ] **Step 2: Failing Playwright test `home`**: open `/`, see both titles with their open-comment counts, click one and land on `/d/<name>/`, click the mark and return. New with a taken name shows the error beside the field. The language chosen in a design holds on the home page.
 - [ ] **Step 3: Run both.** Expected: FAIL.
-- [ ] **Step 4: Implement.** The home page has the list, New, Import (it creates the design, then uses the existing import), and one dismissible line: `Your designs are in {home}. Nothing backs this folder up.` / `設計都放在 {home}，這個資料夾沒有備份。`
+- [ ] **Step 4: Implement.** The home page has the list, New, Import (it creates the design, then uses the existing import), and one dismissible line: `Your designs are in {home}. Nothing backs this folder up.` (and its translation)
 - [ ] **Step 5: CLI.** `specfit` opens the home page and `specfit <name>` opens that design. When `/api/ping` on the default port reports the same home, open that server instead of starting another. Test: `a second specfit reuses the first`, with `tests/server-child.ts`.
 - [ ] **Step 6: Run** `bun test && bunx playwright test`. Expected: PASS.
 - [ ] **Step 7: Commit** `feat: home page listing every design`

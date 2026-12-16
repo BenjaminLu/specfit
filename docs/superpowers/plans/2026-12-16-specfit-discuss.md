@@ -169,7 +169,7 @@ export function checkDrafts(ds: Draft[], noChange: { decision: string; reason: s
   - A typed answer, the focus and the scroll position survive an SSE update.
   - `absent` shows what will be installed, its size and one button; `noCli` shows the install and login commands.
   - A turn that ends in text alone shows the text with Continue and Turn into comments.
-  - A question whose element was deleted shows `no longer in the design` / `設計裡已經沒有了` instead of a link.
+  - A question whose element was deleted shows `no longer in the design` (and its translation) instead of a link.
   - At 390 px wide nothing scrolls sideways, and all four tab labels can be reached in English.
 - [ ] **Step 2: Run** `bunx playwright test discuss`. Expected: FAIL.
 - [ ] **Step 3: Implement**, porting the markup, styles and copy from the prototype. Chat stays the tab open on load.

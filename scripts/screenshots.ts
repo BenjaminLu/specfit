@@ -1,6 +1,7 @@
 // The README's pictures: screenshots of the built page on fixtures/coffee-en, taken with
 // Playwright's Chromium. Every agent round runs tests/fake-agent.ts (through
-// tests/bin/claude, so the page shows Claude Code); the real agent never runs.
+// tests/bin/claude, so the page shows Claude Code), and the discussion is tests/ui/discuss-agent.ts;
+// the real agent never runs.
 // Writes docs/images/*.webp (cwebp must be on PATH).
 //
 //   bun scripts/screenshots.ts
@@ -11,6 +12,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer } from '../src/server.ts';
+import { discussAgent } from '../tests/ui/discuss-agent.ts';
 
 const repo = join(import.meta.dir, '..');
 const outDir = join(repo, 'docs/images');
@@ -33,7 +35,7 @@ useFake('happy');
 
 const browser = await chromium.launch();
 process.env.HOME = root; // after the launch: Playwright finds its browsers under the real one
-const server = startServer({ home, name: 'coffee', port: 0 });
+const server = startServer({ home, name: 'coffee', port: 0, discuss: discussAgent() });
 mkdirSync(outDir, { recursive: true });
 
 async function shot(page: Page, name: string) {
@@ -83,14 +85,27 @@ try {
   let page = await open('light', 'sequence');
   await shot(page, 'sequence');
 
-  // 2. The API view, with the signing card open.
+  // 2. Discuss: the first question, with the part it is about lit up; then the same with the middle maximised.
+  await page.keyboard.press('d');
+  await page.locator('.chat-empty [data-disc="start"], [data-disc="start"]').first().click();
+  await page.locator('#sideBody [role="radio"]').first().click();
+  await shot(page, 'discuss');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('f');
+  await page.locator('#app.max').waitFor();
+  await shot(page, 'maximised');
+  await page.keyboard.press('f');
+  await page.context().close();
+  page = await open('light', 'sequence');
+
+  // 3. The API view, with the signing card open.
   await page.keyboard.press('5');
   await page.locator('.pane.show .op.auth').first().scrollIntoViewIfNeeded();
   await page.locator('.pane.show [data-sig-out]').first().waitFor();
   await page.waitForFunction(() => !!document.querySelector('.pane.show [data-sig-out]')?.textContent);
   await shot(page, 'api');
 
-  // 3. Comment mode: a comment already left (its dot), and a message circled with the note being written.
+  // 4. Comment mode: a comment already left (its dot), and a message circled with the note being written.
   await page.keyboard.press('3');
   expect201(await post(page, 'api/comments', { target: 'sequence:booking#m1', text: 'Show the seats left on this screen' }));
   expect201(await post(page, 'api/comments', { target: 'erd:core#bookings', text: 'Keep a status: pending / confirmed / cancelled' }));
@@ -105,7 +120,7 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
-  // 4. An apply round with the fake agent, then the changes it made.
+  // 5. An apply round with the fake agent, then the changes it made.
   useFake('two', { FAKE_STEP: '300' });
   await page.waitForTimeout(600);
   expect201(await post(page, 'api/comments', { target: 'sequence:booking#m4', text: 'Check the seats before booking; answer 409 when the class is full' }));
@@ -118,7 +133,7 @@ try {
   await page.locator('.tab[data-tab="changes"]').click();
   await shot(page, 'changes');
 
-  // 5. The chat, in a new conversation, answering a question about the selected message.
+  // 6. The chat, in a new conversation, answering a question about the selected message.
   useFake('replace', {
     FAKE_SAY:
       'It goes to `openapi:api#postBookings`, which now checks the seats first. When the class is full it answers 409 and the app asks for another time; nothing is written to `erd:core#bookings`.',
@@ -135,7 +150,7 @@ try {
   await shot(page, 'chat');
   await page.context().close();
 
-  // 6. The same design in the dark theme, with the round's changes marked.
+  // 7. The same design in the dark theme, with the round's changes marked.
   page = await open('dark', 'sequence');
   await page.locator('.tab[data-tab="changes"]').click();
   await shot(page, 'dark');

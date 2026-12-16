@@ -1,8 +1,8 @@
-// The 討論 tab, ported from the prototype: the agent asks about what the design leaves open,
+// The Discuss tab, ported from the prototype: the agent asks about what the design leaves open,
 // round by round (`discussHTML`, with its buttons in `discussFootHTML`), and the decisions
 // become comment drafts. The server owns the discussion (`S.disc`, GET api/discuss and the
 // `discuss` event); what the person has picked or typed and not sent yet is kept here, by
-// question, so a redraw never loses it. Nothing here changes the design before 加入.
+// question, so a redraw never loses it. Nothing here changes the design before Add.
 //
 // While the middle has the whole window (UI.max), the question at hand is in a strip under it
 // (`renderStrip`): another drawing of the same state, with the same handlers.

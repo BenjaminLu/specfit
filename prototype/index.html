@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>try{var l=localStorage.getItem('specfit-lang')||navigator.language;if(/^zh/i.test(l))location.replace((/tw|hk|mo|hant/i.test(l)?'index.zh-TW.html':'index.zh-CN.html')+location.hash)}catch(e){}</script><style>/* same reset as the host: */ body{margin:0;font:14px system-ui} img{max-width:100%} [hidden]{display:none!important}</style></head><body><title>Specfit</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><style>/* same reset as the host: */ body{margin:0;font:14px system-ui} img{max-width:100%} [hidden]{display:none!important}</style></head><body><title>Specfit</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 @import url("https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&family=Newsreader:opsz,wght@6..72,400..600&display=swap");
@@ -761,7 +761,7 @@ details.ddl{margin-bottom:14px}details.ddl summary{cursor:pointer;color:var(--fg
       <button class="btn primary" id="btnApply" title="Give every open comment to the agent in one round (⇧A)"><span class="bl">Apply</span> <span class="count" id="applyCount"></span> <kbd>⇧A</kbd></button>
       <button class="btn" id="btnExport" title="Export (E)">Export <kbd>E</kbd></button>
       <button class="btn icon" id="btnHelp" aria-label="Shortcuts and help" title="Shortcuts and help (?)">?</button>
-      <select class="btn" id="lang" aria-label="Language" onchange="try{localStorage.setItem('specfit-lang',this.value)}catch(e){}location.href=this.selectedOptions[0].dataset.page+location.hash"><option value="en" data-page="index.html" selected>English</option><option value="zh-TW" data-page="index.zh-TW.html">&#32321;&#39636;&#20013;&#25991;</option><option value="zh-CN" data-page="index.zh-CN.html">&#31616;&#20307;&#20013;&#25991;</option></select><button class="btn icon" id="btnTheme" aria-label="Light or dark" title="Light or dark"><span class="th th-l" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg></span><span class="th th-d" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg></span></button>
+      <button class="btn icon" id="btnTheme" aria-label="Light or dark" title="Light or dark"><span class="th th-l" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg></span><span class="th th-d" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg></span></button>
     </div>
   </header>
 
@@ -3114,4 +3114,4 @@ switchView(UI.view, true);
 renderAll();
 window.__dl = { S: () => S, UI, past: () => past, future: () => future };
 </script>
-<style>#lang{appearance:none;font:inherit;font-weight:500;color:inherit;cursor:pointer;padding-right:26px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:4px 4px;background-position:calc(100% - 15px) 55%,calc(100% - 11px) 55%;background-repeat:no-repeat}</style></body></html>
+</body></html>
