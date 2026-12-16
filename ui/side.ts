@@ -1,0 +1,204 @@
+// The right-hand panel, ported from the prototype: 對話 (a stub until the agent chat
+// arrives), 評論 (the comments in design.md, editable) and 本輪改動 (what the current
+// version changed against the one before, with undo / redo through the server).
+
+import type { Comment } from '../src/model.ts';
+import { deleteComment, findEl, fromServer, numOf, showHoverOn, curPane, hideHover, popOpen, targetLabel, updateComment } from './comment-mode.ts';
+import { T } from './i18n.ts';
+import { api, fullLabel, hooks, noteText, S, UI } from './state.ts';
+import { $, $$, esc, toast, trunc } from './util.ts';
+
+export function setSide(t: typeof UI.side): void {
+  UI.side = t;
+  renderSide();
+}
+
+const hm = (at: string) => /T(\d\d:\d\d)/.exec(at)?.[1] ?? at;
+
+function cardHTML(c: Comment): string {
+  const targets = c.target.map(fromServer);
+  const label = targets.length ? targetLabel(targets) : T('(no element)', '（沒有元素）');
+  const pill = {
+    open: `<span class="pill open">${T('To apply', '待套用')}</span>`,
+    applying: `<span class="pill">${T('Applying…', '套用中…')}</span>`,
+    applied: `<span class="pill">${T('Applied', '已套用')}</span>`,
+  }[c.status];
+  return `<div class="card${UI.focusComment === c.id ? ' focus' : ''}" data-cid="${esc(c.id)}"><div class="card-h"><span class="num${c.status === 'applied' ? ' done' : ''}">${esc(numOf(c.id))}</span><span class="tgt" title="${esc(label)}">${esc(label)}</span></div>
+    <div class="card-t" data-text="${esc(c.id)}">${esc(c.text)}</div>
+    <div class="card-f">${pill}<span>${esc(hm(c.at))}</span><span class="sp"></span>${
+      c.status === 'open' ? `<button class="lnk" data-edit="${esc(c.id)}">${T('Edit', '編輯')}</button><button class="lnk" data-del="${esc(c.id)}">${T('Delete', '刪除')}</button>` : ''
+    }</div></div>`;
+}
+
+function commentsHTML(): string {
+  const doc = S.data?.doc;
+  if (!doc) return '';
+  const live = doc.comments.filter(c => c.status !== 'applied');
+  const done = doc.comments.filter(c => c.status === 'applied');
+  let s = '';
+  if (doc.questions.length) {
+    s += `<div class="sec-h">${T('The agent asks', 'agent 的問題')} · ${doc.questions.length}</div>`;
+    s += doc.questions
+      .map(q => {
+        const label = q.target.length ? targetLabel(q.target.map(fromServer)) : '';
+        const of = doc.comments.find(c => c.id === q.for);
+        return `<div class="card qcard" data-cid="${esc(q.id)}" data-qtarget="${esc(q.target[0] ? fromServer(q.target[0]) : '')}"><div class="card-h"><span class="num q">?</span><span class="tgt" title="${esc(label)}">${esc(label)}</span></div><div class="qh">${T('A question from the agent (nothing changed)', 'agent 的問題（沒有改動）')}</div><div class="card-t">${esc(q.text)}</div>${
+          of ? `<div class="card-f">${T(`Your comment #${numOf(of.id)}:`, `你的評論 #${numOf(of.id)}：`)}「${esc(trunc(of.text, 26))}」</div>` : ''
+        }</div>`;
+      })
+      .join('');
+  }
+  if (!live.length && !doc.questions.length) {
+    s += `<div class="empty-note">${done.length ? T('Every comment so far is applied ✓<br>', '這一輪的評論都套用了 ✓<br>') : ''}${T('Press <kbd>C</kbd>, click an element or drag over an area,<br>and leave a line.', '按 <kbd>C</kbd>，點一個元素或拖一塊區域，<br>留一句話。')}</div>`;
+  } else {
+    const groups = (
+      [
+        ['applying', T('The agent is applying', 'agent 套用中')],
+        ['open', T('To apply', '待套用')],
+      ] as const
+    )
+      .map(([st, h]) => [h, live.filter(c => c.status === st)] as const)
+      .filter(g => g[1].length);
+    for (const [h, list] of groups) {
+      if (groups.length > 1 || doc.questions.length) s += `<div class="sec-h">${h} · ${list.length}</div>`;
+      s += list.map(cardHTML).join('');
+    }
+  }
+  if (done.length) s += `<details class="applied"><summary>${T(`${done.length} applied ▸`, `已套用 ${done.length} 則 ▸`)}</summary>${done.map(cardHTML).join('')}</details>`;
+  return s;
+}
+
+const KIND = () => ({ new: T('Added', '新增'), mod: T('Changed', '修改'), del: T('Removed', '刪除') });
+
+function changesHTML(): string {
+  const d = S.data;
+  if (!d) return '';
+  const i = d.history.findIndex(h => h.v === d.version);
+  const prev = i > 0 ? d.history[i - 1] : undefined;
+  const next = i >= 0 && i < d.history.length - 1 ? d.history[i + 1] : undefined;
+  const entries = Object.entries(d.diff);
+  const buttons = `${prev ? `<button class="btn sm" data-act="undo">${T(`Undo v${d.version}`, `撤銷 v${d.version}`)} <kbd>Z</kbd></button>` : ''}${
+    next ? `<button class="btn sm" data-act="redo">${T(`Redo v${next.v}`, `重做 v${next.v}`)} <kbd>⇧Z</kbd></button>` : ''
+  }`;
+  if (!prev) return `<div class="empty-note">${T('This is the first version.<br>What the next one changes shows here.', '這是第一版。<br>下一版改了什麼會列在這裡。')}${next ? `<br><br>${buttons}` : ''}</div>`;
+  let s = `<div class="ch-head"><b>v${prev.v} → v${d.version}</b><span class="muted small">${esc(T(`${entries.length} changes`, `${entries.length} 處改動`))}</span><span class="sp"></span>${buttons}</div>`;
+  s += `<div class="ch-src"><span>${esc(noteText(d.history[i]!.note))}</span></div>`;
+  if (!entries.length) return `${s}<div class="empty-note">${T('No element changed in this version<br>(a comment or a layout-only edit).', '這一版沒有改到元素<br>（只有評論或排版）。')}</div>`;
+  if (UI.marksCleared === d.version) s += `<div class="ch-cleared">${T('The marks on the diagrams are cleared; the items below still jump there.', '圖上的標示已清除；點下面的項目仍會跳過去並閃一下。')}</div>`;
+  const order = { new: 0, mod: 1, del: 2 } as const;
+  s += entries
+    .sort((a, b) => order[a[1]] - order[b[1]])
+    .map(([t, k], n) => {
+      const label = fullLabel(t);
+      return `<button class="ch ${k}" data-jump="${esc(t)}" data-kind="${k}" style="animation-delay:${n * 40}ms"><span class="bar2"></span><span class="k">${KIND()[k]}</span><span class="w" title="${esc(label)}">${esc(label)}</span></button>`;
+    })
+    .join('');
+  return s;
+}
+
+function chatHTML(): string {
+  return `<div class="chat-stub"><b>${T('Chat with your agent comes next', '和 agent 對話，下一步加入')}</b>${T(
+    'Soon you will click an element and just say what to change. For now, press <kbd>C</kbd> to circle elements and leave comments.',
+    '之後點一下圖上的元素，直接說要改什麼就好。現在先按 <kbd>C</kbd> 圈元素留評論。',
+  )}</div>`;
+}
+
+export function renderSide(): void {
+  $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === UI.side));
+  const doc = S.data?.doc;
+  $('#tcComments').textContent = String((doc?.comments.filter(c => c.status !== 'applied').length ?? 0) + (doc?.questions.length ?? 0));
+  $('#tcChanges').textContent = String(Object.keys(S.data?.diff ?? {}).length);
+  $('.side').classList.toggle('chat', UI.side === 'chat');
+  $('#btnAgent').classList.toggle('on', UI.side === 'chat');
+  $('#sideBody').innerHTML = UI.side === 'chat' ? chatHTML() : UI.side === 'comments' ? commentsHTML() : changesHTML();
+}
+
+export function focusCard(id: string): void {
+  const card = $(`.card[data-cid="${CSS.escape(id)}"]`);
+  if (card && !matchMedia('(max-width: 860px)').matches) card.scrollIntoView({ block: 'nearest' });
+}
+
+export async function undo(): Promise<void> {
+  if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));
+  try {
+    const r = await api<{ version: number }>('POST', '/api/undo');
+    toast(T(`Undone · back to v${r.version}`, `已撤銷 · 回到 v${r.version}`));
+    await hooks.reload();
+  } catch {
+    toast(T('Nothing to undo', '沒有可以撤銷的'));
+  }
+}
+
+export async function redo(): Promise<void> {
+  if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));
+  try {
+    const r = await api<{ version: number }>('POST', '/api/redo');
+    toast(T(`Redone · v${r.version}`, `已重做 · v${r.version}`));
+    await hooks.reload();
+  } catch {
+    toast(T('Nothing to redo', '沒有可以重做的'));
+  }
+}
+
+export function initSide(): void {
+  $$('.tab').forEach(t => (t.onclick = () => setSide(t.dataset.tab as typeof UI.side)));
+  const body = $('#sideBody');
+  body.addEventListener('click', e => {
+    const target = e.target as Element;
+    const act = target.closest<HTMLElement>('[data-act]');
+    if (act) return void (act.dataset.act === 'undo' ? undo() : redo());
+    const del = target.closest<HTMLElement>('[data-del]');
+    if (del) return void deleteComment(del.dataset.del!);
+    const ed = target.closest<HTMLElement>('[data-edit]');
+    if (ed) {
+      const c = S.data?.doc.comments.find(x => x.id === ed.dataset.edit);
+      const box = $(`[data-text="${CSS.escape(ed.dataset.edit!)}"]`, body);
+      if (!c || !box) return;
+      box.innerHTML = `<input class="edit-in" value="${esc(c.text)}" aria-label="${esc(T(`Edit comment #${numOf(c.id)}`, `編輯評論 #${numOf(c.id)}`))}">`;
+      const inp = $<HTMLInputElement>('input', box);
+      inp.focus();
+      inp.select();
+      let fin = false;
+      const done = (keep: boolean) => {
+        if (fin) return;
+        fin = true;
+        const text = inp.value.trim();
+        if (keep && text && text !== c.text) void updateComment(c.id, text);
+        else renderSide();
+      };
+      inp.addEventListener('keydown', k => {
+        if (k.key === 'Enter' && !k.isComposing) done(true);
+        if (k.key === 'Escape') {
+          k.stopPropagation();
+          done(false);
+        }
+      });
+      inp.addEventListener('blur', () => done(true));
+      return;
+    }
+    const j = target.closest<HTMLElement>('[data-jump]');
+    if (j) {
+      $$('.ch').forEach(b => b.classList.toggle('hit', b === j));
+      if (j.dataset.kind === 'del') return toast(T(`Removed: ${j.querySelector('.w')?.textContent ?? ''}`, `已刪除：${j.querySelector('.w')?.textContent ?? ''}`));
+      return hooks.jumpTo(j.dataset.jump!);
+    }
+    if (target.closest('input')) return;
+    const card = target.closest<HTMLElement>('.card');
+    if (card) {
+      const c = S.data?.doc.comments.find(x => x.id === card.dataset.cid);
+      const t = c?.target[0] ? fromServer(c.target[0]) : card.dataset.qtarget;
+      UI.focusComment = card.dataset.cid ?? null;
+      $$('.card').forEach(k => k.classList.toggle('focus', k === card));
+      if (t) hooks.jumpTo(t);
+    }
+  });
+  body.addEventListener('mouseover', e => {
+    const card = (e.target as Element).closest<HTMLElement>('.card');
+    const c = card && S.data?.doc.comments.find(x => x.id === card.dataset.cid);
+    const el = c?.target[0] ? findEl(curPane(), fromServer(c.target[0])) : null;
+    if (el) showHoverOn(el, true);
+  });
+  body.addEventListener('mouseleave', () => {
+    if (!popOpen()) hideHover();
+  });
+}

@@ -107,15 +107,40 @@ export interface ErdBlock extends BlockBase {
   rels: ErdRel[];
 }
 
+/** A JSON Schema object as written in the OpenAPI block; it may hold a `$ref`. */
+export type JsonSchema = Record<string, unknown>;
+
 export interface ApiParam {
   name: string;
   in: string;
   type: string;
+  required?: boolean;
+  description?: string;
+  schema?: JsonSchema;
+  example?: unknown;
+}
+
+/** A response header, or a header the signing scheme requires. */
+export interface ApiHeader {
+  name: string;
+  description?: string;
+  schema?: JsonSchema;
+  example?: unknown;
 }
 
 export interface ApiField {
   name: string;
   type: string;
+}
+
+export interface ApiResponse {
+  code: number;
+  desc: string;
+  /** The JSON body's schema; absent when the response has only a description. */
+  schema?: JsonSchema;
+  /** The media type's `example`; its fields override the schema's. */
+  example?: unknown;
+  headers?: ApiHeader[];
 }
 
 export interface ApiOp {
@@ -127,12 +152,40 @@ export interface ApiOp {
   tables: string[];
   params: ApiParam[];
   body: ApiField[] | null;
-  responses: { code: number; desc: string }[];
+  /** The JSON request body's schema, when there is one. */
+  bodySchema?: JsonSchema;
+  responses: ApiResponse[];
+  /** False when the operation opts out of the document's `security` (`security: []`). */
+  signed?: boolean;
+}
+
+/** `components/securitySchemes.<name>.x-signature`: how a request is signed. */
+export interface ApiSignature {
+  scheme: string;
+  /** The header that carries the signature (the scheme's `name`). */
+  signatureHeader: string;
+  algorithm: string;
+  encoding: string;
+  windowSeconds?: number;
+  /** A secret for the worked example only. */
+  exampleSecret?: string;
+  headers: ApiHeader[];
+  /** Parts joined with "\n": `method`, `path`, `query`, `body-sha256`, or a header name. */
+  stringToSign: string[];
+  errors: { code: string; message: string }[];
 }
 
 export interface ApiBlock extends BlockBase {
   kind: 'openapi';
   ops: ApiOp[];
+  title?: string;
+  version?: string;
+  /** `servers[0].url`. */
+  server?: string;
+  /** `components/schemas`. */
+  schemas?: Record<string, JsonSchema>;
+  /** The scheme named by the document's `security`, when it has `x-signature`. */
+  signature?: ApiSignature;
 }
 
 export type Block = FlowBlock | SeqBlock | ErdBlock | ApiBlock;

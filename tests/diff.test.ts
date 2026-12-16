@@ -29,6 +29,12 @@ describe('diffDocs', () => {
     expect(r.has('erd:core#classes')).toBe(false);
   });
 
+  test('a field added to a component schema marks the response that returns it', () => {
+    const next = md.replace("        email: { type: string, format: email, example: ming@example.com }\n        created_at", "        email: { type: string, format: email, example: ming@example.com }\n        status: { type: string, enum: [pending, confirmed] }\n        created_at");
+    expect(next).not.toBe(md);
+    expect(diffDocs(d(md), d(next)).get('openapi:api#postBookings@201')).toBe('mod');
+  });
+
   test('reordering without changing gives no entries', () => {
     const next = md.replace('  pick[選時段]\n  fill[填資料]\n', '  fill[填資料]\n  pick[選時段]\n');
     expect(next).not.toBe(md);

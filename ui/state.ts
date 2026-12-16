@@ -1,0 +1,153 @@
+// What the page knows: the server's view of the design (`S.data`), the page's own
+// state (`UI`), the render context the view renderers read (`RC`), and the label
+// registry the renderers fill (`REG`). Modules call each other through `hooks`, which
+// main.ts fills, so no module imports main.
+
+import type { Issue } from '../src/check.ts';
+import type { DesignDoc } from '../src/model.ts';
+import type { ErLayout } from '../src/server.ts';
+import type { VersionEntry } from '../src/store.ts';
+import { T } from './i18n.ts';
+import { esc } from './util.ts';
+
+export type Mark = 'new' | 'mod' | 'del';
+
+/** GET /api/doc and GET /api/version/:v. */
+export interface DocView {
+  name: string;
+  path: string;
+  doc: DesignDoc;
+  issues: Issue[];
+  version: number;
+  diff: Record<string, Mark>;
+  history: VersionEntry[];
+  config: { lang: string; configError?: string };
+  related: Record<string, string[]>;
+  layout: ErLayout;
+}
+
+export type ViewId = 'prose' | 'flow' | 'seq' | 'er' | 'api';
+
+export const VIEWS: { id: ViewId; kind: string; hash: string; key: string; short?: string }[] = [
+  { id: 'prose', kind: 'prose', hash: 'prose', key: '1' },
+  { id: 'flow', kind: 'flow', hash: 'flow', key: '2' },
+  { id: 'seq', kind: 'sequence', hash: 'sequence', key: '3', short: 'Seq' },
+  { id: 'er', kind: 'erd', hash: 'er', key: '4' },
+  { id: 'api', kind: 'openapi', hash: 'api', key: '5' },
+];
+
+export const viewName = (v: ViewId): string =>
+  ({ prose: T('Prose', '原文'), flow: T('Flow', '流程'), seq: 'Sequence', er: 'ER', api: 'API' })[v];
+
+/** The view that shows a target (`sequence:booking#m4` → seq). */
+export function viewOf(target: string): ViewId {
+  const kind = target.slice(0, target.indexOf(':'));
+  return VIEWS.find(v => v.kind === kind)?.id ?? 'prose';
+}
+
+export const DIAGRAM: Partial<Record<ViewId, true>> = { flow: true, seq: true, er: true };
+
+export const S: { data: DocView | null; preview: (DocView & { note: string; at: string }) | null } = { data: null, preview: null };
+
+export const UI = {
+  view: 'seq' as ViewId,
+  side: 'comments' as 'chat' | 'comments' | 'changes',
+  sel: null as string | null,
+  commenting: false,
+  pinned: null as string | null,
+  hoverEid: null as string | null,
+  relKey: null as string | null,
+  collapsed: new Set<string>(),
+  focusComment: null as string | null,
+  fresh: null as string | null,
+  zoom: {} as Partial<Record<ViewId, number | null>>,
+  fit: {} as Partial<Record<ViewId, number>>,
+  narrow: false,
+  verOpen: false,
+  verFlip: false,
+  coachOff: false,
+  /** Version whose green / amber marks the captain cleared. */
+  marksCleared: 0,
+  /** Version whose changes animate in, once per view. */
+  animVersion: 0,
+  animSeen: {} as Partial<Record<ViewId, number>>,
+  editingProse: null as string | null,
+  exportSel: 'openapi',
+};
+
+export interface RC {
+  data: DocView;
+  diff: Record<string, Mark>;
+  issues: Map<string, Issue[]>;
+  issueList: Issue[];
+  animIdx: number;
+  version: number;
+  narrow: boolean;
+  preview: boolean;
+}
+
+/** target → the view that drew it and a short label; refilled on every render. */
+export const REG = new Map<string, { view: ViewId; label: string }>();
+
+export function reg(target: string, view: ViewId, label: string): void {
+  REG.set(target, { view, label });
+  SEEN.set(target, { view, label });
+}
+
+/** Labels from earlier renders, so a removed element is still named in the changes list. */
+export const SEEN = new Map<string, { view: ViewId; label: string }>();
+
+export const fullLabel = (t: string) => {
+  const r = REG.get(t) ?? SEEN.get(t);
+  return r ? `${viewName(r.view)} · ${r.label}` : t;
+};
+
+/** A version's note in words: the store writes `initial` and `manual edit`. */
+export function noteText(note: string): string {
+  if (note === 'initial') return T('First version', '第一版');
+  if (note === 'manual edit') return T('Edited by hand', '手動編輯');
+  return note;
+}
+
+export function stateOf(rc: RC, t: string): 'bad' | Mark | '' {
+  return rc.issues.has(t) ? 'bad' : (rc.diff[t] ?? '');
+}
+
+/** class / data-eid attributes for an element, with its diff and issue state. */
+export function attrs(rc: RC, t: string, extra = ''): string {
+  const s = rc.diff[t];
+  let c = `el ${extra}`;
+  if (s && s !== 'del') c += ` st-${s}`;
+  if (rc.issues.has(t)) c += ' st-bad';
+  const st = s && s !== 'del' ? ` style="--i:${Math.min(rc.animIdx++, 9)}"` : '';
+  return `class="${c}" data-eid="${esc(t)}"${st}`;
+}
+
+/** The current design (or the previewed version). */
+export const shown = (): DocView | null => S.preview ?? S.data;
+
+export const hooks = {
+  renderAll: () => {},
+  renderTop: () => {},
+  renderCoach: () => {},
+  renderSide: () => {},
+  renderOverlay: () => {},
+  jumpTo: (_t: string) => {},
+  switchView: (_v: ViewId) => {},
+  reload: async () => {},
+  setSide: (_t: typeof UI.side) => {},
+  clearRel: () => {},
+};
+
+/** Same-origin JSON call; throws the server's error text. */
+export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method,
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await r.text();
+  const j = text ? (JSON.parse(text) as T & { error?: string }) : ({} as T & { error?: string });
+  if (!r.ok) throw new Error(j.error ?? `${r.status}`);
+  return j;
+}

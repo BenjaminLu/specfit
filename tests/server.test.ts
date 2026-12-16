@@ -264,7 +264,25 @@ describe('server', () => {
     const r = await fetch(server!.url + '/');
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toContain('text/html');
-    expect(await r.text()).toContain('Specfit');
+    const html = await r.text();
+    expect(html).toContain('Specfit');
+    // the bundled page: ui/main.ts inlined, with the styles
+    expect(html).toContain('<div id="app"></div><script type="module">');
+    expect(html).toContain('--bg:#fbfaf7');
+    expect(html).not.toMatch(/<\/script>[\s\S]*<\/script>/);
+  });
+
+  test('PUT /api/layout saves .layout.json beside design.md, never in it; GET /api/doc returns it', async () => {
+    start();
+    const before = md();
+    const layout = { core: { classes: { x: 40, y: 40 }, bookings: { x: 500.4, y: 60 } } };
+    const r = await send('PUT', '/api/layout', layout);
+    expect(r.status).toBe(200);
+    expect(JSON.parse(readFileSync(join(dir, '.layout.json'), 'utf8'))).toEqual({ core: { classes: { x: 40, y: 40 }, bookings: { x: 500, y: 60 } } });
+    expect(md()).toBe(before);
+    expect((await get('/api/doc')).body.layout.core.bookings).toEqual({ x: 500, y: 60 });
+    expect((await send('PUT', '/api/layout', { core: { classes: { x: 'a', y: 1 } } })).status).toBe(400);
+    expect((await send('PUT', '/api/layout', layout, null)).status).toBe(403);
   });
 
   test('binds 127.0.0.1 only', async () => {

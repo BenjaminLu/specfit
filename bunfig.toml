@@ -1,0 +1,3 @@
+[test]
+# tests/ui is the Playwright suite (bunx playwright test); bun test runs the rest.
+pathIgnorePatterns = ["tests/ui/**"]

@@ -1,12 +1,15 @@
 // OpenAPI 3.1 YAML through `yaml`. Only the parts the views and checks use:
-// operations (operationId, method, path, summary, x-table, parameters, a JSON
-// request body's top-level properties, responses). `x-from` marks an operation
-// derived from existing code.
+// operations (operationId, method, path, summary, x-table, parameters, the JSON
+// request body, responses with their schema, example and headers), info, the first
+// server, components/schemas, and the request-signing scheme the document's
+// `security` names when it carries `x-signature`. Schemas stay as written ($ref
+// included); src/sample.ts resolves them. `x-from` marks an operation derived from
+// existing code.
 
 import { isMap, isScalar, parseDocument, type Document, type YAMLMap } from 'yaml';
-import type { ApiBlock, ApiField, ApiOp, ApiParam, BlockError } from '../model.ts';
+import type { ApiBlock, ApiField, ApiHeader, ApiOp, ApiParam, ApiResponse, ApiSignature, BlockError, JsonSchema } from '../model.ts';
 
-type ApiFields = Pick<ApiBlock, 'ops' | 'error' | 'fromCode'>;
+type ApiFields = Pick<ApiBlock, 'ops' | 'error' | 'fromCode' | 'title' | 'version' | 'server' | 'schemas' | 'signature'>;
 
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
@@ -37,17 +40,91 @@ function params(root: Obj, list: unknown): ApiParam[] {
   return list.flatMap(p => {
     const o = resolve(root, p);
     if (!o || typeof o.name !== 'string') return [];
-    return [{ name: o.name, in: str(o.in), type: str(resolve(root, o.schema)?.type) }];
+    const schema = obj(o.schema);
+    const param: ApiParam = { name: o.name, in: str(o.in), type: str(resolve(root, schema)?.type) };
+    if (o.required === true) param.required = true;
+    if (typeof o.description === 'string') param.description = o.description;
+    if (schema) param.schema = schema;
+    if (o.example !== undefined) param.example = o.example;
+    return [param];
   });
 }
 
-function body(root: Obj, requestBody: unknown): ApiField[] | null {
-  const content = obj(resolve(root, requestBody)?.content);
-  if (!content) return null;
-  const media = obj(content['application/json']) ?? obj(Object.values(content)[0]);
-  const props = obj(resolve(root, media?.schema)?.properties);
-  if (!props) return [];
-  return Object.entries(props).map(([name, s]) => ({ name, type: str(resolve(root, s)?.type) }));
+/** Path-level parameters, overridden by an operation's own of the same name and place. */
+function mergeParams(pathLevel: ApiParam[], own: ApiParam[]): ApiParam[] {
+  const key = (p: ApiParam) => `${p.in}:${p.name}`;
+  const ownKeys = new Set(own.map(key));
+  return [...pathLevel.filter(p => !ownKeys.has(key(p))), ...own];
+}
+
+function jsonMedia(root: Obj, content: unknown): Obj | undefined {
+  const c = obj(content);
+  if (!c) return undefined;
+  return obj(c['application/json']) ?? obj(Object.values(c)[0]);
+}
+
+function body(root: Obj, requestBody: unknown): { fields: ApiField[] | null; schema?: JsonSchema } {
+  const media = jsonMedia(root, resolve(root, requestBody)?.content);
+  if (!media) return { fields: null };
+  const schema = obj(media.schema);
+  const props = obj(resolve(root, schema)?.properties);
+  const fields = props ? Object.entries(props).map(([name, s]) => ({ name, type: str(resolve(root, s)?.type) })) : [];
+  return schema ? { fields, schema } : { fields };
+}
+
+function headers(root: Obj, map: unknown): ApiHeader[] {
+  return Object.entries(obj(map) ?? {}).flatMap(([name, h]) => {
+    const o = resolve(root, h);
+    return o ? [header(name, o)] : [];
+  });
+}
+
+function header(name: string, o: Obj): ApiHeader {
+  const h: ApiHeader = { name };
+  if (typeof o.description === 'string') h.description = o.description;
+  const schema = obj(o.schema);
+  if (schema) h.schema = schema;
+  if (o.example !== undefined) h.example = o.example;
+  return h;
+}
+
+function response(root: Obj, code: string, r: unknown): ApiResponse {
+  const o = resolve(root, r);
+  const out: ApiResponse = { code: Number(code), desc: str(o?.description) };
+  const media = jsonMedia(root, o?.content);
+  const schema = obj(media?.schema);
+  if (schema) out.schema = schema;
+  if (media?.example !== undefined) out.example = media.example;
+  const hs = headers(root, o?.headers);
+  if (hs.length) out.headers = hs;
+  return out;
+}
+
+/** The first scheme in `security` that describes its signature with `x-signature`. */
+function signature(root: Obj): ApiSignature | undefined {
+  const schemes = obj(obj(root.components)?.securitySchemes) ?? {};
+  const named = Array.isArray(root.security) ? root.security.flatMap(r => Object.keys(obj(r) ?? {})) : [];
+  for (const scheme of named) {
+    const def = resolve(root, schemes[scheme]);
+    const x = obj(def?.['x-signature']);
+    if (!x) continue;
+    const sig: ApiSignature = {
+      scheme,
+      signatureHeader: str(def?.name) || 'X-Signature',
+      algorithm: str(x.algorithm),
+      encoding: str(x.encoding),
+      headers: (Array.isArray(x.headers) ? x.headers : []).flatMap(h => {
+        const o = obj(h);
+        return o && typeof o.name === 'string' ? [header(o.name, o)] : [];
+      }),
+      stringToSign: Array.isArray(x['string-to-sign']) ? x['string-to-sign'].map(str) : [],
+      errors: Object.entries(obj(x.errors) ?? {}).map(([code, message]) => ({ code, message: str(message) })),
+    };
+    if (typeof x['window-seconds'] === 'number') sig.windowSeconds = x['window-seconds'];
+    if (x['example-secret'] !== undefined) sig.exampleSecret = str(x['example-secret']);
+    return sig;
+  }
+  return undefined;
 }
 
 export function parseOpenapi(raw: string): ApiFields {
@@ -56,6 +133,7 @@ export function parseOpenapi(raw: string): ApiFields {
   const { root } = loaded;
   const ops: ApiOp[] = [];
   const fromCode = new Set<string>();
+  const sig = signature(root);
 
   for (const [path, item] of Object.entries(obj(root.paths) ?? {})) {
     const pathItem = obj(item);
@@ -65,22 +143,36 @@ export function parseOpenapi(raw: string): ApiFields {
       if (!op) continue;
       const xTable = op['x-table'];
       const id = str(op.operationId);
-      ops.push({
+      const b = body(root, op.requestBody);
+      const entry: ApiOp = {
         id,
         method: method.toUpperCase(),
         path,
         summary: str(op.summary),
         tables: Array.isArray(xTable) ? xTable.map(str) : xTable === undefined ? [] : [str(xTable)],
-        params: [...params(root, pathItem.parameters), ...params(root, op.parameters)],
-        body: body(root, op.requestBody),
+        params: mergeParams(params(root, pathItem.parameters), params(root, op.parameters)),
+        body: b.fields,
         responses: Object.entries(obj(op.responses) ?? {})
           .filter(([code]) => /^\d{3}$/.test(code))
-          .map(([code, r]) => ({ code: Number(code), desc: str(resolve(root, r)?.description) })),
-      });
+          .map(([code, r]) => response(root, code, r)),
+      };
+      if (b.schema) entry.bodySchema = b.schema;
+      if (sig) entry.signed = !(Array.isArray(op.security) && op.security.length === 0);
+      ops.push(entry);
       if (id && op['x-from'] !== undefined) fromCode.add(id);
     }
   }
-  return { ops, ...(fromCode.size ? { fromCode } : {}) };
+  const info = obj(root.info);
+  const out: ApiFields = { ops };
+  if (fromCode.size) out.fromCode = fromCode;
+  if (typeof info?.title === 'string') out.title = info.title;
+  if (info?.version !== undefined) out.version = str(info.version);
+  const server = Array.isArray(root.servers) ? obj(root.servers[0])?.url : undefined;
+  if (typeof server === 'string') out.server = server;
+  const schemas = obj(obj(root.components)?.schemas);
+  if (schemas) out.schemas = Object.fromEntries(Object.entries(schemas).flatMap(([k, v]) => (obj(v) ? [[k, obj(v)!]] : [])));
+  if (sig) out.signature = sig;
+  return out;
 }
 
 /** `get /classes/{id}/seats` → `getClassesIdSeats`. */

@@ -73,6 +73,44 @@ describe('checkDoc', () => {
     expect(issues.filter(i => i.key === 'duplicate id postBookings')).toHaveLength(1);
   });
 
+  test('the fixture has no schema, ER-field or path-parameter issue', () => {
+    expect(check(md).filter(i => !i.placeholderFor).map(i => i.key)).toEqual(['GET /classes/{id}/seats']);
+  });
+
+  test('removing bookings.email from the DBML flags Booking.email on postBookings 201', () => {
+    const issues = check(md.replace('  email varchar\n', ''));
+    expect(issues.filter(i => i.key === 'Booking.email')).toEqual([
+      expect.objectContaining({ target: 'openapi:api#postBookings@201', key: 'Booking.email' }),
+    ]);
+    expect(issues.find(i => i.key === 'Booking.email')!.message.zhTW).toBe('回應有 email，ER 的 bookings 沒有這個欄位');
+  });
+
+  test('a 2xx response with only a description is flagged; 204 is not', () => {
+    const noSchema = md.replace(
+      "          description: 近期課程列表\n          content:\n            application/json:\n              schema:\n                type: array\n                items: { $ref: '#/components/schemas/Class' }\n",
+      '          description: 近期課程列表\n',
+    );
+    expect(noSchema).not.toBe(md);
+    expect(check(noSchema).filter(i => i.key === 'response without schema')).toEqual([
+      expect.objectContaining({ target: 'openapi:api#getClasses@200' }),
+    ]);
+    const empty = md.replace("        '201':\n", "        '204':\n          description: 沒有內容\n        '201':\n");
+    expect(check(empty).filter(i => i.key === 'response without schema')).toEqual([]);
+  });
+
+  test('renaming the path param id to classId flags "path 裡有 {id}"', () => {
+    const withPath = (name: string) =>
+      md.replace(
+        '  /bookings:\n',
+        `  /classes/{id}:\n    get:\n      operationId: getClass\n      parameters:\n        - { name: ${name}, in: path, required: true, schema: { type: integer } }\n      responses:\n        '200':\n          description: 一堂課\n          content:\n            application/json:\n              schema: { $ref: '#/components/schemas/Class' }\n  /bookings:\n`,
+      );
+    expect(check(withPath('id')).filter(i => !i.placeholderFor && i.target === 'openapi:api#getClass')).toEqual([]);
+    const issues = check(withPath('classId')).filter(i => i.target === 'openapi:api#getClass');
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.message.zhTW).toContain('path 裡有 {id}');
+    expect(issues[0]!.key).toBe('GET /classes/{id} {id}');
+  });
+
   test('duplicate prose id is an issue', () => {
     const issues = check(md.replace('<!-- @id p-out -->', '<!-- @id p-goal -->'));
     expect(issues.filter(i => i.key === 'duplicate id p-goal')).toEqual([expect.objectContaining({ target: 'prose:doc#p-goal' })]);

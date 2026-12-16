@@ -3,6 +3,7 @@
 import { isBlock, type Block, type DesignDoc } from './model.ts';
 import { PROSE_BLOCK_ID, targetOf } from './ids.ts';
 import type { SeqItem } from './model.ts';
+import { sampleJson } from './sample.ts';
 
 function stable(v: unknown): string {
   return JSON.stringify(v, (_k, x) =>
@@ -26,12 +27,12 @@ function ownFields(doc: DesignDoc): Map<string, string> {
       if (n.id) put(targetOf('prose', PROSE_BLOCK_ID, n.id), { type: n.type, text: n.text, depth: n.depth });
       continue;
     }
-    blockOwn(n, put);
+    blockOwn(n, put, doc);
   }
   return out;
 }
 
-function blockOwn(b: Block, put: (t: string, v: unknown) => void): void {
+function blockOwn(b: Block, put: (t: string, v: unknown) => void, doc: DesignDoc): void {
   const t = (id: string) => targetOf(b.kind, b.id, id);
   switch (b.kind) {
     case 'flow':
@@ -58,7 +59,8 @@ function blockOwn(b: Block, put: (t: string, v: unknown) => void): void {
         if (!o.id) continue;
         const { responses, ...own } = o;
         put(t(o.id), own);
-        for (const r of responses) put(t(`${o.id}@${r.code}`), r);
+        // The sample stands in for the schema behind a $ref, so editing a component marks the responses that return it.
+        for (const r of responses) put(t(`${o.id}@${r.code}`), r.schema ? { ...r, body: sampleJson(r.schema, doc, r.example).lines } : r);
       }
       break;
   }

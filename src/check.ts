@@ -2,6 +2,7 @@
 
 import { isBlock, type ApiBlock, type Block, type DesignDoc, type ErdBlock, type SeqItem } from './model.ts';
 import { PROSE_BLOCK_ID, targetOf } from './ids.ts';
+import { deref, schemaNameOf } from './sample.ts';
 
 export interface Issue {
   target: string;
@@ -82,6 +83,63 @@ export function checkDoc(doc: DesignDoc): Issue[] {
             message: { en: `ERD has no table ${t}`, zhTW: `ERD 裡沒有資料表 ${t}` },
           });
         }
+      }
+    }
+  }
+
+  // A 2xx response other than 204 must say what it returns.
+  for (const a of apis) {
+    for (const op of a.ops) {
+      for (const r of op.responses) {
+        if (r.code < 200 || r.code > 299 || r.code === 204 || r.schema || !op.id) continue;
+        issues.push({
+          target: targetOf('openapi', a.id, `${op.id}@${r.code}`),
+          key: 'response without schema',
+          message: { en: `Response ${r.code} has a description but no schema`, zhTW: `回應 ${r.code} 只有描述，沒有 schema` },
+        });
+      }
+    }
+  }
+
+  // A schema with x-table: every field must exist in that ER table. The issue sits on each response that returns it.
+  if (erds.length) {
+    for (const a of apis) {
+      for (const [name, schema] of Object.entries(a.schemas ?? {})) {
+        const tableName = schema['x-table'];
+        const table = erds.flatMap(e => e.tables).find(t => t.id === tableName);
+        if (!table) continue;
+        const props = Object.keys((deref(schema, doc)?.properties as Record<string, unknown> | undefined) ?? {});
+        for (const field of props.filter(f => !table.fields.some(x => x.name === f))) {
+          for (const op of a.ops) {
+            for (const r of op.responses) {
+              if (!op.id || schemaNameOf(r.schema) !== name) continue;
+              issues.push({
+                target: targetOf('openapi', a.id, `${op.id}@${r.code}`),
+                key: `${name}.${field}`,
+                message: {
+                  en: `The response has ${field}; ER table ${table.id} has no such field`,
+                  zhTW: `回應有 ${field}，ER 的 ${table.id} 沒有這個欄位`,
+                },
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Every {name} in a path needs a path parameter of that name.
+  for (const a of apis) {
+    for (const op of a.ops) {
+      if (!op.id) continue;
+      for (const m of op.path.matchAll(/\{([^}]+)\}/g)) {
+        const name = m[1]!;
+        if (op.params.some(p => p.in === 'path' && p.name === name)) continue;
+        issues.push({
+          target: targetOf('openapi', a.id, op.id),
+          key: `${apiKey(`${op.method} ${op.path}`)} {${name}}`,
+          message: { en: `The path has {${name}} but no path parameter declares it`, zhTW: `path 裡有 {${name}}，參數沒有宣告它` },
+        });
       }
     }
   }

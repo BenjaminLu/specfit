@@ -6,9 +6,13 @@
 // server's own origin. The watcher compares design.md's hash with the last one it
 // announced, so a write the server made itself fires one event, not two, and a hand
 // edit becomes a "manual edit" version through DesignStore.read().
+//
+// The page is ui/main.ts bundled by Bun.build on the first request, with
+// ui/styles.css inlined. The ER layout lives in .layout.json beside design.md and
+// never in the design itself.
 
 import { createHash } from 'node:crypto';
-import { readFileSync, watch } from 'node:fs';
+import { existsSync, readFileSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { defaultConfig, loadConfig } from './agent.ts';
@@ -17,13 +21,46 @@ import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
-import { DesignStore, StaleError, type VersionEntry } from './store.ts';
+import { atomicWrite, DesignStore, StaleError, type VersionEntry } from './store.ts';
 
 export const DEFAULT_PORT = 4870;
 const PORT_TRIES = 20;
 const DEBOUNCE_MS = 80;
+/** A change is taken once two reads this far apart agree, so a half-written file is not recorded. */
+const SETTLE_MS = 50;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const HOST = '127.0.0.1';
+const UI_DIR = join(import.meta.dir, '..', 'ui');
+
+/** blockId → table → top-left corner, as the page saved it. */
+export type ErLayout = Record<string, Record<string, { x: number; y: number }>>;
+
+function parseLayout(v: unknown): ErLayout {
+  const bad = () => new HttpError(400, 'layout must map block ids to tables to {x, y} numbers');
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad();
+  const out: ErLayout = {};
+  for (const [block, tables] of Object.entries(v)) {
+    if (!tables || typeof tables !== 'object' || Array.isArray(tables)) throw bad();
+    out[block] = {};
+    for (const [table, p] of Object.entries(tables as Record<string, unknown>)) {
+      const { x, y } = (p ?? {}) as { x?: unknown; y?: unknown };
+      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw bad();
+      out[block]![table] = { x: Math.round(x), y: Math.round(y) };
+    }
+  }
+  return out;
+}
+
+let bundle: Promise<string> | undefined;
+/** ui/main.ts as one browser script. Built once per process. */
+function uiScript(): Promise<string> {
+  bundle ??= Bun.build({ entrypoints: [join(UI_DIR, 'main.ts')], target: 'browser', minify: true }).then(async r => {
+    if (!r.success) throw new Error(r.logs.map(l => String(l)).join('\n'));
+    return (await r.outputs[0]!.text()).replace(/<\/(script)/gi, '<\\/$1');
+  });
+  bundle.catch(() => (bundle = undefined));
+  return bundle;
+}
 
 /** A design name is one plain path segment: no separators, no leading dot. */
 export const isDesignName = (name: string) => /^[\w-][\w.-]*$/.test(name);
@@ -120,6 +157,16 @@ export function startServer(opts: { root: string; name: string; port?: number })
     }
   };
 
+  const layoutPath = join(dir, '.layout.json');
+  const readLayout = (): ErLayout => {
+    if (!existsSync(layoutPath)) return {};
+    try {
+      return parseLayout(JSON.parse(readFileSync(layoutPath, 'utf8')));
+    } catch {
+      return {};
+    }
+  };
+
   const view = (md: string, version: number, history: VersionEntry[]) => {
     const doc = parseDoc(md);
     const at = history.findIndex(h => h.v === version);
@@ -129,7 +176,18 @@ export function startServer(opts: { root: string; name: string; port?: number })
       const r = relatedOf(doc, t);
       if (r.length) related[t] = r;
     }
-    return { doc, issues: checkDoc(doc), version, diff: prev ? diffDocs(prev, doc) : new Map(), history, config: config(), related };
+    return {
+      name: opts.name,
+      path: `design/${opts.name}/design.md`,
+      doc,
+      issues: checkDoc(doc),
+      version,
+      diff: prev ? diffDocs(prev, doc) : new Map(),
+      history,
+      config: config(),
+      related,
+      layout: readLayout(),
+    };
   };
 
   // SSE clients, and the hash of design.md as last announced to them.
@@ -155,6 +213,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
   };
 
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let candidate: string | undefined;
   const onFileChange = () => {
     timer = undefined;
     let text: string;
@@ -163,7 +222,19 @@ export function startServer(opts: { root: string; name: string; port?: number })
     } catch {
       return; // mid-replace by an editor; the next event brings it back
     }
-    if (sha(text) === announced) return;
+    const h = sha(text);
+    if (h === announced) {
+      candidate = undefined;
+      return;
+    }
+    // A writer that truncates and then writes can be caught in between, and the
+    // event for its second half may never come: wait until the content holds still.
+    if (h !== candidate) {
+      candidate = h;
+      timer = setTimeout(onFileChange, SETTLE_MS);
+      return;
+    }
+    candidate = undefined;
     try {
       changed();
     } catch (e) {
@@ -193,12 +264,17 @@ export function startServer(opts: { root: string; name: string; port?: number })
     return new Response(stream, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' } });
   };
 
-  const page = () =>
-    new Response(
-      `<!doctype html>\n<html><head><meta charset="utf-8"><title>Specfit · ${opts.name}</title></head>` +
-        `<body><p>Specfit: ${opts.name}</p></body></html>\n`,
-      { headers: { 'content-type': 'text/html; charset=utf-8' } },
+  const page = async () => {
+    const [js, css] = await Promise.all([uiScript(), Bun.file(join(UI_DIR, 'styles.css')).text()]);
+    const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    return new Response(
+      `<!doctype html>\n<html lang="${esc(config().lang)}"><head><meta charset="utf-8">` +
+        `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` +
+        `<title>Specfit · ${esc(opts.name)}</title><style>${css}</style></head>` +
+        `<body><div id="app"></div><script type="module">${js}</script></body></html>\n`,
+      { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
     );
+  };
 
   type Handler = (req: Request, m: RegExpExecArray, srv: BunServer<undefined>) => Response | Promise<Response>;
   const routes: [RegExp, Partial<Record<string, Handler>>][] = [
@@ -214,6 +290,14 @@ export function startServer(opts: { root: string; name: string; port?: number })
       return json(view(store.readVersion(v), v, history));
     } }],
     [/^\/api\/events$/, { GET: (req, _, srv) => events(req, srv) }],
+    [/^\/api\/layout$/, {
+      GET: () => json(readLayout()),
+      PUT: async req => {
+        const layout = parseLayout(await body(req));
+        atomicWrite(layoutPath, JSON.stringify(layout, null, 2) + '\n');
+        return json(layout);
+      },
+    }],
     [/^\/api\/comments$/, { POST: async req => {
       const b = await body(req);
       const target = targets(b.target);
