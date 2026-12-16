@@ -380,7 +380,7 @@ describe('chat over the server', () => {
     expect(d.history.map((h: any) => h.note)).toEqual(['initial', 'chat: 名額滿了要回 409']);
   });
 
-  test('chat and apply share one lock: each is 409 busy while the other runs; a bad message is 400', async () => {
+  test('chat and apply share one lock: apply is 409 busy while chat runs, and a message waits; a bad one is 400', async () => {
     useFake('comment-meanwhile', { FAKE_WAIT: '800' });
     start();
     const sub = await subscribe();
@@ -392,14 +392,15 @@ describe('chat over the server', () => {
     const busyApply = await send('POST', '/api/apply', {});
     expect(busyApply.status).toBe(409);
     expect(busyApply.body.error).toContain('busy');
-    expect((await send('POST', '/api/chat', { text: 'again', view: 'sequence' })).status).toBe(409);
+    const { queued } = (await send('POST', '/api/chat', { text: 'again', view: 'sequence' })).body;
+    expect((await send('DELETE', `/api/chat/queue/${queued.id}`)).status).toBe(200);
     expect((await send('POST', '/api/undo')).status).toBe(409);
     expect((await send('POST', '/api/chat/new')).status).toBe(409);
     expect((await get('/api/doc')).chat).toMatchObject({ text: '名額滿了要回 409', target: 'sequence:booking#m4' });
     await sub.until('chat:done');
     // and the other way round
     expect((await send('POST', '/api/apply', {})).status).toBe(202);
-    expect((await send('POST', '/api/chat', { text: 'x', view: 'sequence' })).status).toBe(409);
+    expect((await send('POST', '/api/chat', { text: 'x', view: 'sequence' })).body.queued.text).toBe('x');
     await sub.until('apply:done');
     sub.close();
   });
@@ -421,7 +422,7 @@ describe('chat over the server', () => {
     const n = await send('POST', '/api/chat/new');
     expect(n.status).toBe(200);
     expect(n.body.conversation).not.toBe(c.conversation);
-    expect(await get('/api/chat')).toEqual({ conversation: n.body.conversation, lines: [] });
+    expect(await get('/api/chat')).toMatchObject({ conversation: n.body.conversation, lines: [], mode: 'round' });
     expect(md()).toBe(before);
     expect(readChat(dir, c.conversation).length).toBe(2);
   });

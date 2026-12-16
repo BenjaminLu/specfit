@@ -73,7 +73,7 @@ An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfi
 
    ![After an apply round: the changed message in the sequence diagram is amber, and the side panel lists each comment with what it changed](docs/images/changes.webp)
 
-5. **Or just say it.** Press `A` to open the chat beside the diagrams. The element you selected goes along, so "add a retry here" is enough. A question gets an answer and leaves the design alone; a change becomes a new version, shown the same way as an apply round. The chat has a model picker: Opus (the default), Sonnet, Haiku, or Codex. In the measured apply rounds Sonnet was the quickest at the median: Sonnet 24.4 s, Haiku 31.8 s, Opus 32.5 s ([measurements](docs/measurements)).
+5. **Or just say it.** Press `A` to open the chat beside the diagrams. The element you selected goes along, so "add a retry here" is enough. A question gets an answer and leaves the design alone; a change becomes a new version, shown the same way as an apply round. With Claude Code and its Agent SDK (the one Discuss installs), a chat is one continuous session: the agent remembers all of it, also after Specfit restarts, and may add, rewrite, rename or delete anything in the spec, with nothing selected. Each message that changes something is one version, and `Z` takes it back. With Codex, a command of your own, or without the SDK, each message starts a new agent that gets the last six turns. The chat has a model picker: Opus (the default), Sonnet, Haiku, or Codex. In the measured apply rounds Sonnet was the quickest at the median: Sonnet 24.4 s, Haiku 31.8 s, Opus 32.5 s ([measurements](docs/measurements)).
 
    ![The chat answering a question about the selected message; the element names in the answer link to the elements](docs/images/chat.webp)
 
@@ -154,7 +154,7 @@ Specfit never edits your repository's own `.gitignore`.
 
 ## Agent
 
-Specfit hands each round to an agent CLI you already use, with a skill as the prompt and the design as the one file to edit.
+Specfit hands each round to an agent CLI you already use, with a skill as the prompt and the design as the one file to edit. Discuss, and Chat when `agent.command` starts with a plain `claude` and the SDK is installed, keep one Claude Code session open instead. They take `agent.model` from the settings, not the command's flags.
 
 Specfit never handles credentials: there are no keys to configure, and it stores and reads none. If the CLI isn't logged in, Specfit says so and shows the CLI's own login command; run it yourself (`claude`, then `/login`; or `codex login`).
 
@@ -165,6 +165,7 @@ Specfit never handles credentials: there are no keys to configure, and it stores
 - When the designs folder is inside a git repository, a file elsewhere in it that changes during a round (another design's too, unless Specfit wrote it) is listed on the page and in the terminal. With the Claude or Codex default the agent cannot write there, so the change is taken for yours (saving code, a build) and the round is kept; with any other command the round is refused.
 - A round stops after 300 s. If you edit `design.md` by hand while a round runs, your edit wins: the round is reported as stale and its comments go back to open.
 - For an import, repo files are copied into the working folder under the rules in [Import](#import); the agent works on the copies.
+- In a Chat session the agent has no files and no commands, only a tool that replaces text in a copy of the design in memory. Specfit refuses an edit that breaks a block, touches a comment or question marker, or uses an id twice, and the agent corrects it in the same turn. The copy becomes a version when the turn ends well; nothing is kept of a turn that is stopped or fails, or goes five minutes without output. Deleting and renaming are allowed.
 
 ### Defaults
 
@@ -216,7 +217,7 @@ Refused in `extraArgs`, `modelFlag` and `model` (put it in `command` itself if y
 
 ## Agent skills
 
-The prompts Specfit gives the agent are skills: `design-apply`, `design-chat` and `design-import`, in [`skills/`](skills). Install them to call them by hand in your agent too:
+The prompts Specfit gives the agent are skills: `design-apply`, `design-chat` and `design-import`, in [`skills/`](skills) (beside two that only work inside Specfit). Install them to call them by hand in your agent too:
 
 ```bash
 specfit skills install            # Claude Code: ~/.claude/skills (or $CLAUDE_CONFIG_DIR/skills)

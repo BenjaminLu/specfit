@@ -309,7 +309,7 @@ function swallowingFlag(argv: string[]): string | null {
   return name && VARIADIC.has(name) ? name : null;
 }
 
-export type Skill = 'design-apply' | 'design-chat' | 'design-import' | 'design-discuss';
+export type Skill = 'design-apply' | 'design-chat' | 'design-chat-session' | 'design-import' | 'design-discuss';
 
 export function skillText(skill: Skill): string {
   const md = readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8');
@@ -555,7 +555,7 @@ export type ApplyResult = (
       /** Repo files outside the design dir that changed during the round (a confined agent only; see confined()). */
       outside: string[];
     }
-  | { ok: false; reason: 'stale' | 'contract' | 'agent' | 'timeout' | 'notLoggedIn' | 'missingCli' | 'busy' | 'gone'; detail: string }
+  | { ok: false; reason: 'stale' | 'contract' | 'agent' | 'timeout' | 'notLoggedIn' | 'missingCli' | 'busy' | 'gone' | 'stopped'; detail: string }
 ) & { timing: { firstByteMs: number | null; firstLineMs: number | null; totalMs: number } };
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -610,6 +610,9 @@ const running = new Set<string>();
 /** Abort a round with this when its design is gone from under it: nothing of the round is written any more. */
 export class DesignGoneError extends Error {}
 
+/** Abort a round with this when the person stops it: it fails as `stopped`. */
+export class StoppedError extends Error {}
+
 /** Whether a round (apply or chat) is running in this design dir. */
 export const roundRunning = (dir: string) => running.has(dir);
 
@@ -646,8 +649,8 @@ interface RoundSpec {
 type RoundOk = {
   ok: true;
   start: Snapshot;
-  /** Null when the round ended before the agent ran (nothing to do). */
-  run: RunResult | null;
+  /** What the agent said. Null when the round ended before it ran (nothing to do). */
+  run: Pick<RunResult, 'lines' | 'reply'> | null;
   workDoc: DesignDoc | null;
   /** Null when nothing was committed (nothing to do, or an answer). */
   version: number | null;
@@ -655,6 +658,72 @@ type RoundOk = {
   /** Repo files outside the design dir that changed during the run; see confined(). */
   outside: string[];
 };
+
+/** Runs `round` as the design's only one, in this process and across processes; busy when there is another. */
+async function alone<T>(store: DesignStore, round: () => Promise<T>): Promise<T | Fail> {
+  if (running.has(store.dir)) throw new Error(`a round is already running in ${store.dir}`);
+  // Another process (a `specfit export` from a shell) may hold the design: its writes would look like the agent's.
+  const lock = takeRoundLock(store.dir);
+  if (!lock.ok) return { ok: false, reason: 'busy', detail: `a round is running ${lock.message} design.md is unchanged.` };
+  running.add(store.dir);
+  try {
+    return await round();
+  } finally {
+    running.delete(store.dir);
+    lock.release();
+  }
+}
+
+/**
+ * Commits a round's `doc` as one version, with the comments the captain added through Specfit since
+ * `start` as they are; stale when anything else in design.md changed. `liveMd` is design.md as it is now.
+ */
+function commitRound(store: DesignStore, start: Snapshot, doc: DesignDoc, liveMd: string, note: string): { version: number; final: DesignDoc } | Fail {
+  let expectHash = start.hash;
+  if (sha(liveMd) !== start.hash) {
+    const liveDoc = parseDoc(liveMd);
+    const known = new Set(start.doc.comments.map(c => c.id));
+    const added = liveDoc.comments.filter(c => !known.has(c.id));
+    const stripped = added.reduce((d, c) => removeComment(d, c.id), liveDoc);
+    if (added.length && serializeDoc(stripped) === start.md) {
+      for (const c of added) doc = insertComment(doc, c);
+      expectHash = sha(liveMd);
+    }
+  }
+  const finalMd = serializeDoc(doc);
+  try {
+    return { version: store.writeMd(finalMd, note, { expectHash }), final: parseDoc(finalMd) };
+  } catch (e) {
+    if (e instanceof StaleError) return { ok: false, reason: 'stale', detail: "design.md was edited during the round; the captain's edit is kept and the agent's changes were discarded" };
+    throw e;
+  }
+}
+
+/**
+ * A round on a text in memory, for an agent with no files (src/chat-session.ts): under the same lock,
+ * stale rule and one version as a working-copy round. `run` gets the design and answers with the text
+ * it became, already checked, or why it failed; the same text back is an answer and makes no version.
+ */
+export async function textRound(
+  store: DesignStore,
+  opts: { note: string; signal?: AbortSignal; run(start: Snapshot): Promise<{ md: string; lines: string[]; reply: string } | Fail> },
+): Promise<(RoundOk | Fail) & { timing: Timing }> {
+  const t0 = performance.now();
+  const r = await alone(store, async (): Promise<RoundOk | Fail> => {
+    const folder = folderId(store.dir);
+    const start = store.read();
+    const run = await opts.run(start);
+    const why: unknown = opts.signal?.reason;
+    if (folderId(store.dir) !== folder || why instanceof DesignGoneError) return { ok: false, reason: 'gone', detail: 'the design folder was deleted or replaced during the round; the result was discarded' };
+    if (opts.signal?.aborted) return { ok: false, reason: 'stopped', detail: `${why instanceof Error ? why.message : String(why)}; design.md is unchanged` };
+    if ('ok' in run) return run;
+    const done = { ok: true as const, start, run, workDoc: start.doc, outside: [] };
+    if (run.md === start.md) return { ...done, version: null, final: null };
+    const made = commitRound(store, start, parseDoc(run.md), readFileSync(join(store.dir, 'design.md'), 'utf8'), opts.note);
+    return 'ok' in made ? made : { ...done, ...made };
+  });
+  return { ...r, timing: { firstByteMs: null, firstLineMs: null, totalMs: performance.now() - t0 } };
+}
 
 /**
  * One working-copy round, shared by apply and chat: under the design's one-round
@@ -669,108 +738,87 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
   const timing = () => ({ firstByteMs, firstLineMs, totalMs: performance.now() - t0 });
   const fail = (reason: FailReason, detail: string) => ({ ok: false as const, reason, detail, timing: timing() });
 
-  if (running.has(store.dir)) throw new Error(`a round is already running in ${store.dir}`);
-  // Another process (a `specfit export` from a shell) may hold the design: its writes would look like the agent's.
-  const lock = takeRoundLock(store.dir);
-  if (!lock.ok) return fail('busy', `a round is running ${lock.message} design.md is unchanged.`);
-  running.add(store.dir);
-  const applyDir = join(store.dir, APPLY_DIR);
-  const work = join(applyDir, WORKING_FILE);
-  let replaced = false;
-  try {
-    // A round that died with Specfit (SIGKILL) may have left its working dir.
-    rmSync(applyDir, { recursive: true, force: true });
-    const start = store.read();
-    const prep = spec.prepare(start);
-    if ('stop' in prep) {
-      if (prep.stop === 'nothing') return { ok: true, start, run: null, workDoc: null, version: null, final: null, outside: [], timing: timing() };
-      return { ...prep.stop, timing: timing() };
-    }
-    const { workMd, prompt } = prep;
-    const workDoc = parseDoc(workMd);
-    mkdirSync(applyDir);
-    liveDirs.add(applyDir);
-    writeFileSync(work, workMd);
-    for (const [rel, bytes] of prep.files ?? []) {
-      const p = join(applyDir, rel);
-      if (isAbsolute(rel) || rel.split(/[\\/]/).some(s => s === '..' || s === '') || p === work) throw new Error(`not a working-dir path: ${rel}`);
-      mkdirSync(dirname(p), { recursive: true });
-      writeFileSync(p, bytes, { flag: 'wx' });
-    }
-    const folder = folderId(store.dir);
-    const since = Date.now();
-    const gitBefore = gitState(store.dir);
-    const siblings = new Set(running);
-    const filesBefore = designFiles(store.dir);
-    opts.onStart?.(work);
-
-    const run = await runAgent({ dir: applyDir, skill: spec.skill, prompt, config, timeoutMs: opts.timeoutMs, onLine: opts.onLine, signal: opts.signal });
-    ({ firstByteMs, firstLineMs } = run);
-    const cmd = config.agent.command[0] ?? '';
-    // Deleted, or deleted and made again: what is at that path now is not this round's to change, or to put back.
-    replaced = folderId(store.dir) !== folder;
-    if (replaced || opts.signal?.reason instanceof DesignGoneError) return fail('gone', 'the design folder was deleted or replaced during the round; the result was discarded');
-    // A contract failure of an agent that also exited non-zero says how it exited: often the reason.
-    const exited = run.exitCode !== 0 && !run.missing && !run.timedOut ? ` (${cmd} exited with code ${run.exitCode}${(run.stderrTail || run.lines.join('\n')).trim() ? `: ${lastLines(run.stderrTail || run.lines.join('\n'))}` : ''})` : '';
-    const contract = (detail: string) => fail('contract', `${detail}${exited}`);
-    const touched = undoForeignChanges(store.dir, filesBefore);
-    if (touched.length) return contract(`the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
-    // Before anything else: an answer (copy untouched) or a failed run must not hide a write past the design dir.
-    // A confined agent cannot have made it: the round goes on, and the change is reported.
-    const outside = gitChanges(gitBefore, gitState(store.dir), { dir: store.dir, since, siblings });
-    if (outside.length && !confined(config)) return contract(outside.map(p => `the agent wrote outside the design dir: ${p}`).join('; '));
-    if (opts.signal?.aborted) return fail('contract', `${opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason)}; the agent was stopped and design.md is unchanged`);
-    if (run.missing) return fail('missingCli', `${cmd} was not found. Install it, then log in: ${config.agent.loginHint}`);
-    if (run.timedOut) return fail('timeout', `the agent ran past ${Math.round((opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000)} s and was stopped; design.md is unchanged`);
-    let endMd: string | null;
+  const r = await alone(store, async (): Promise<(RoundOk | Fail) & { timing: Timing }> => {
+    const applyDir = join(store.dir, APPLY_DIR);
+    const work = join(applyDir, WORKING_FILE);
+    let replaced = false;
     try {
-      endMd = readWorking(work);
-    } catch (e) {
-      if (e instanceof WorkingCopyError) return contract(`${e.message}; design.md is unchanged`);
-      throw e;
-    }
-    if (run.exitCode !== 0) {
-      if (NOT_LOGGED_IN.test(`${run.stderrTail}\n${run.errorLines.join('\n')}`)) return fail('notLoggedIn', `${cmd} is not logged in. Log in yourself: ${config.agent.loginHint}`);
-      if (endMd === workMd) return fail('agent', `${cmd} exited with code ${run.exitCode}: ${lastLines(run.stderrTail || run.lines.join('\n'))}`);
-    }
-    if (endMd === null) return contract(`the agent deleted ${WORKING_FILE}`);
-    const answer = { ok: true as const, start, run, workDoc, version: null, final: null, outside, timing: timing() };
-    if (spec.unchangedIsAnswer && endMd === workMd) return answer;
-
-    const end = parseDoc(endMd);
-    const problems = spec.check(workDoc, end);
-    if (problems.length) return contract(problems.join('; '));
-
-    // Comments the captain added through Specfit during the run go into the result as they are.
-    const liveMd = readFileSync(join(store.dir, 'design.md'), 'utf8');
-    let doc = spec.finish(end, liveMd);
-    if (spec.unchangedIsAnswer && serializeDoc(doc) === start.md) return answer;
-    let expectHash = start.hash;
-    if (sha(liveMd) !== start.hash) {
-      const liveDoc = parseDoc(liveMd);
-      const known = new Set(start.doc.comments.map(c => c.id));
-      const added = liveDoc.comments.filter(c => !known.has(c.id));
-      const stripped = added.reduce((d, c) => removeComment(d, c.id), liveDoc);
-      if (added.length && serializeDoc(stripped) === start.md) {
-        for (const c of added) doc = insertComment(doc, c);
-        expectHash = sha(liveMd);
+      // A round that died with Specfit (SIGKILL) may have left its working dir.
+      rmSync(applyDir, { recursive: true, force: true });
+      const start = store.read();
+      const prep = spec.prepare(start);
+      if ('stop' in prep) {
+        if (prep.stop === 'nothing') return { ok: true, start, run: null, workDoc: null, version: null, final: null, outside: [], timing: timing() };
+        return { ...prep.stop, timing: timing() };
       }
+      const { workMd, prompt } = prep;
+      const workDoc = parseDoc(workMd);
+      mkdirSync(applyDir);
+      liveDirs.add(applyDir);
+      writeFileSync(work, workMd);
+      for (const [rel, bytes] of prep.files ?? []) {
+        const p = join(applyDir, rel);
+        if (isAbsolute(rel) || rel.split(/[\\/]/).some(s => s === '..' || s === '') || p === work) throw new Error(`not a working-dir path: ${rel}`);
+        mkdirSync(dirname(p), { recursive: true });
+        writeFileSync(p, bytes, { flag: 'wx' });
+      }
+      const folder = folderId(store.dir);
+      const since = Date.now();
+      const gitBefore = gitState(store.dir);
+      const siblings = new Set(running);
+      const filesBefore = designFiles(store.dir);
+      opts.onStart?.(work);
+
+      const run = await runAgent({ dir: applyDir, skill: spec.skill, prompt, config, timeoutMs: opts.timeoutMs, onLine: opts.onLine, signal: opts.signal });
+      ({ firstByteMs, firstLineMs } = run);
+      const cmd = config.agent.command[0] ?? '';
+      // Deleted, or deleted and made again: what is at that path now is not this round's to change, or to put back.
+      replaced = folderId(store.dir) !== folder;
+      if (replaced || opts.signal?.reason instanceof DesignGoneError) return fail('gone', 'the design folder was deleted or replaced during the round; the result was discarded');
+      // A contract failure of an agent that also exited non-zero says how it exited: often the reason.
+      const exited = run.exitCode !== 0 && !run.missing && !run.timedOut ? ` (${cmd} exited with code ${run.exitCode}${(run.stderrTail || run.lines.join('\n')).trim() ? `: ${lastLines(run.stderrTail || run.lines.join('\n'))}` : ''})` : '';
+      const contract = (detail: string) => fail('contract', `${detail}${exited}`);
+      const touched = undoForeignChanges(store.dir, filesBefore);
+      if (touched.length) return contract(`the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
+      // Before anything else: an answer (copy untouched) or a failed run must not hide a write past the design dir.
+      // A confined agent cannot have made it: the round goes on, and the change is reported.
+      const outside = gitChanges(gitBefore, gitState(store.dir), { dir: store.dir, since, siblings });
+      if (outside.length && !confined(config)) return contract(outside.map(p => `the agent wrote outside the design dir: ${p}`).join('; '));
+      if (opts.signal?.reason instanceof StoppedError) return fail('stopped', `${opts.signal.reason.message}; design.md is unchanged`);
+      if (opts.signal?.aborted) return fail('contract', `${opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason)}; the agent was stopped and design.md is unchanged`);
+      if (run.missing) return fail('missingCli', `${cmd} was not found. Install it, then log in: ${config.agent.loginHint}`);
+      if (run.timedOut) return fail('timeout', `the agent ran past ${Math.round((opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000)} s and was stopped; design.md is unchanged`);
+      let endMd: string | null;
+      try {
+        endMd = readWorking(work);
+      } catch (e) {
+        if (e instanceof WorkingCopyError) return contract(`${e.message}; design.md is unchanged`);
+        throw e;
+      }
+      if (run.exitCode !== 0) {
+        if (NOT_LOGGED_IN.test(`${run.stderrTail}\n${run.errorLines.join('\n')}`)) return fail('notLoggedIn', `${cmd} is not logged in. Log in yourself: ${config.agent.loginHint}`);
+        if (endMd === workMd) return fail('agent', `${cmd} exited with code ${run.exitCode}: ${lastLines(run.stderrTail || run.lines.join('\n'))}`);
+      }
+      if (endMd === null) return contract(`the agent deleted ${WORKING_FILE}`);
+      const answer = { ok: true as const, start, run, workDoc, version: null, final: null, outside, timing: timing() };
+      if (spec.unchangedIsAnswer && endMd === workMd) return answer;
+
+      const end = parseDoc(endMd);
+      const problems = spec.check(workDoc, end);
+      if (problems.length) return contract(problems.join('; '));
+
+      // Comments the captain added through Specfit during the run go into the result as they are.
+      const liveMd = readFileSync(join(store.dir, 'design.md'), 'utf8');
+      const doc = spec.finish(end, liveMd);
+      if (spec.unchangedIsAnswer && serializeDoc(doc) === start.md) return answer;
+      const made = commitRound(store, start, doc, liveMd, spec.note());
+      return 'ok' in made ? fail(made.reason, made.detail) : { ok: true, start, run, workDoc, ...made, outside, timing: timing() };
+    } finally {
+      if (!replaced) rmSync(applyDir, { recursive: true, force: true });
+      liveDirs.delete(applyDir);
     }
-    const finalMd = serializeDoc(doc);
-    let version: number;
-    try {
-      version = store.writeMd(finalMd, spec.note(), { expectHash });
-    } catch (e) {
-      if (e instanceof StaleError) return fail('stale', "design.md was edited during the round; the captain's edit is kept and the agent's changes were discarded");
-      throw e;
-    }
-    return { ok: true, start, run, workDoc, version, final: parseDoc(finalMd), outside, timing: timing() };
-  } finally {
-    if (!replaced) rmSync(applyDir, { recursive: true, force: true });
-    liveDirs.delete(applyDir);
-    running.delete(store.dir);
-    lock.release();
-  }
+  });
+  return 'timing' in r ? r : { ...r, timing: timing() };
 }
 
 /** Blocks that newly fail to parse in `final`, as "kind:id line n: message". */

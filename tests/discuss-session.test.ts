@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defaultConfig } from '../src/agent.ts';
+import { openChatSession } from '../src/chat-session.ts';
 import { append, startDiscussion, type Answer, type Discussion, type Draft, type Option, type Question } from '../src/discuss/log.ts';
 import { answersMessage, firstMessage } from '../src/discuss/prompt.ts';
 import { discussModel, installSdk, limits, openSdkSession, sdkState } from '../src/discuss/sdk.ts';
@@ -429,6 +430,23 @@ describe('openSdkSession', () => {
     runs[0]!.emit(ok());
     await t;
     expect(seen.text).toEqual(want);
+    s.close();
+  });
+
+  test('the chat session has one tool, and takes edits', async () => {
+    const got: unknown[] = [];
+    const s = openChatSession({ system: 'CHAT', resume: null, handlers: { onEdits: e => (got.push(e), { ok: got.length > 1, text: `call ${got.length}` }), onText: t => void seen.text.push(t) } });
+    const t = s.send('go');
+    await until(() => runs[0]?.sent.length);
+    expect(runs[0]!.options).toMatchObject({ systemPrompt: 'CHAT', tools: [], settingSources: [], allowedTools: ['mcp__specfit__edit_design'], verbatimPrompts: true });
+    const edits = [{ old: 'a', new: 'b' }];
+    expect(await runs[0]!.call('edit_design', { edits })).toEqual({ isError: true, content: [{ type: 'text', text: 'call 1' }] } as never);
+    expect(await runs[0]!.call('edit_design', { edits })).toEqual({ content: [{ type: 'text', text: 'call 2' }] } as never);
+    expect(got).toEqual([edits, edits]);
+    s.stop();
+    expect(await t).toMatchObject({ ok: false, reason: 'stopped' });
+    expect((await runs[0]!.call('edit_design', { edits })).isError).toBe(true);
+    expect(got).toHaveLength(2);
     s.close();
   });
 
