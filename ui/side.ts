@@ -7,7 +7,7 @@
 import type { Comment } from '../src/model.ts';
 import { deleteComment, findEl, numOf, showHoverOn, curPane, hideHover, popOpen, targetLabel, updateComment } from './comment-mode.ts';
 import { T, Tf } from './i18n.ts';
-import { api, fullLabel, hooks, noteText, S, statusOf, UI, type Mark } from './state.ts';
+import { api, editable, fullLabel, hooks, noteText, S, statusOf, UI, type Mark } from './state.ts';
 import { $, $$, esc, toast, trunc } from './util.ts';
 
 export function setSide(t: typeof UI.side): void {
@@ -30,7 +30,7 @@ function cardHTML(c: Comment): string {
   return `<div class="card${UI.focusComment === c.id ? ' focus' : ''}${st === 'queued' ? ' is-queued' : ''}" data-cid="${esc(c.id)}"><div class="card-h"><span class="num${st === 'applied' ? ' done' : ''}">${esc(numOf(c.id))}</span><span class="tgt" title="${esc(label)}">${esc(label)}</span></div>
     <div class="card-t" data-text="${esc(c.id)}">${esc(c.text)}</div>
     <div class="card-f">${pill}<span>${esc(hm(c.at))}</span><span class="sp"></span>${
-      st === 'open' || st === 'queued' ? `<button class="lnk" data-edit="${esc(c.id)}">${T('Edit', '編輯')}</button><button class="lnk" data-del="${esc(c.id)}">${T('Delete', '刪除')}</button>` : ''
+      editable(c) ? `<button class="lnk" data-edit="${esc(c.id)}">${T('Edit', '編輯')}</button><button class="lnk" data-del="${esc(c.id)}">${T('Delete', '刪除')}</button>` : ''
     }</div></div>`;
 }
 
@@ -142,7 +142,45 @@ export function renderSide(): void {
   $('#tcChanges').textContent = String(Object.keys(S.data?.diff ?? {}).length);
   $('.side').classList.toggle('chat', UI.side === 'chat');
   $('#btnAgent').classList.toggle('on', UI.side === 'chat');
-  $('#sideBody').innerHTML = UI.side === 'chat' ? chatHTML() : UI.side === 'comments' ? commentsHTML() : changesHTML();
+  const body = $('#sideBody');
+  // A comment being edited in place survives the redraw: its text, caret and focus, and the panel's scroll.
+  const inp = body.querySelector<HTMLInputElement>('input.edit-in');
+  const editing = inp && document.activeElement === inp ? { id: inp.closest<HTMLElement>('[data-text]')!.dataset.text!, value: inp.value, from: inp.selectionStart, to: inp.selectionEnd } : null;
+  if (inp) inp.dataset.moving = '1';
+  const top = body.dataset.tab === UI.side ? body.scrollTop : 0;
+  body.dataset.tab = UI.side;
+  body.innerHTML = UI.side === 'chat' ? chatHTML() : UI.side === 'comments' ? commentsHTML() : changesHTML();
+  if (editing) startEdit(editing.id, editing);
+  body.scrollTop = top;
+}
+
+/** Turns comment `id`'s text into an input; Enter or leaving it saves, Esc cancels. `keep` restores a draft across a redraw. */
+function startEdit(id: string, keep?: { value: string; from: number | null; to: number | null }): void {
+  const c = S.data?.doc.comments.find(x => x.id === id);
+  const box = $(`[data-text="${CSS.escape(id)}"]`, $('#sideBody'));
+  if (!c || !box || !editable(c)) return;
+  box.innerHTML = `<input class="edit-in" value="${esc(keep?.value ?? c.text)}" aria-label="${esc(T(`Edit comment #${numOf(c.id)}`, `編輯評論 #${numOf(c.id)}`))}">`;
+  const inp = $<HTMLInputElement>('input', box);
+  inp.focus({ preventScroll: !!keep });
+  if (keep) inp.setSelectionRange(keep.from ?? inp.value.length, keep.to ?? inp.value.length);
+  else inp.select();
+  let fin = false;
+  const done = (save: boolean) => {
+    // A redraw that carries the draft over moves it to a new input; this one is gone without a word.
+    if (fin || inp.dataset.moving) return;
+    fin = true;
+    const text = inp.value.trim();
+    if (save && text && text !== c.text) void updateComment(c.id, text);
+    else renderSide();
+  };
+  inp.addEventListener('keydown', k => {
+    if (k.key === 'Enter' && !k.isComposing) done(true);
+    if (k.key === 'Escape') {
+      k.stopPropagation();
+      done(false);
+    }
+  });
+  inp.addEventListener('blur', () => done(true));
 }
 
 export function focusCard(id: string): void {
@@ -186,32 +224,7 @@ export function initSide(): void {
     const del = target.closest<HTMLElement>('[data-del]');
     if (del) return void deleteComment(del.dataset.del!);
     const ed = target.closest<HTMLElement>('[data-edit]');
-    if (ed) {
-      const c = S.data?.doc.comments.find(x => x.id === ed.dataset.edit);
-      const box = $(`[data-text="${CSS.escape(ed.dataset.edit!)}"]`, body);
-      if (!c || !box) return;
-      box.innerHTML = `<input class="edit-in" value="${esc(c.text)}" aria-label="${esc(T(`Edit comment #${numOf(c.id)}`, `編輯評論 #${numOf(c.id)}`))}">`;
-      const inp = $<HTMLInputElement>('input', box);
-      inp.focus();
-      inp.select();
-      let fin = false;
-      const done = (keep: boolean) => {
-        if (fin) return;
-        fin = true;
-        const text = inp.value.trim();
-        if (keep && text && text !== c.text) void updateComment(c.id, text);
-        else renderSide();
-      };
-      inp.addEventListener('keydown', k => {
-        if (k.key === 'Enter' && !k.isComposing) done(true);
-        if (k.key === 'Escape') {
-          k.stopPropagation();
-          done(false);
-        }
-      });
-      inp.addEventListener('blur', () => done(true));
-      return;
-    }
+    if (ed) return startEdit(ed.dataset.edit!);
     if (target.closest('[data-ask]')) return setSide('comments');
     const j = target.closest<HTMLElement>('[data-jump]');
     if (j) {

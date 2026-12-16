@@ -74,6 +74,43 @@ test('⇧A: progress strip with streamed lines, a live preview of the working co
   expect(app.errors).toEqual([]);
 });
 
+test('previews never touch the side panel: an inline edit of a queued comment keeps its text, focus and the scroll', async ({ page, app }) => {
+  useFake(app, 'two', { FAKE_STEP: '1500' });
+  await open(page, app, 'sequence');
+  for (let i = 1; i <= 8; i++) await seed(page, 'sequence:booking#m4', `第 ${i} 則：送出前要先確認還有名額`);
+  await seed(page, ...PROTO[1]);
+  await expect(page.locator('#applyCount')).toHaveText('9');
+  await page.keyboard.press('Shift+A');
+  await expect(strip(page)).toBeVisible();
+  await seed(page, 'sequence:booking#m1', '下一輪：顯示剩餘名額');
+  const queued = page.locator('.card.is-queued');
+  await expect(queued).toHaveCount(1);
+  const body = page.locator('#sideBody');
+  await body.evaluate(b => (b.scrollTop = b.scrollHeight));
+  const scroll = await body.evaluate(b => b.scrollTop);
+  expect(scroll).toBeGreaterThan(100);
+  await queued.locator('[data-edit]').click();
+  const input = queued.locator('input.edit-in');
+  await expect(input).toBeFocused();
+  await input.fill('下一輪：顯示剩餘名額，滿了就灰掉');
+  // two previews land while the captain types (one change, then two)
+  await expect(page.locator('#editPill')).toContainText('目前 1 處改動');
+  await expect(page.locator('#editPill')).toContainText('目前 2 處改動', { timeout: 5000 });
+  await page.keyboard.type('按鈕');
+  await expect(page.locator('.card.is-queued input.edit-in')).toBeFocused();
+  await expect(page.locator('.card.is-queued input.edit-in')).toHaveValue('下一輪：顯示剩餘名額，滿了就灰掉按鈕');
+  expect(await body.evaluate(b => b.scrollTop)).toBe(scroll);
+  // a render that does redraw the side panel (another comment comes in) keeps the edit too
+  await seed(page, 'sequence:booking#m2', '再一則');
+  await expect(page.locator('.card.is-queued')).toHaveCount(2);
+  await page.keyboard.type('！');
+  await expect(page.locator('.card.is-queued input.edit-in')).toBeFocused();
+  await expect(page.locator('.card.is-queued input.edit-in')).toHaveValue('下一輪：顯示剩餘名額，滿了就灰掉按鈕！');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => app.md()).toContain('下一輪：顯示剩餘名額，滿了就灰掉按鈕！');
+  expect(app.errors).toEqual([]);
+});
+
 test('after the round: mint / amber marks, the changes tab grouped by comment, a click jumps and pulses, Z and ⇧Z', async ({ page, app }) => {
   useFake(app, 'two');
   await open(page, app, 'sequence');

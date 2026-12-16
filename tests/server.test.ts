@@ -461,6 +461,24 @@ describe('apply over the server', () => {
     expect(body.doc.comments.map((c: any) => [c.id, c.status])).toEqual(expect.arrayContaining([['c1', 'applied'], ['c2', 'open']]));
   });
 
+  test('a comment open at the start but outside the round (the 21st) cannot be edited or deleted mid-round either', async () => {
+    useFake('comment-meanwhile', { FAKE_WAIT: '800' });
+    start();
+    const sub = await subscribe();
+    for (let i = 1; i <= 21; i++) await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: `第 ${i} 則` });
+    const r = await send('POST', '/api/apply', {});
+    expect(r.body.ids.length).toBe(20);
+    expect(r.body.ids).not.toContain('c21');
+    const patch = await send('PATCH', '/api/comments/c21', { text: 'x' });
+    expect(patch.status).toBe(409);
+    expect(patch.body.error).toContain('when the round ends');
+    expect((await send('DELETE', '/api/comments/c21')).status).toBe(409);
+    const done = await until(sub, 'apply:done');
+    sub.close();
+    expect(done.data.ok).toBe(true);
+    expect((await send('PATCH', '/api/comments/c21', { text: 'x' })).status).toBe(200);
+  });
+
   test("a hand edit of design.md during a round: apply:error stale, the edit kept as the captain's version", async () => {
     useFake('comment-meanwhile', { FAKE_WAIT: '900' });
     start();
@@ -505,6 +523,21 @@ describe('apply over the server', () => {
     const r = await send('POST', '/api/apply', {});
     expect(r.status).toBe(400);
     expect(r.body.error).toContain('agent.command');
+  });
+
+  test('a working copy swapped for a named pipe ends the round as contract and never blocks the server', async () => {
+    useFake('fifo');
+    start();
+    const sub = await subscribe();
+    await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下' });
+    const t0 = performance.now();
+    await send('POST', '/api/apply', {});
+    const err = await until(sub, 'apply:error', 8000);
+    sub.close();
+    expect(err.data.reason).toBe('contract');
+    expect(err.data.detail).toContain('not a regular file');
+    expect(performance.now() - t0).toBeLessThan(8000);
+    expect((await get('/api/doc')).status).toBe(200);
   });
 
   test('nothing open to apply is 409', async () => {

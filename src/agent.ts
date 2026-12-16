@@ -13,7 +13,7 @@
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { checkDoc, relatedOf, type Issue } from './check.ts';
 import { diffDocs } from './diff.ts';
@@ -37,6 +37,39 @@ export interface AgentConfig {
 
 export const APPLY_DIR = '.apply';
 export const WORKING_FILE = 'design.working.md';
+const MAX_WORKING_BYTES = 800 * 1024;
+
+/** The working copy is not something Specfit will read: a link, a pipe, a device, or too large. */
+export class WorkingCopyError extends Error {}
+
+/**
+ * Reads the agent's working copy, or null when it is gone. Only a regular file of at
+ * most 800 KB is read: the open neither follows a symlink (O_NOFOLLOW) nor waits on a
+ * named pipe (O_NONBLOCK), and the type is checked on the open descriptor, so an agent
+ * that swaps the file for a link to /dev/zero or a FIFO cannot block Specfit, whose
+ * timeout runs on the same event loop.
+ */
+export function readWorking(path: string): string | null {
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return null;
+    if (code === 'ELOOP') throw new WorkingCopyError(`${WORKING_FILE} is not a regular file (the agent made it a symlink)`);
+    throw e;
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw new WorkingCopyError(`${WORKING_FILE} is not a regular file`);
+    if (st.size > MAX_WORKING_BYTES) throw new WorkingCopyError(`${WORKING_FILE} is larger than ${MAX_WORKING_BYTES / 1024} KB`);
+    const text = readFileSync(fd, 'utf8');
+    if (Buffer.byteLength(text) > MAX_WORKING_BYTES) throw new WorkingCopyError(`${WORKING_FILE} is larger than ${MAX_WORKING_BYTES / 1024} KB`);
+    return text;
+  } finally {
+    closeSync(fd);
+  }
+}
 const MAX_COMMENTS = 20;
 const MAX_PROMPT_BYTES = 200 * 1024;
 const DEFAULT_TIMEOUT_MS = 300_000;
@@ -82,13 +115,55 @@ export function loadConfig(designDir: string): AgentConfig {
     if (a.extraArgs !== undefined && !strings(a.extraArgs)) throw new Error(`${where}: agent.extraArgs must be a list of strings`);
     if (a.loginHint !== undefined && typeof a.loginHint !== 'string') throw new Error(`${where}: agent.loginHint must be a string`);
     if (j.lang !== undefined && !['zh-TW', 'zh-CN', 'en'].includes(j.lang)) throw new Error(`${where}: lang must be zh-TW, zh-CN or en`);
+    if (a.extraArgs) {
+      const why = unsafeArg(a.extraArgs);
+      if (why) throw new Error(`${where}: agent.extraArgs ${why}; change agent.command itself if you mean it`);
+    }
     cfg = { agent: { ...cfg.agent, ...a }, lang: j.lang ?? cfg.lang };
+    const swallow = swallowingFlag([...cfg.agent.command, ...(cfg.agent.extraArgs ?? [])]);
+    if (swallow) throw new Error(`${where}: ${swallow} takes several values and would swallow the prompt; end with a flag that takes one value (e.g. --model opus)`);
   }
   return cfg;
 }
 
+/** The CLI a command runs: `env FOO=1 claude -p` → claude. */
+export const cliName = (command: string[]) => basename(command.find((w, i) => !(i === 0 && basename(w) === 'env') && !/^\w+=/.test(w)) ?? command[0] ?? '');
+
 /** A Claude command without `--restricted` can read and edit past the round's working dir. */
-export const unrestricted = (cfg: AgentConfig) => basename(cfg.agent.command[0] ?? '') === 'claude' && !cfg.agent.command.includes('--restricted') && !(cfg.agent.extraArgs ?? []).includes('--restricted');
+export const unrestricted = (cfg: AgentConfig) => cliName(cfg.agent.command) === 'claude' && ![...cfg.agent.command, ...(cfg.agent.extraArgs ?? [])].includes('--restricted');
+
+/** `--flag value…` or `--flag=value`: the values a flag takes, up to the next flag. */
+function flagValues(args: string[], names: string[]): string[] {
+  const out: string[] = [];
+  args.forEach((w, i) => {
+    const eq = w.indexOf('=');
+    const name = eq > 0 ? w.slice(0, eq) : w;
+    if (!names.includes(name)) return;
+    if (eq > 0) out.push(w.slice(eq + 1));
+    for (let j = i + 1; eq < 0 && j < args.length && !args[j]!.startsWith('-'); j++) out.push(args[j]!);
+  });
+  return out;
+}
+
+/** Why `extraArgs` would undo the agent's sandbox (Claude or Codex), or null. */
+function unsafeArg(args: string[]): string | null {
+  const bypass = ['--dangerously-skip-permissions', '--allow-dangerously-skip-permissions', '--dangerously-bypass-approvals-and-sandbox'].find(f => args.includes(f));
+  if (bypass) return `has ${bypass}, which bypasses the agent's permission checks`;
+  if (flagValues(args, ['--permission-mode']).some(v => /bypassPermissions/i.test(v))) return 'sets --permission-mode bypassPermissions, which bypasses the agent\'s permission checks';
+  if (flagValues(args, ['--allowedTools', '--allowed-tools', '--tools']).some(v => /\bbash\b/i.test(v))) return 'names Bash in its tools, which gives the agent a shell';
+  if (flagValues(args, ['--sandbox', '-s']).some(v => /danger-full-access/i.test(v))) return 'sets --sandbox danger-full-access, which lifts the sandbox';
+  return null;
+}
+
+// Claude flags that take any number of values: as the last flag, they would take the prompt too.
+const VARIADIC = new Set(['--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--tools', '--add-dir', '--mcp-config', '--betas', '--plugin-dir', '--file']);
+
+/** The variadic flag that is last before the prompt, if any. */
+function swallowingFlag(argv: string[]): string | null {
+  const last = [...argv].reverse().find(w => w.startsWith('-'));
+  const name = last?.split('=')[0];
+  return name && VARIADIC.has(name) ? name : null;
+}
 
 export function skillText(skill: 'design-apply' | 'design-import'): string {
   const md = readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8');
@@ -114,9 +189,10 @@ export interface RunResult {
 
 // Agents run in their own process group so a timeout can kill everything they
 // started. That also means they outlive Specfit unless Specfit kills them: these
-// handlers do, on exit, SIGINT, SIGTERM, an uncaught exception and an unhandled
-// rejection. A SIGKILL of Specfit cannot be caught; the agent then runs on until it
-// ends by itself, and the next round's start removes the `.apply/` it left.
+// handlers do, on exit, SIGINT, SIGTERM, SIGHUP (the terminal closed), an uncaught
+// exception and an unhandled rejection. A SIGKILL of Specfit cannot be caught; the
+// agent then runs on until it ends by itself, and the next round's start removes the
+// `.apply/` it left.
 //
 // An uncaught error still ends the process (exit 1): after one, nothing says the
 // store or the round is in a state worth going on from. The server keeps that rare:
@@ -146,7 +222,7 @@ export function installCleanup(): void {
   if (cleanupInstalled) return;
   cleanupInstalled = true;
   process.on('exit', cleanupNow);
-  for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     const onSignal = () => {
       cleanupNow();
       process.off(sig, onSignal);
@@ -174,6 +250,8 @@ export function runAgent(opts: {
   config: AgentConfig;
   timeoutMs?: number;
   onLine?(l: string): void;
+  /** Aborting stops the agent's process group, as a timeout does. */
+  signal?: AbortSignal;
 }): Promise<RunResult> {
   const full = `${skillText(opts.skill)}\n\n${opts.prompt}`;
   const [cmd, ...args] = [...opts.config.agent.command, ...(opts.config.agent.extraArgs ?? [])];
@@ -216,6 +294,13 @@ export function runAgent(opts: {
       killGroup('SIGTERM');
       killTimer = setTimeout(() => killGroup('SIGKILL'), 1000);
     }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    const onAbort = () => {
+      killGroup('SIGTERM');
+      clearTimeout(killTimer);
+      killTimer = setTimeout(() => killGroup('SIGKILL'), 1000);
+    };
+    if (opts.signal?.aborted) onAbort();
+    else opts.signal?.addEventListener('abort', onAbort, { once: true });
 
     const emit = (r: { text: string[]; error: boolean }) => {
       if (r.error) errorLines.push(...r.text);
@@ -254,8 +339,9 @@ export function runAgent(opts: {
       done(-1);
     });
     child.on('close', code => {
+      opts.signal?.removeEventListener('abort', onAbort);
       if (outBuf) emit(readable(outBuf));
-      if (timedOut) killGroup('SIGKILL');
+      if (timedOut || opts.signal?.aborted) killGroup('SIGKILL');
       liveGroups.delete(child.pid!);
       done(code ?? -1);
     });
@@ -337,6 +423,8 @@ export async function applyRound(
     onLine?(l: string): void;
     /** Called once the working copy is written, just before the agent starts: the round's comment ids and the working copy's path. */
     onStart?(ids: string[], workPath: string): void;
+    /** Aborting stops the agent and fails the round as `contract`, with the abort reason as the detail. */
+    signal?: AbortSignal;
   } = {},
 ): Promise<ApplyResult> {
   const t0 = performance.now();
@@ -375,14 +463,21 @@ export async function applyRound(
     const filesBefore = designFiles(store.dir);
     opts.onStart?.(round.map(c => c.id), work);
 
-    const run = await runAgent({ dir: applyDir, skill: 'design-apply', prompt: roundPrompt(round, config.lang, issues), config, timeoutMs: opts.timeoutMs, onLine: opts.onLine });
+    const run = await runAgent({ dir: applyDir, skill: 'design-apply', prompt: roundPrompt(round, config.lang, issues), config, timeoutMs: opts.timeoutMs, onLine: opts.onLine, signal: opts.signal });
     ({ firstByteMs, firstLineMs } = run);
     const cmd = config.agent.command[0] ?? '';
     const touched = undoForeignChanges(store.dir, filesBefore);
     if (touched.length) return fail('contract', `the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
+    if (opts.signal?.aborted) return fail('contract', `${opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason)}; the agent was stopped and design.md is unchanged`);
     if (run.missing) return fail('missingCli', `${cmd} was not found. Install it, then log in: ${config.agent.loginHint}`);
     if (run.timedOut) return fail('timeout', `the agent ran past ${Math.round((opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000)} s and was stopped; design.md is unchanged`);
-    const endMd = existsSync(work) ? readFileSync(work, 'utf8') : null;
+    let endMd: string | null;
+    try {
+      endMd = readWorking(work);
+    } catch (e) {
+      if (e instanceof WorkingCopyError) return fail('contract', `${e.message}; design.md is unchanged`);
+      throw e;
+    }
     if (run.exitCode !== 0) {
       if (NOT_LOGGED_IN.test(`${run.stderrTail}\n${run.errorLines.join('\n')}`)) return fail('notLoggedIn', `${cmd} is not logged in. Log in yourself: ${config.agent.loginHint}`);
       if (endMd === workMd) return fail('agent', `${cmd} exited with code ${run.exitCode}: ${lastLines(run.stderrTail || run.lines.join('\n'))}`);

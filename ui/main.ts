@@ -196,7 +196,8 @@ function renderPane(v: ViewId): void {
   if (v === 'api') fillSignatures(rc, content);
 }
 
-function renderAll(): void {
+/** Redraws everything; `side: false` leaves the side panel alone (a preview of the working copy changes nothing there). */
+function renderAll(opts: { side?: boolean } = {}): void {
   const d = shown();
   if (!d) return;
   const pe = $('#panes');
@@ -218,7 +219,7 @@ function renderAll(): void {
   markSel();
   renderTop();
   renderRail();
-  renderSide();
+  if (opts.side !== false) renderSide();
   renderBanner();
   renderPill();
   renderCoach();
@@ -850,7 +851,7 @@ function listen(): void {
           console.warn(`specfit: bad ${event} event`, err);
         }
       });
-    on<{ ids: string[]; at: string }>('apply:start', d => beginRound({ ids: d.ids, at: d.at, lines: S.round?.lines ?? [] }));
+    on<{ ids: string[]; known: string[]; at: string }>('apply:start', d => beginRound({ ids: d.ids, known: d.known, at: d.at, lines: S.round?.lines ?? [] }));
     on<{ line: string }>('apply:line', d => {
       if (!S.round) return;
       S.round.lines = [...S.round.lines, d.line].slice(-40);
@@ -1019,7 +1020,8 @@ function showLive(p: LivePreview): void {
     livePending = null;
     if (!lp || !S.round || !S.data) return;
     S.live = { ...S.data, ...lp };
-    if (!S.preview) renderAll();
+    // The side panel is built from S.data alone: redrawing it would only cost the captain a half-typed edit and the scroll.
+    if (!S.preview) renderAll({ side: false });
     else renderPill();
   }, 250);
 }
@@ -1032,9 +1034,9 @@ async function startApply(): Promise<void> {
   closePopover();
   const seen = applyEvents;
   try {
-    const r = await api<{ ids: string[] }>('POST', '/api/apply');
+    const r = await api<{ ids: string[]; known: string[] }>('POST', '/api/apply');
     // The stream usually says so first; a round that already ended (a missing CLI) must not come back.
-    if (applyEvents === seen && r.ids.length) beginRound({ ids: r.ids, at: new Date().toISOString(), lines: [] });
+    if (applyEvents === seen && r.ids.length) beginRound({ ids: r.ids, known: r.known, at: new Date().toISOString(), lines: [] });
   } catch (e) {
     toast(Tf('Apply did not start: {m}', '套用沒有開始：{m}', { m: (e as Error).message }));
     await reload();

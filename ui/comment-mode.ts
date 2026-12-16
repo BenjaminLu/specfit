@@ -5,7 +5,7 @@
 // beside an arrow's label or at an element's top-right corner.
 
 import { T, Tf } from './i18n.ts';
-import { api, fullLabel, hooks, REG, S, statusOf, UI, viewName } from './state.ts';
+import { api, editable, fullLabel, hooks, REG, S, statusOf, UI, viewName } from './state.ts';
 import { $, $$, toast } from './util.ts';
 
 /** c7 → 7 */
@@ -398,7 +398,7 @@ export function initCommentMode(scheduleRel: (t: string | null) => void): void {
 /** Opens the editor on a comment dot (from a click on the dot). */
 export function editFromDot(dot: HTMLElement): void {
   const c = S.data?.doc.comments.find(x => x.id === dot.dataset.cid);
-  if (!c || c.status !== 'open' || statusOf(c) === 'applying') return;
+  if (!c || !editable(c)) return;
   const el = c.target.map(t => findEl(curPane(), t)).find(Boolean);
   openPopover(c.target, el ?? dot, c.id);
 }

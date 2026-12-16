@@ -33,6 +33,8 @@ export interface DocView {
 /** An apply round: its comments, when it started, the agent's output so far. */
 export interface Round {
   ids: string[];
+  /** Every comment there when the round started; none of them can change until it ends. */
+  known: string[];
   at: string;
   lines: string[];
 }
@@ -69,6 +71,9 @@ export const S: {
   live: DocView | null;
   round: Round | null;
 } = { data: null, preview: null, live: null, round: null };
+
+/** Whether the captain can edit or delete comment `id` now: not while a round holds it. */
+export const editable = (c: Comment) => c.status === 'open' && !S.round?.known.includes(c.id);
 
 /** A comment as the page shows it: during a round, its comments are applying and the other open ones wait for the next. */
 export function statusOf(c: Comment): Comment['status'] | 'queued' {

@@ -218,7 +218,7 @@ describe('applyRound', () => {
     expect(existsSync(join(dir, '.apply'))).toBe(false);
   });
 
-  test('Specfit killed by SIGTERM mid-round → the agent process group dies and .apply is removed', async () => {
+  for (const sig of ['SIGTERM', 'SIGHUP'] as const) test(`Specfit killed by ${sig} mid-round → the agent process group dies and .apply is removed`, async () => {
     const pids = join(root, 'pids');
     const child = spawn(process.execPath, [join(import.meta.dir, 'apply-child.ts'), dir, fake], {
       env: { ...process.env, FAKE_AGENT: 'sleep', FAKE_PIDS: pids },
@@ -228,7 +228,7 @@ describe('applyRound', () => {
     for (let i = 0; i < 100 && !existsSync(pids); i++) await Bun.sleep(50);
     const [agent, grandchild] = readFileSync(pids, 'utf8').split(' ').map(Number);
     expect(alive(agent!)).toBe(true);
-    child.kill('SIGTERM');
+    child.kill(sig);
     await exited;
     let gone = false;
     for (let i = 0; i < 40 && !gone; i++) {
@@ -333,6 +333,21 @@ describe('applyRound', () => {
     expect(existsSync(join(dir, '.apply'))).toBe(false);
     expect(stderr).toContain('a bug in some request');
     expect(stderr).toContain('the apply round in progress was stopped and design.md is unchanged');
+  });
+
+  test('the working copy swapped for a symlink (to /dev/zero) or grown past 800 KB → contract, live file unchanged', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const before = s.read();
+    for (const mode of ['symlink', 'huge']) {
+      const r = await run(mode, s);
+      expect(r.ok).toBe(false);
+      if (r.ok) continue;
+      expect(r.reason).toBe('contract');
+      expect(r.detail).toMatch(mode === 'symlink' ? /not a regular file/ : /larger than 800 KB/);
+      expect(s.read().md).toBe(before.md);
+      expect(s.read().version).toBe(before.version);
+    }
   });
 
   test('agent exits non-zero without editing → agent', async () => {
@@ -449,5 +464,27 @@ describe('defaultConfig', () => {
     expect(unrestricted(loadConfig(dir))).toBe(false);
     expect(unrestricted({ agent: { command: ['claude', '-p', '--permission-mode', 'acceptEdits'], loginHint: '' }, lang: 'en' })).toBe(true);
     expect(unrestricted(defaultConfig('codex'))).toBe(false);
+    expect(unrestricted({ agent: { command: ['env', 'FOO=1', '/usr/local/bin/claude', '-p'], loginHint: '' }, lang: 'en' })).toBe(true);
+    expect(unrestricted({ agent: { command: ['env', 'FOO=1', 'claude', '-p', '--restricted'], loginHint: '' }, lang: 'en' })).toBe(false);
+  });
+  test('loadConfig refuses extraArgs that undo the sandbox, and a variadic flag right before the prompt', () => {
+    const cfg = (agent: unknown) => {
+      writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent }));
+      return () => loadConfig(dir);
+    };
+    for (const extraArgs of [
+      ['--dangerously-skip-permissions'],
+      ['--permission-mode', 'bypassPermissions'],
+      ['--permission-mode=bypassPermissions'],
+      ['--allowedTools', 'Read', 'Bash(git:*)', '--model', 'opus'],
+      ['--tools=Read,Edit,Bash', '--model', 'opus'],
+      ['--dangerously-bypass-approvals-and-sandbox'],
+      ['--sandbox', 'danger-full-access'],
+    ]) {
+      expect(cfg({ extraArgs })).toThrow(/agent\.extraArgs .* (bypasses|gives the agent a shell|lifts the sandbox)/);
+    }
+    expect(cfg({ extraArgs: ['--add-dir', '/tmp'] })).toThrow('--add-dir takes several values and would swallow the prompt');
+    expect(cfg({ command: ['claude', '-p', '--tools', 'Read,Edit'] })).toThrow('--tools takes several values');
+    expect(cfg({ extraArgs: ['--add-dir', '/tmp', '--model', 'opus'] })().agent.extraArgs).toEqual(['--add-dir', '/tmp', '--model', 'opus']);
   });
 });

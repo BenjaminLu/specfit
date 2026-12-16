@@ -23,9 +23,9 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, watch } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import type { Server as BunServer } from 'bun';
-import { applyRound, defaultConfig, installCleanup, loadConfig, unrestricted, type AgentConfig, type ApplyResult } from './agent.ts';
+import { applyRound, cliName, defaultConfig, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, type AgentConfig, type ApplyResult } from './agent.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
@@ -134,9 +134,6 @@ function targets(v: unknown): string[] {
   return list as string[];
 }
 
-/** The CLI a command runs: `env FOO=1 claude -p` → claude. */
-const cliName = (command: string[]) => basename(command.find((w, i) => !(i === 0 && basename(w) === 'env') && !/^\w+=/.test(w)) ?? command[0] ?? '');
-
 const blockOf = (t: string) => (t.includes('#') ? t.slice(0, t.indexOf('#')) : t);
 /** `erd:core#bookings` covers `erd:core#bookings.status`; `openapi:api#postBookings` covers `…@409`. */
 const covers = (a: string, b: string) => a === b || b.startsWith(`${a}.`) || b.startsWith(`${a}@`) || a.startsWith(`${b}.`) || a.startsWith(`${b}@`);
@@ -243,14 +240,23 @@ export function startServer(opts: { root: string; name: string; port?: number })
   // The apply round in progress, if any.
   interface Round {
     ids: string[];
+    /** Every comment in design.md when the round started: changing any of them makes the round stale. */
+    known: Set<string>;
     at: string;
     lines: string[];
     poll?: ReturnType<typeof setInterval>;
+    /** Stops the agent: the preview found a working copy it will not read. */
+    stop: AbortController;
   }
   let round: Round | null = null;
-  const roundState = () => (round ? { ids: round.ids, at: round.at, lines: round.lines } : null);
+  const roundState = () => (round ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
   const notDuringRound = (what: string) => {
     if (round) throw new HttpError(409, `the agent is applying comments; ${what} when the round ends`);
+  };
+  /** A comment the round started with is frozen until it ends; one added since is the captain's to change. */
+  const notInRound = (id: string, what: string) => {
+    if (round?.ids.includes(id)) throw new HttpError(409, `comment ${id} is being applied; ${what} it when the round ends`);
+    if (round?.known.has(id)) throw new HttpError(409, `comment ${id} was in design.md when the round started; ${what} it when the round ends`);
   };
 
   const layoutPath = join(dir, '.layout.json');
@@ -316,7 +322,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
     let base: DesignDoc;
     let blocks: { all: Set<string>; broken: Set<string> };
     try {
-      sent = readFileSync(work, 'utf8');
+      sent = readWorking(work) ?? '';
       base = parseDoc(sent);
       blocks = { all: blockKeys(base, false), broken: blockKeys(base, true) };
     } catch (e) {
@@ -326,12 +332,16 @@ export function startServer(opts: { root: string; name: string; port?: number })
     let last = sent;
     r.poll = setInterval(() => {
       try {
-        let text: string;
+        let text: string | null;
         try {
-          text = readFileSync(work, 'utf8');
-        } catch {
-          return; // mid-replace, or the round just ended
+          text = readWorking(work);
+        } catch (e) {
+          if (!(e instanceof WorkingCopyError)) return; // mid-replace, or the round just ended
+          clearInterval(r.poll);
+          r.stop.abort(e);
+          return;
         }
+        if (text === null) return;
         const settled = text === last;
         last = text;
         if (!settled || text === sent) return;
@@ -345,13 +355,14 @@ export function startServer(opts: { root: string; name: string; port?: number })
     }, PREVIEW_POLL_MS);
   };
 
-  const startRound = (): string[] => {
+  const startRound = (): { ids: string[]; known: string[] } => {
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
     if (round) throw new HttpError(409, 'busy: a round is already running; new comments wait for the next one');
-    if (!store.read().doc.comments.some(c => c.status === 'open')) throw new HttpError(409, 'no open comment to apply');
+    const startDoc = store.read().doc;
+    if (!startDoc.comments.some(c => c.status === 'open')) throw new HttpError(409, 'no open comment to apply');
     installCleanup();
-    const r: Round = { ids: [], at: new Date().toISOString(), lines: [] };
+    const r: Round = { ids: [], known: new Set(startDoc.comments.map(c => c.id)), at: new Date().toISOString(), lines: [], stop: new AbortController() };
     round = r;
     const end = (event: 'apply:done' | 'apply:error', data: unknown) => {
       clearInterval(r.poll);
@@ -365,9 +376,10 @@ export function startServer(opts: { root: string; name: string; port?: number })
       broadcast(event, data);
     };
     applyRound(store, cfg, {
+      signal: r.stop.signal,
       onStart: (ids, work) => {
         r.ids = ids;
-        broadcast('apply:start', { ids, at: r.at });
+        broadcast('apply:start', { ids, known: [...r.known], at: r.at });
         watchWorkingCopy(r, work);
       },
       onLine: l => {
@@ -389,7 +401,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
       });
     // applyRound runs synchronously up to the agent's start, so the ids are known here
     // (empty when it ended before starting one; its result then follows over SSE).
-    return r.ids;
+    return { ids: r.ids, known: [...r.known] };
   };
 
   // SSE clients, and the hash of design.md as last announced to them.
@@ -516,14 +528,14 @@ export function startServer(opts: { root: string; name: string; port?: number })
         const text = nonEmptyText((await body(req)).text, 'text');
         const id = decodeURIComponent(m[1]!);
         if (!store.read().doc.comments.some(c => c.id === id)) throw new HttpError(404, `no comment ${id}`);
-        if (round?.ids.includes(id)) throw new HttpError(409, `comment ${id} is being applied; edit it when the round ends`);
+        notInRound(id, 'edit');
         store.updateComment(id, text);
         return json({ version: changed() });
       },
       DELETE: (_, m) => {
         const id = decodeURIComponent(m[1]!);
         if (!store.read().doc.comments.some(c => c.id === id)) throw new HttpError(404, `no comment ${id}`);
-        if (round?.ids.includes(id)) throw new HttpError(409, `comment ${id} is being applied; delete it when the round ends`);
+        notInRound(id, 'delete');
         store.deleteComment(id);
         return json({ version: changed() });
       },
@@ -547,7 +559,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
       store.writeMd(editProse(cur.doc, id, text), `edit ${id}`, { expectHash: cur.hash });
       return json({ version: changed() });
     } }],
-    [/^\/api\/apply$/, { POST: () => json({ ids: startRound() }, 202) }],
+    [/^\/api\/apply$/, { POST: () => json(startRound(), 202) }],
     // Wired in Task 7.
     [/^\/api\/import$/, { POST: () => fail(501, 'import is not wired yet') }],
   ];

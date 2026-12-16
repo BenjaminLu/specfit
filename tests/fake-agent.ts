@@ -109,6 +109,25 @@ switch (mode) {
     await step();
     break;
   }
+  case 'fifo': {
+    // Swaps the working copy for a named pipe, then waits: a plain read of it would block forever.
+    const { rmSync } = await import('node:fs');
+    const { spawnSync } = await import('node:child_process');
+    rmSync(file!);
+    spawnSync('mkfifo', [file!]);
+    console.log('made a fifo');
+    await Bun.sleep(30_000);
+    break;
+  }
+  case 'symlink': {
+    const { rmSync, symlinkSync } = await import('node:fs');
+    rmSync(file!);
+    symlinkSync('/dev/zero', file!);
+    break;
+  }
+  case 'huge':
+    write(dropMarkers(read()) + `\n${'x'.repeat(900 * 1024)}\n`);
+    break;
   case 'says-unauthorized':
     // Agent text about logins, and a 403 from the provider: not a missing login.
     console.log('The API returns 401 Unauthorized when the user is not logged in.');
