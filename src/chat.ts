@@ -166,16 +166,19 @@ export function readChat(dir: string, conversation: string): ChatLine[] {
 }
 
 /**
- * Keeps the chat logs and the round lock out of git: `design/.gitignore` gets `*\/.chat/`
- * and `*\/.round.lock`, each added when the file lacks it. The repo's own .gitignore is
- * never touched.
+ * Keeps what Specfit writes for itself out of git: `design/.gitignore` gets the chat
+ * logs (`*\/.chat/`), the round's working dir (`*\/.apply/`, which a forced kill can
+ * leave), the round and server locks and their temp files (`*\/.*.lock.*`), each line
+ * added when the file lacks it. The repo's own .gitignore is never touched.
  */
+export const SPECFIT_IGNORES = ['*/.chat/', '*/.round.lock', '*/.apply/', '*/.server.lock', '*/.*.lock.*'] as const;
+
 export function ignoreChatLogs(designRoot: string): void {
   const p = join(designRoot, '.gitignore');
   const cur = existsSync(p) ? readFileSync(p, 'utf8') : '';
   const have = new Set(cur.split(/\r?\n/).map(l => l.trim()));
-  // The conversation logs, and the round lock (src/round-lock.ts), which a crash can leave behind.
-  const missing = ['*/.chat/', '*/.round.lock'].filter(l => !have.has(l));
+  // The conversation logs; the working dir, the locks (src/round-lock.ts) and their temp files, which a crash can leave behind.
+  const missing = [...SPECFIT_IGNORES].filter(l => !have.has(l));
   if (!missing.length) return;
   writeFileSync(p, `${cur}${cur && !cur.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
 }

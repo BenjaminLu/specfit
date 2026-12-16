@@ -73,7 +73,7 @@ describe('end to end', () => {
     expect(url).toBeDefined();
     const exited = new Promise<number | null>(res => child.on('exit', code => res(code)));
     try {
-      expect(readFileSync(design('.gitignore'), 'utf8')).toBe('*/.chat/\n*/.round.lock\n');
+      expect(readFileSync(design('.gitignore'), 'utf8')).toBe('*/.chat/\n*/.round.lock\n*/.apply/\n*/.server.lock\n*/.*.lock.*\n');
       const send = async (method: string, path: string, body?: unknown) => {
         const r = await fetch(url + path, { method, headers: { 'content-type': 'application/json', origin: url! }, body: body === undefined ? undefined : JSON.stringify(body) });
         const text = await r.text();
@@ -192,7 +192,7 @@ describe('end to end', () => {
     expect(status).toContain('design/coffee/design.md');
     expect(status).toContain('design/coffee/source/prd.md');
     expect(status).toContain('design/coffee/export/handoff.md');
-    expect(status.filter(p => /\/\.chat\/|\.round\.lock|\/\.apply\//.test(p))).toEqual([]);
+    expect(status.filter(p => /\/\.chat\/|\.round\.lock|\.server\.lock|\/\.apply\//.test(p))).toEqual([]);
     expect(existsSync(design('coffee', '.apply'))).toBe(false);
   }, 60_000);
 });

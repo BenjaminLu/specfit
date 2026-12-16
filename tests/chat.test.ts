@@ -425,20 +425,21 @@ describe('chat over the server', () => {
     expect(readChat(dir, c.conversation).length).toBe(2);
   });
 
-  test('opening a design writes design/.gitignore with */.chat/ and */.round.lock (adding the lines one lacks), never the repo root', async () => {
+  test('opening a design writes design/.gitignore with */.chat/, the lock files and */.apply/ (adding the lines one lacks), never the repo root', async () => {
+    const all = '*/.chat/\n*/.round.lock\n*/.apply/\n*/.server.lock\n*/.*.lock.*\n';
     writeFileSync(join(root, 'design', '.gitignore'), 'export/\n');
     start();
-    expect(readFileSync(join(root, 'design', '.gitignore'), 'utf8')).toBe('export/\n*/.chat/\n*/.round.lock\n');
+    expect(readFileSync(join(root, 'design', '.gitignore'), 'utf8')).toBe(`export/\n${all}`);
     await server!.stop();
     server = undefined;
     start();
-    expect(readFileSync(join(root, 'design', '.gitignore'), 'utf8')).toBe('export/\n*/.chat/\n*/.round.lock\n');
-    // A file from before the lock existed gains only the missing line.
-    writeFileSync(join(root, 'design', '.gitignore'), 'export/\n*/.chat/\n');
+    expect(readFileSync(join(root, 'design', '.gitignore'), 'utf8')).toBe(`export/\n${all}`);
+    // A file from before the locks existed gains only the missing lines.
+    writeFileSync(join(root, 'design', '.gitignore'), 'export/\n*/.chat/\n*/.round.lock\n');
     await server!.stop();
     server = undefined;
     start();
-    expect(readFileSync(join(root, 'design', '.gitignore'), 'utf8')).toBe('export/\n*/.chat/\n*/.round.lock\n');
+    expect(readFileSync(join(root, 'design', '.gitignore'), 'utf8')).toBe(`export/\n${all}`);
     expect(existsSync(join(root, '.gitignore'))).toBe(false);
   });
 
