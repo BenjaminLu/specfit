@@ -5,7 +5,7 @@
 // beside an arrow's label or at an element's top-right corner.
 
 import { T, Tf } from './i18n.ts';
-import { api, editable, fullLabel, hooks, REG, S, statusOf, UI, viewName } from './state.ts';
+import { api, editable, fullLabel, hooks, liveComments, points, REG, S, statusOf, UI, viewName } from './state.ts';
 import { $, $$, isEnter, toast } from './util.ts';
 
 /** c7 → 7 */
@@ -55,10 +55,8 @@ export function renderDots(): void {
   const iw = inner.scrollWidth;
   const counts: Record<string, number> = {};
   const items = [
-    ...S.data.doc.comments
-      .filter(c => c.status !== 'applied')
-      .map(c => ({ id: c.id, kind: { applying: 'applying', queued: 'queued', open: '', applied: '' }[statusOf(c)], label: numOf(c.id), target: c.target, text: c.text })),
-    ...S.data.doc.questions.map(q => ({ id: q.id, kind: 'q', label: '?', target: q.target, text: q.text })),
+    ...liveComments().map(c => ({ id: c.id, kind: { applying: 'applying', queued: 'queued', open: '', applied: '' }[statusOf(c)], label: numOf(c.id), target: c.target, text: c.text })),
+    ...points().map(p => ({ id: p.id, kind: 'q', label: '?', target: p.targets, text: p.text })),
   ];
   for (const c of items) {
     const t = c.target.find(x => findEl(pane, x));
@@ -69,7 +67,7 @@ export function renderDots(): void {
     d.className = `cdot${c.kind ? ` ${c.kind}` : ''}${UI.fresh === c.id ? ' fresh' : ''}${pop?.edit === c.id ? ' editing' : ''}`;
     d.textContent = c.label;
     d.dataset.cid = c.id;
-    d.title = `#${c.label} ${c.text}`;
+    d.title = c.kind === 'q' ? c.text : `#${c.label} ${c.text}`;
     d.style.left = `${Math.max(2, Math.min(p.x + (k - 1) * 24, iw - 26))}px`;
     d.style.top = `${Math.max(p.y, 2)}px`;
     ov.appendChild(d);

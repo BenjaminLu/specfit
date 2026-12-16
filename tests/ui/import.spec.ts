@@ -56,10 +56,14 @@ test.describe('an empty design', () => {
     await expect(el(page, 'erd:core#bookings')).toBeVisible();
     await page.keyboard.press('5');
     await expect(el(page, 'openapi:api#postBookings')).toBeVisible();
-    // The "to confirm" questions are open comments.
-    await expect(page.locator('.side .tab[data-tab="comments"]')).toHaveClass(/on|active/);
-    await expect(page.locator('#tcComments')).toHaveText('2');
-    await expect(page.locator('#sideBody')).toContainText('待確認：名額滿了回哪個狀態碼？');
+    // The "to confirm" questions wait in Discuss, and are no comments to apply.
+    await expect(page.locator('.side .tab[data-tab="discuss"]')).toHaveClass(/on|active/);
+    await expect(page.locator('#tcDiscuss')).toHaveText('2');
+    await expect(page.locator('#tcComments')).toHaveText('0');
+    await expect(page.locator('#applyCount')).toHaveText('');
+    await page.locator('.side .tab[data-tab="comments"]').click();
+    await page.getByText('看有哪些問題').click();
+    await expect(page.locator('#sideBody')).toContainText('名額滿了回哪個狀態碼？');
 
     expect(readFileSync(join(app.dir, 'source', 'export.html'), 'utf8')).toBe(hostile);
     expect(app.md()).toContain('![外部圖](http://192.0.2.1/pixel.png)');

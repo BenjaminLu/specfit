@@ -3,6 +3,7 @@
 // registry the renderers fill (`REG`). Modules call each other through `hooks`, which
 // main.ts fills, so no module imports main.
 
+import { openPoints } from '../src/points.ts';
 import type { ChatLine } from '../src/chat.ts';
 import type { Issue } from '../src/check.ts';
 import type { DiscussState } from '../src/discuss/controller.ts';
@@ -152,6 +153,15 @@ export function statusOf(c: Comment): Comment['status'] | 'queued' {
   return S.round.ids.includes(c.id) ? 'applying' : 'queued';
 }
 
+/** What the design leaves open, for the person to decide in Discuss (src/points.ts). */
+export const points = () => (S.data ? openPoints(S.data.doc) : []);
+
+/** The comments that say what to change and are not applied yet; the open points are not among them. */
+export function liveComments(): Comment[] {
+  const waiting = new Set(points().map(p => p.id));
+  return S.data?.doc.comments.filter(c => c.status !== 'applied' && !waiting.has(c.id)) ?? [];
+}
+
 export const UI = {
   view: 'seq' as ViewId,
   side: 'chat' as 'discuss' | 'chat' | 'comments' | 'changes',
@@ -232,6 +242,7 @@ export function noteText(note: string): string {
     const n = m[1]!.split(',').length;
     return T(`Applied ${n} comment${n > 1 ? 's' : ''}`, `套用 ${n} 則評論`);
   }
+  if (/^settle c/.test(note)) return T('Open points settled', '未決定的事已談定');
   const imp = /^import (.+?)( · text)?$/.exec(note);
   if (imp) return imp[2] ? Tf('Imported {f}: the text', '匯入 {f}：原文', { f: imp[1]! }) : Tf('Imported {f}: diagrams and questions', '匯入 {f}：圖與待確認', { f: imp[1]! });
   const chat = /^chat: ([\s\S]*)$/.exec(note);

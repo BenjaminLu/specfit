@@ -14,11 +14,12 @@ import { atomicWrite } from '../store.ts';
 export const DISCUSS_DIR = '.discuss';
 
 /** `targets`: what that choice would touch in the spec; may be empty. */
-export interface Option { key: string; label: string; consequence: string; targets: string[] }
+/** `consequence`: what the choice gives; `cost`: what it costs. In an older log the first says both. */
+export interface Option { key: string; label: string; consequence: string; cost?: string; targets: string[] }
 export interface Question { id: string; title: string; question: string; why: string; targets: string[]; options: Option[]; dependsOn: string[] }
 export type Answer = { pick: string } | { own: string } | { skip: true };
-/** `settled`: the person confirmed that the design needs no change for it. */
-export interface Decision { question: Question; answer: Answer | null; status: 'open' | 'decided' | 'skipped'; version: number; commentId?: string; settled?: true }
+/** `settled`: the person confirmed that the design needs no change for it. `advised`: talking it over changed which option the agent recommends. */
+export interface Decision { question: Question; answer: Answer | null; status: 'open' | 'decided' | 'skipped'; version: number; commentId?: string; settled?: true; advised?: true }
 export interface Draft { id: string; decisions: string[]; targets: string[]; text: string }
 export interface Discussion {
   id: string; scope: string | null; session: string | null; round: number;
@@ -44,9 +45,9 @@ const strs = (v: unknown): string[] | null => (Array.isArray(v) && v.every(isStr
 const idOf = (v: unknown): v is string => isStr(v) && v.length > 0 && v.length <= 200;
 
 function cleanOption(v: unknown): Option | null {
-  if (!isObj(v) || !idOf(v.key) || !isStr(v.label) || !isStr(v.consequence)) return null;
+  if (!isObj(v) || !idOf(v.key) || !isStr(v.label) || !isStr(v.consequence) || (v.cost !== undefined && !isStr(v.cost))) return null;
   const targets = strs(v.targets);
-  return targets && { key: v.key, label: v.label, consequence: v.consequence, targets };
+  return targets && { key: v.key, label: v.label, consequence: v.consequence, ...(v.cost ? { cost: v.cost } : {}), targets };
 }
 
 function cleanQuestion(v: unknown): Question | null {
@@ -194,6 +195,8 @@ function apply(prev: Discussion, e: Event): Discussion {
       for (const q of e.questions) {
         const next: Decision = { question: q, answer: null, status: 'open', version: e.version };
         const at = d.decisions.findIndex(x => x.question.id === q.id);
+        const old = d.decisions[at];
+        if (old && d.said.some(x => x.question === q.id) && (old.advised || old.question.options[0]!.label !== q.options[0]!.label)) next.advised = true;
         if (at >= 0) d.decisions[at] = next;
         else d.decisions.push(next);
       }
@@ -356,6 +359,32 @@ export function currentDiscussion(dir: string): Discussion | null {
     if (d) return d;
   }
   return null;
+}
+
+/** A question that was decided, with what was weighed: the evidence beside the spec. `confirmed`: it is a comment, or needs no change. */
+export interface DecisionRecord {
+  title: string; question: string; why: string; options: Pick<Option, 'label' | 'consequence' | 'cost'>[];
+  /** The option chosen, or the person's own answer. */
+  chosen: number | null; answer: string;
+  talk: { role: 'agent' | 'captain'; text: string }[]; confirmed: boolean;
+}
+
+/** What was decided in every discussion of the design, oldest first. */
+export function decisionRecords(dir: string): DecisionRecord[] {
+  return idsOnDisk(dir).flatMap(id => {
+    const d = readDiscussion(dir, id);
+    return (d?.decisions ?? []).flatMap(({ question: q, status, answer, commentId, settled }) => {
+      if (status !== 'decided' || !answer || 'skip' in answer) return [];
+      const i = 'pick' in answer ? q.options.findIndex(o => o.key === answer.pick) : -1;
+      const said = 'own' in answer ? answer.own : q.options[i]?.label;
+      if (said === undefined) return [];
+      return [{
+        title: q.title, question: q.question, why: q.why, chosen: i < 0 ? null : i, answer: said, confirmed: !!commentId || !!settled,
+        options: q.options.map(({ label, consequence, cost }) => ({ label, consequence, ...(cost ? { cost } : {}) })),
+        talk: d!.said.filter(x => x.question === q.id).map(({ role, text }) => ({ role, text })),
+      }];
+    });
+  });
 }
 
 /** Starts a new, empty discussion; it is the current one from now on. */

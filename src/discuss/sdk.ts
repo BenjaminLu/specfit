@@ -30,7 +30,8 @@ function shapes(z: Zod) {
                 z.object({
                   key: s('A short id, e.g. "a"'),
                   label: s('The choice, in a few words'),
-                  consequence: s('One line: what it gives and what it costs'),
+                  consequence: s('One line: what it gives'),
+                  cost: s('One line: what it costs, or what gets worse'),
                   targets: targets('The elements this choice would change; empty when it changes none'),
                 }),
               )
@@ -77,7 +78,7 @@ export const openSdkSession: OpenSession = ({ system, model, resume, handlers })
     tools: [
       {
         name: 'ask_round',
-        description: 'Show the person a round of 1 to 4 independent questions. Returns at once, without the answers: end your turn after it. The answers come as the next message.',
+        description: 'Show the person a round of 1 to 3 independent questions, which they see one at a time. Returns at once, without the answers: end your turn after it. The answers come as the next message.',
         shape: z => shapes(z).round,
         run: (a: { questions: Question[] }) => {
           const refused = handlers.onRound(a.questions);

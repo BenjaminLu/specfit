@@ -27,6 +27,7 @@ import { HttpError } from './http.ts';
 import { assignIds, targetsOf } from './ids.ts';
 import { isBlock, type Comment, type DesignDoc, type Part, type Question } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
+import { PENDING_RE, readyComments } from './points.ts';
 import { releaseHeldLocks, ROUND_LOCK, SERVER_LOCK, takeRoundLock } from './round-lock.ts';
 import { DesignStore, insertComment, folderId, foreignSince, localMinute, maxCommentN, removeComment, StaleError, storeWrote } from './store.ts';
 
@@ -842,7 +843,7 @@ export function newErrors(work: DesignDoc, final: DesignDoc): string[] {
     .map(b => `${b.kind}:${b.id} line ${b.error!.line}: ${b.error!.message}`);
 }
 
-/** Applies up to 20 open comments in one agent run; see the file comment. */
+/** Applies up to 20 open comments in one agent run, none that waits for a decision (src/points.ts); see the file comment. */
 export async function applyRound(
   store: DesignStore,
   config: AgentConfig,
@@ -861,7 +862,7 @@ export async function applyRound(
       skill: 'design-apply',
       note: () => `apply ${round.map(c => c.id).join(',')}`,
       prepare: start => {
-        const open = start.doc.comments.filter(c => c.status === 'open').sort(byTarget);
+        const open = readyComments(start.doc).sort(byTarget);
         round = open.slice(0, MAX_COMMENTS);
         const issues = checkDoc(start.doc);
         const skillBytes = Buffer.byteLength(skillText('design-apply'));
@@ -946,7 +947,7 @@ export async function editRound(
 export const IMPORT_TIMEOUT_MS = 600_000;
 /** How a comment the import agent leaves starts, in the captain's language. */
 export const PENDING_PREFIX: Record<Lang, string> = { 'zh-TW': '待確認：', 'zh-CN': '待确认：', en: 'To confirm: ' };
-export const PENDING_RE = /^\s*(?:待確認|待确认|to confirm)\s*[：:]/i;
+export { PENDING_RE };
 
 /**
  * The design-import agent stage (spec §5.2). The working copy is the converted

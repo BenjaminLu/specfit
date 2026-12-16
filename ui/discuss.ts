@@ -1,5 +1,5 @@
 // The Discuss tab, ported from the prototype: the agent asks about what the design leaves open,
-// round by round (`discussHTML`, with its buttons in `discussFootHTML`), and the decisions
+// round by round and one question at a time (`discussHTML`, with its buttons in `discussFootHTML`), and the decisions
 // become comment drafts. The server owns the discussion (`S.disc`, GET api/discuss and the
 // `discuss` event); what the person has picked or typed and not sent yet is kept here, by
 // question, so a redraw never loses it. Nothing here changes the design before Add.
@@ -13,7 +13,8 @@ import { replyHTML } from './reply.ts';
 import { popOpen } from './comment-mode.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { renderSide } from './side.ts';
-import { api, fullLabel, hooks, REG, S, SEEN, UI } from './state.ts';
+import { loadAppendix } from './views/appendix.ts';
+import { api, fullLabel, hooks, points, REG, S, SEEN, UI } from './state.ts';
 import { $, $$, esc, isEnter, toast } from './util.ts';
 
 /* ---------- what is not sent yet ---------- */
@@ -24,13 +25,12 @@ interface Mine {
   byHand: boolean;
   own: string;
   skip: boolean;
-  asking: boolean;
   ask: string;
 }
 const mine = new Map<string, Mine>();
 const my = (id: string): Mine => {
   let m = mine.get(id);
-  if (!m) mine.set(id, (m = { byHand: false, own: '', skip: false, asking: false, ask: '' }));
+  if (!m) mine.set(id, (m = { byHand: false, own: '', skip: false, ask: '' }));
   return m;
 };
 /** The drafts' edited texts, and the ones deleted. */
@@ -85,6 +85,8 @@ let opened: { q?: string; targets: string[] } | null = null;
 let hover: string[] | null = null;
 /** The round was sent from the keyboard: the focus goes to the next one when it comes. */
 let follow = false;
+/** The talk about the question at hand is open. */
+let talking = false;
 /** The tab is being redrawn: a focus put back is not the person's. */
 let drawing = false;
 /** The strip is down to one line. */
@@ -110,6 +112,25 @@ const atHand = () => {
 /** The strip is there as long as the round is: to answer, or while the agent works on the next. */
 const stripOn = () => UI.max && S.disc?.state === 'ready' && !restart && !(disc()?.drafts && !back) && !!disc() && (!!atHand() || S.disc.busy || sending || !!S.disc.error);
 const showing = () => UI.side === 'discuss' || stripOn();
+
+/** The open points no question is out for and no decision is waiting to become a comment for. */
+const unasked = (d: Discussion | null) => points().filter(p => !d?.decisions.some(x => x.question.id === p.id && (x.status === 'open' || (x.status === 'decided' && !x.commentId && !x.settled))));
+
+/** Has the agent ask about the open points: in the discussion under way, else in a new one. */
+export function answerPoints(): void {
+  hooks.setSide('discuss');
+  if (S.preview || S.disc?.state !== 'ready' || S.disc.busy || sending) return;
+  const d = disc();
+  if (!d || restart) return void act('start', { scope: null });
+  if (unasked(d).length) void act('points');
+}
+
+/** Turns to the question about an open point, when it is out. */
+export function showPoint(id: string): void {
+  if (!openOf(disc()).some(x => x.question.id === id)) return;
+  turnTo(id);
+  renderSide();
+}
 
 /** The answer to send for a question, or null when there is none yet. */
 function answerOf(x: Decision): Answer | null {
@@ -143,6 +164,7 @@ export function takeDiscuss(next: DiscussState): void {
     if (!prev && d) restore(d);
   } else if (next.busy && !prev?.busy) from = p?.round ?? null;
   S.disc = next;
+  if (!next.busy) void loadAppendix();
   if (same && JSON.stringify(d?.drafts) !== JSON.stringify(p?.drafts)) {
     edits.clear();
     removed.clear();
@@ -268,11 +290,11 @@ async function act(path: string, data?: Record<string, unknown>): Promise<boolea
 /** Installs the Agent SDK, for Chat too. */
 export const install = () => act('install');
 
-async function send(): Promise<void> {
+async function send(drafts = false): Promise<void> {
   const d = disc();
   if (!d || !usable()) return;
   const answers = Object.fromEntries(openOf(d).flatMap(x => { const a = answerOf(x); return a ? [[x.question.id, a]] : []; }));
-  if (Object.keys(answers).length && !(await act('answers', { round: d.round, answers }))) follow = false;
+  if (Object.keys(answers).length && !(await act('answers', { round: d.round, answers, ...(drafts ? { drafts } : {}) }))) follow = false;
 }
 
 async function ask(id: string): Promise<void> {
@@ -281,12 +303,13 @@ async function ask(id: string): Promise<void> {
   if (!text || !usable()) return;
   opened = { q: id, targets: [] };
   if (!(await act('ask', { question: id, text }))) return;
-  m.asking = false;
   m.ask = '';
   renderSide();
-  // The answer comes above the options, where the question is.
-  $$(`.dq[data-q="${CSS.escape(id)}"] .dans`).at(-1)?.scrollIntoView({ block: 'start' });
+  if (!roomBeside()) $$('.dthread .dans').at(-1)?.scrollIntoView({ block: 'nearest' });
 }
+
+/** Answers given here that the agent does not have yet, skips aside. */
+const unsent = (d: Discussion) => openOf(d).filter(x => { const a = answerOf(x); return a && !('skip' in a); }).length;
 
 const kept = (d: Discussion) => d.drafts!.filter(x => !removed.has(x.id)).map(x => ({ id: x.id, text: (edits.get(x.id) ?? x.text).trim() })).filter(x => x.text);
 
@@ -325,6 +348,8 @@ function click(b: HTMLElement, byKey = false): void {
       return void api('POST', 'api/discuss/stop').catch(e => toast((e as Error).message));
     case 'check':
       return void loadDiscuss();
+    case 'points':
+      return answerPoints();
     case 'start':
       return void act('start', { scope: null });
     case 'startsel':
@@ -365,19 +390,24 @@ function click(b: HTMLElement, byKey = false): void {
       folded = !folded;
       break;
     case 'skip':
-      my(id).skip = !my(id).skip;
-      break;
+      my(id).skip = true;
+      return goOn(byKey);
     case 'ask':
-      my(id).asking = !my(id).asking;
-      turnTo(id);
+      talking = !talking;
       renderSide();
       return $<HTMLInputElement>(`[data-ask-about="${CSS.escape(id)}"]`)?.focus();
     case 'reopen':
       return void act('reopen', { id });
-    case 'send':
-      follow = byKey;
-      return void send();
+    case 'asksend':
+      return void ask(id);
+    case 'quick':
+      my(id).ask = b.textContent!;
+      return void ask(id);
+    case 'go':
+      return goOn(byKey);
     case 'draft':
+      // What is decided here and not sent yet goes along.
+      if (d && unsent(d)) return void send(true);
       if (!d?.drafts) return void act('drafts');
       back = false;
       $('#sideBody').scrollTop = 0;
@@ -457,11 +487,12 @@ claude
 function startHTML(): string {
   const v = S.data!;
   const left = disc() ? waiting(disc()!) : 0;
+  const n = points().length;
   const off = sending ? ' disabled' : '';
   return `<div class="chat-empty"><b>${T('Talk it through before you change it.', '先談清楚，再動手改。')}</b><br>${T(
     'The agent reads the design and asks you about what is still open. Pick an answer, write your own, skip, or ask something back first. <b>Discussing never changes the design</b>; what you settle becomes comments for you to confirm.',
     'agent 會讀過設計，把還沒決定的事一題一題問你。你可以選、自己寫、跳過，或先反問。<b>討論不會改到設計</b>，談定的事最後整理成評論，由你確認。',
-  )}<div class="sugs"><button class="sug" data-disc="start" data-f="start"${off}>${T('Discuss the whole design', '談整份設計')}<small>${esc(v.doc.title || v.name)} · v${v.version}</small></button>${
+  )}<div class="sugs"><button class="sug" data-disc="start" data-f="start"${off}>${T('Discuss the whole design', '談整份設計')}<small>${n ? esc(T(`Starts with the ${n} open question${n === 1 ? '' : 's'}`, `先回答 ${n} 個待決定的問題`)) : `${esc(v.doc.title || v.name)} · v${v.version}`}</small></button>${
     UI.sel ? `<button class="sug" data-disc="startsel" data-f="startsel"${off}>${T('Only what I selected', '只談我選的地方')}<small>📍 ${esc(fullLabel(UI.sel))}</small></button>` : ''
   }${disc() ? `<button class="sug" data-disc="resume" data-f="resume">${T('Back to the discussion', '回到剛才的討論')}${left ? `<small>${esc(T(`${left} decided and not a comment yet; a new discussion sets them aside`, `${left} 件決定還沒變成評論，重新開始就不會帶過去`))}</small>` : ''}</button>` : ''}</div>${
     UI.sel ? '' : `<br>${T('Or click an element in the diagram first to discuss just that.', '也可以先在圖上點一個元素，只談那一塊。')}`
@@ -491,7 +522,7 @@ function optionsHTML(x: Decision): string {
   return `<div class="dopts" role="radiogroup" aria-label="${esc(q.question)}">${q.options
       .map(
         (o, i) =>
-          `<button class="dopt" role="radio" aria-checked="${!!a && 'pick' in a && a.pick === o.key}" data-disc="pick" data-q="${id}" data-o="${esc(o.key)}" data-f="${esc(`pick/${q.id}/${o.key}`)}"><i></i><b>${esc(o.label)}${i ? '' : `<span class="drec">${T('Suggested', '建議')}</span>`}</b><small>${esc(o.consequence)}</small></button>`,
+          `<button class="dopt" role="radio" aria-checked="${!!a && 'pick' in a && a.pick === o.key}" data-disc="pick" data-q="${id}" data-o="${esc(o.key)}" data-f="${esc(`pick/${q.id}/${o.key}`)}"><i></i><b>${esc(o.label)}${i ? '' : `<span class="drec${x.advised ? ' new' : ''}">${x.advised ? T('Suggested after the talk', '討論後改建議這個') : T('Suggested', '建議')}</span>`}</b>${o.cost ? `<small class="gain">${esc(o.consequence)}</small><small class="cost">${esc(o.cost)}</small>` : `<small>${esc(o.consequence)}</small>`}</button>`,
       )
       .join('')}
       <label class="dopt own${byHand ? ' on' : ''}"><i></i><input data-own="${id}" data-f="${esc(`own/${q.id}`)}" value="${esc(mine.get(q.id)?.own ?? '')}" placeholder="${esc(T('None of these. My own answer…', '都不是，我自己寫…'))}" aria-label="${esc(T('Write your own answer', '自己寫答案'))}"></label></div>`;
@@ -505,10 +536,52 @@ function questionHTML(d: Discussion, x: Decision): string {
   const skip = !!m?.skip;
   const off = usable() ? '' : ' disabled';
   return `<div class="dq${a && !skip ? ' done' : ''}${skip ? ' skip' : ''}${fresh(`${d.id}/${q.id}/${q.question}`)}" data-q="${id}">${locHTML(q.targets, `data-q="${id}"`, `loc/${q.id}`)}<p class="dwhy">${esc(q.why)}</p><button class="dq-t" data-disc="loc" data-q="${id}" data-f="${esc(`title/${q.id}`)}" title="${esc(T('Show this in the diagram', '在圖上看這個地方'))}">${esc(q.question)}</button>
-    ${talkHTML(d, q.id)}
     ${optionsHTML(x)}
-    ${m?.asking ? `<div class="dask"><input data-ask-about="${id}" data-f="${esc(`asked/${q.id}`)}" value="${esc(m.ask)}" placeholder="${esc(T('What do you want to understand first? Enter to send', '想先弄懂什麼？Enter 送出'))}" aria-label="${esc(T('Ask the agent first', '先問 agent'))}"></div>` : ''}
-    <div class="dq-f"><button class="lnk" data-disc="ask" data-q="${id}" data-f="${esc(`ask/${q.id}`)}"${off}>${T('Ask about this first…', '我想先問…')}</button><button class="lnk" data-disc="skip" data-q="${id}" data-f="${esc(`skip/${q.id}`)}">${skip ? T('Discuss it after all', '還是要談') : T('Skip for now', '先跳過')}</button></div></div>`;
+    <div class="dq-f"><button class="btn sm" data-disc="ask" data-q="${id}" data-f="${esc(`ask/${q.id}`)}" aria-expanded="${talking}">${
+      talking ? T('Close the talk', '收起討論') : d.said.some(y => y.question === q.id) ? T('See the talk about this', '看這題的討論') : T('Not sure? Talk this one over', '還不確定？先討論這一題')
+    }</button><span class="sp"></span><button class="lnk" data-disc="skip" data-q="${id}" data-f="${esc(`skip/${q.id}`)}"${off}>${T('Skip for now', '先跳過')}</button></div>${talking && !roomBeside() ? `<div class="dtalk in-card">${threadHTML(d, x)}</div>` : ''}</div>`;
+}
+
+/** Whether the talk has room beside the panel; else it is under the options. */
+const roomBeside = () => !phone() && window.innerWidth - $('.side').offsetWidth - $('.rail').offsetWidth >= 840;
+
+/** The talk about one question: what was said, some ways to start, and the field. */
+function threadHTML(d: Discussion, x: Decision): string {
+  const q = x.question;
+  const id = esc(q.id);
+  const off = usable() ? '' : ' disabled';
+  const talk = talkHTML(d, q.id);
+  const starts = [
+    T('Which would you pick, and why?', '你會選哪個，為什麼？'),
+    T('What is the difference in practice?', '實際用起來差在哪？'),
+    T('What happens if we decide this later?', '晚點再決定會怎樣？'),
+  ];
+  return `<div class="dthread">${
+    talk || `<p class="dsay">${esc(Tf('Only about “{t}”. Ask about the trade-offs or tell me your situation; then pick.', '只談「{t}」。可以問代價，或說你的狀況，夠清楚了再選。', { t: q.title }))}</p>`
+  }${usable() && !talk ? `<div class="sugs">${starts.map((t, i) => `<button class="sug" data-disc="quick" data-q="${id}" data-f="quick/${i}">${esc(t)}</button>`).join('')}</div>` : ''}</div><div class="dask"><input data-ask-about="${id}" data-f="${esc(`asked/${q.id}`)}" value="${esc(mine.get(q.id)?.ask ?? '')}" placeholder="${esc(T('Ask, or tell me your situation…', '問代價、說你的狀況…'))}" aria-label="${esc(T('Talk about this question', '討論這一題'))}"><button class="btn sm" data-disc="asksend" data-q="${id}" data-f="asksend"${off}>${T('Send', '送出')}</button></div>`;
+}
+
+let talkDrawn = '';
+
+/** Draws the talk beside the panel, when it is open and has the room. */
+export function renderTalk(): void {
+  const box = $('#discTalk');
+  const d = disc();
+  const x = atHand();
+  const on = talking && UI.side === 'discuss' && !UI.max && S.disc?.state === 'ready' && !restart && !(d?.drafts && !back) && !!d && !!x && roomBeside();
+  if (composing && on) return;
+  const html = on ? `<div class="dt-h"><b>${T('Talk this one over', '討論這一題')}</b><span class="sp"></span><button class="lnk" data-disc="ask" data-q="${esc(x!.question.id)}" data-f="talkoff">${T('Close', '收起')}</button></div>${threadHTML(d!, x!)}` : '';
+  $('#app').classList.toggle('talking', on);
+  if (html === talkDrawn) return;
+  talkDrawn = html;
+  redraw(box, () => {
+    box.hidden = !on;
+    box.innerHTML = html;
+  });
+  const t = $('.dthread', box);
+  // The newest answer from its start, not its end.
+  const last = $$('.dans', box).at(-1);
+  if (t && last) t.scrollTop += last.getBoundingClientRect().top - t.getBoundingClientRect().top;
 }
 
 /** A settled question in a list; it can be taken up again. */
@@ -570,20 +643,48 @@ export function discussHTML(): string {
     h += `<p class="dsay">${T(`The design is now v${S.data.version}. I will read it again before the next round.`, `設計已經變成 v${S.data.version}，下一輪我會重新讀過再問。`)}</p>`;
   // What became of a question asked back is on its card.
   const last = d.said.at(-1);
-  const onCard = last?.role === 'captain' && open.some(x => x.question.id === last.question);
+  const onCard = talking && last?.role === 'captain' && last.question !== undefined && atHand()?.question.id === last.question;
   h += lineHTML(d, !open.length && !s.busy) + (onCard ? '' : errorHTML());
   if (s.busy && !usable() && !onCard) h += working(s.live);
+  const more = unasked(d).length;
+  if (more && usable() && !open.length)
+    h += `<div class="sugs"><button class="sug" data-disc="points" data-f="points"><b>${esc(T(`Answer the ${more} open question${more === 1 ? '' : 's'}`, `回答 ${more} 個待決定的問題`))}</b><small>${T('Left open in the design, with options to pick from', '設計裡還沒決定的事，用選的回答')}</small></button></div>`;
   const list = done.length
     ? `<details class="ddl"${(listOpen ?? !open.length) ? ' open' : ''}><summary data-disc="list" data-f="list">${T('Decided', '已決定的事')} · ${done.length}</summary>${done.map(x => rowHTML(x, answered(x), T('Reopen', '翻案'))).join('')}</details>`
     : '';
-  h += list + open.map(x => questionHTML(d, x)).join('');
+  const x = atHand();
+  const at = (y: Decision) => done.length + skipped.length + open.indexOf(y) + 1;
+  if (x) h += (open.length ? `<div class="dnav">${stepsHTML(open, x, `<span class="ds-n">${esc(T(`Question ${at(x)}`, `第 ${at(x)} 題`))}</span><span class="sp"></span>`)}</div>` : '') + questionHTML(d, x);
+  h += list;
   if (skipped.length) h += `<div class="sec-h">${T('Skipped, still open', '跳過、還沒決定')}</div>${skipped.map(x => rowHTML(x, x.question.question, T('Discuss now', '現在談'))).join('')}`;
   return h;
 }
 
-function sendHTML(open: Decision[]): string {
-  const n = open.filter(answerOf).length;
-  return btn('send', `${T('Send round', '送出這一輪')} ${n}/${open.length}`, 'btn primary', n ? '' : 'disabled');
+/** The next question without an answer, when the one at hand has its own. */
+function nextUp(open: Decision[]): Decision | undefined {
+  const x = atHand();
+  if (!x || !answerOf(x)) return;
+  const at = open.indexOf(x);
+  return [...open.slice(at + 1), ...open.slice(0, at)].find(y => !answerOf(y));
+}
+
+/** The way on from the question at hand; the answers go to the agent with the last one. */
+const goHTML = () => {
+  const x = atHand();
+  return btn('go', T('Decide, next question', '決定，下一題'), 'btn primary', x && answerOf(x) ? '' : 'disabled');
+};
+
+/** To the next question without an answer, or with all answers to the agent. */
+function goOn(byKey: boolean): void {
+  const to = nextUp(openOf(disc()));
+  if (!to) {
+    follow = byKey;
+    return void send();
+  }
+  turnTo(to.question.id);
+  renderSide();
+  if (byKey) $(`${UI.max ? '.dstrip' : '.side'} .dq-t[data-q="${CSS.escape(to.question.id)}"]`)?.focus({ preventScroll: true });
+  if (!UI.max) $('#sideBody').scrollTop = 0;
 }
 
 export function discussFootHTML(): string {
@@ -597,9 +698,9 @@ export function discussFootHTML(): string {
   }
   if (!usable()) return `${quiet}<span class="sp"></span>${s.busy ? btn('stop', T('Stop', '停止')) : ''}`;
   const open = openOf(d);
-  const w = waiting(d);
+  const w = waiting(d) + unsent(d);
   const go = open.length
-    ? sendHTML(open)
+    ? goHTML()
     : s.error
       ? ''
       : btn('retry', T('Continue', '繼續'));
@@ -653,19 +754,26 @@ function stripGoHTML(): string {
   const s = S.disc!;
   const open = openOf(disc());
   if (!usable()) return `<span class="msg-a"><span class="working">${T('The agent is thinking', 'agent 在想')}</span></span>${s.busy ? btn('stop', T('Stop', '停止'), 'btn sm') : ''}`;
-  return open.length ? sendHTML(open) : '';
+  return open.length ? goHTML() : '';
+}
+
+const arrow = (a: string, label: string, mark: string, off: boolean) => btn(a, mark, 'btn sm icon', `aria-label="${esc(label)}" title="${esc(label)}"${off ? ' disabled' : ''}`);
+
+/** The arrows to the questions beside `x`, after `head`. */
+function stepsHTML(open: Decision[], x: Decision, head = ''): string {
+  const at = open.indexOf(x);
+  return `${head}${arrow('prev', T('Previous question', '上一題'), '‹', at === 0)}${arrow('next', T('Question after this', '後一題'), '›', at === open.length - 1)}`;
 }
 
 function stripHTML(): string {
   const open = openOf(disc());
   const x = atHand();
   const at = x ? open.indexOf(x) : -1;
-  const arrow = (a: string, label: string, mark: string, off: boolean) => btn(a, mark, 'btn sm icon', `aria-label="${esc(label)}" title="${esc(label)}"${off ? ' disabled' : ''}`);
   const fold = folded ? T('Expand', '展開') : T('Collapse', '收合');
   const head = x
     ? `<span class="ds-n">${at + 1}/${open.length}</span><span class="ds-k">${esc(x.question.title)}</span>${
         folded ? `<button class="dq-t" data-disc="loc" data-q="${esc(x.question.id)}" data-f="${esc(`title/${x.question.id}`)}">${esc(x.question.question)}</button>` : '<span class="sp"></span>'
-      }${arrow('prev', T('Previous question', '上一題'), '‹', at === 0)}${arrow('next', T('Next question', '下一題'), '›', at === open.length - 1)}`
+      }${stepsHTML(open, x)}`
     : `<span class="ds-k">${T('Discuss', '討論')}</span><span class="sp"></span>`;
   return `<div class="ds-h">${head}<span class="ds-go">${stripGoHTML()}</span>${x ? arrow('fold', fold, folded ? '▴' : '▾', false) : ''}</div>${errorHTML()}${
     x && !folded
@@ -734,7 +842,8 @@ function about(el: Element | null): string[] | null {
 }
 
 export function initDiscuss(): void {
-  for (const root of [$('.side'), $('#discStrip')]) listen(root);
+  for (const root of [$('.side'), $('#discTalk'), $('#discStrip')]) listen(root);
+  window.addEventListener('resize', () => talking && showing() && renderSide());
   window.addEventListener('pagehide', keep);
 }
 

@@ -24,7 +24,7 @@ const comment = (app: App, target: string) =>
 async function start(page: Page) {
   await page.keyboard.press('d');
   await page.getByRole('button', { name: '談整份設計' }).click();
-  await expect(page.locator('.side .dq')).toHaveCount(3);
+  await expect(page.locator('.side .dq')).toHaveCount(1);
 }
 const strip = (page: Page) => page.locator('#discStrip');
 
@@ -260,12 +260,11 @@ test('maximised: a round is answered and sent from the strip, which shares the t
     }).toBe(true);
   };
   await above(M4);
-  await s.getByRole('button', { name: '下一題' }).click();
+  await s.getByRole('button', { name: '決定，下一題' }).click();
   await expect(s).toContainText('重複預約');
   await expect(page.locator('#viewTitle')).toHaveText('ER');
   await s.locator('.dopt.own input').fill('用電話擋');
-  await expect(s.getByRole('button', { name: '送出這一輪 2/3' })).toBeEnabled();
-  await s.getByRole('button', { name: '下一題' }).click();
+  await s.getByRole('button', { name: '決定，下一題' }).click();
   await above('flow:user-booking#done');
   await s.locator('.dopt[data-o="mail"]').click();
   // one line, and back
@@ -284,11 +283,11 @@ test('maximised: a round is answered and sent from the strip, which shares the t
   await expect(s).toBeHidden();
   await expect(page.locator('.side .dq[data-q="dup"] .dopt.own input')).toHaveValue('用電話擋一下');
   await page.keyboard.press('f');
-  await s.getByRole('button', { name: '送出這一輪 3/3' }).click();
+  await s.getByRole('button', { name: '決定，下一題' }).click();
   await expect(s).toContainText('確認信寄失敗');
   await above('sequence:booking#m8');
   await s.locator('.dopt').first().click();
-  await s.getByRole('button', { name: '送出這一輪 1/1' }).click();
+  await s.getByRole('button', { name: '決定，下一題' }).click();
   await expect(s).toBeHidden();
   await expect(page.locator('.toast')).toContainText('按 D');
   await page.keyboard.press('d');

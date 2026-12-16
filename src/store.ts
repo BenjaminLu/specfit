@@ -9,6 +9,7 @@ import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
 import type { Comment, CommentStatus, DesignDoc, Part } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
+import { PENDING_RE } from './points.ts';
 
 export interface VersionEntry {
   v: number;
@@ -250,10 +251,13 @@ export class DesignStore {
     return this.addComments([{ target, text }])[0]!;
   }
 
-  /** Adds several comments as one version: all of them, or none when it fails. */
-  addComments(list: { target: string[]; text: string }[]): Comment[] {
+  /**
+   * Adds several comments as one version: all of them, or none when it fails. `settled`: the open points
+   * (src/points.ts) they decide, which go in the same version.
+   */
+  addComments(list: { target: string[]; text: string }[], settled: string[] = []): Comment[] {
     const made: Comment[] = [];
-    this.mutate(() => `comment ${made.map(c => c.id).join(',')}`, doc => {
+    this.mutate(() => (made.length ? `comment ${made.map(c => c.id).join(',')}` : `settle ${settled.join(',')}`), doc => {
       let n = (this.loadHist().nextCommentN ?? 1) - 1;
       for (const c of doc.comments) {
         const m = /^c(\d+)$/.exec(c.id);
@@ -264,14 +268,22 @@ export class DesignStore {
         made.push(c);
         doc = insertComment(doc, c);
       }
-      return doc;
+      return settled.reduce(removeComment, doc);
     });
     return made;
   }
 
+  /** The new text is the person's word: it waits for no answer any more, so a "To confirm" in front and the agent's question go. */
   updateComment(id: string, text: string): void {
     this.mutate(`edit comment ${id}`, doc => {
-      for (const p of doc.parts) if (p.type === 'comment' && p.comment.id === id) p.comment = { ...p.comment, text };
+      const said = text.replace(PENDING_RE, '') || text;
+      let changed = false;
+      for (const p of doc.parts) {
+        if (p.type !== 'comment' || p.comment.id !== id || p.comment.text === text) continue;
+        p.comment = { ...p.comment, text: said };
+        changed = true;
+      }
+      return changed ? removeMarkers(doc, p => p.type === 'question' && p.question.for === id) : doc;
     });
   }
 
@@ -325,9 +337,12 @@ export function insertComment(doc: DesignDoc, c: Comment): DesignDoc {
   return reparse({ ...doc, parts });
 }
 
-/** `doc` without comment `id`'s marker, and without the line it owned. */
-export function removeComment(doc: DesignDoc, id: string): DesignDoc {
-  const i = doc.parts.findIndex(p => p.type === 'comment' && p.comment.id === id);
+/** `doc` without comment `id`, the agent's question about it, and the lines they owned. */
+export const removeComment = (doc: DesignDoc, id: string): DesignDoc =>
+  removeMarkers(doc, p => (p.type === 'comment' && p.comment.id === id) || (p.type === 'question' && p.question.for === id));
+
+function removeMarkers(doc: DesignDoc, which: (p: Part) => boolean): DesignDoc {
+  const i = doc.parts.findIndex(which);
   if (i < 0) return doc;
   const parts = [...doc.parts];
   parts.splice(i, 1);
@@ -336,7 +351,7 @@ export function removeComment(doc: DesignDoc, id: string): DesignDoc {
   const prev = parts[i - 1];
   const prevEnds = !prev || sourceEnd(prev) === '' || sourceEnd(prev).endsWith('\n');
   if (next?.type === 'text' && next.text.startsWith('\n') && prevEnds) parts[i] = { type: 'text', text: next.text.slice(1) };
-  return reparse({ ...doc, parts });
+  return removeMarkers(reparse({ ...doc, parts }), which);
 }
 
 /** Re-derives nodes/comments/questions from edited parts. */

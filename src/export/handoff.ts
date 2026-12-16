@@ -3,10 +3,11 @@
 // spec §5.8 in order: what to build and why (and what is out of scope), the design
 // itself (clean prose, every block's text, and the API spelled out with real
 // examples and the signing scheme), acceptance criteria derived from the model, the
-// known limits and unresolved comments, and where the design is.
+// known limits and unresolved comments, and where the design is; then, as an appendix,
+// the decisions made in Discuss with the options that were weighed.
 //
 // Everything is derived from the model, so the same design gives the same bytes.
-// Nothing here names a tool, and nothing reads the conversation logs (`.chat/`).
+// Nothing here names a tool, and nothing reads the chat (`.chat/`).
 //
 // Delta mode describes only what changed since an earlier version (the last
 // handoff): each change once, under the comment that caused it, the criteria those
@@ -15,6 +16,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { Lang } from '../agent.ts';
+import type { DecisionRecord } from '../discuss/log.ts';
 import { checkDoc, type Issue } from '../check.ts';
 import { diffDocs } from '../diff.ts';
 import { targetOf } from '../ids.ts';
@@ -39,6 +41,8 @@ export interface HandoffCtx {
   path: string;
   version: number;
   lang?: Lang;
+  /** The confirmed decisions, for the appendix of the full handoff. */
+  decisions?: DecisionRecord[];
 }
 
 export interface DeltaCtx extends HandoffCtx {
@@ -565,7 +569,35 @@ export function handoffFull(doc: DesignDoc, ctx: HandoffCtx): string {
   L.push(...(crit.length ? criteriaLines(crit, w) : [`- ${T('The design has no blocks to derive criteria from.', '設計裡沒有可以推出驗收條件的區塊。')}`, '']));
   L.push(`## ${T('Known limits and unresolved comments', '已知限制與未解決的評論')}`, '', ...limitLines(doc, u, w));
   L.push(...locationLines(ctx, w));
+  L.push(...decisionLines(ctx.decisions ?? [], w));
   return tidy(L);
+}
+
+/** The appendix: why the design is as it is. What to build is in the design above. */
+function decisionLines(ds: DecisionRecord[], { T }: Words): string[] {
+  if (!ds.length) return [];
+  const colon = T(': ', '：');
+  const cell = (s: string) => oneLine(s).replace(/\|/g, '\\|');
+  return [
+    `## ${T('Appendix: decisions and trade-offs', '附錄：決定與取捨')}`,
+    '',
+    T('Background only: what was weighed when the design was discussed. Where it differs from the design above, the design holds.', '只是背景：討論設計時考慮過什麼。和上面的設計不同時，以設計為準。'),
+    '',
+    ...ds.flatMap(d => [
+      `### ${oneLine(d.title)}`,
+      '',
+      `- ${T('Question', '問題')}${colon}${oneLine(d.question)}`,
+      `- ${T('Why it matters', '為什麼要決定')}${colon}${oneLine(d.why)}`,
+      `- ${T('Decided', '決定')}${colon}${oneLine(d.answer)}`,
+      '',
+      `| ${T('Option', '選項')} | ${T('Gives', '好處')} | ${T('Costs', '代價')} |`,
+      '| --- | --- | --- |',
+      ...d.options.map((o, i) => `| ${i === d.chosen ? '✓ ' : ''}${cell(o.label)} | ${cell(o.consequence)} | ${cell(o.cost ?? '')} |`),
+      '',
+      ...d.talk.map(x => `> ${x.role === 'captain' ? T('Asked', '問') : T('Answered', '答')}${colon}${oneLine(x.text)}`).flatMap(x => [x, '>']).slice(0, -1),
+      '',
+    ]),
+  ];
 }
 
 // ---------------------------------------------------------------- delta

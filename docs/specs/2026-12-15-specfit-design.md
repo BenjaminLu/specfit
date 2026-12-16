@@ -122,7 +122,7 @@ A column on the left of the page switches views: Document · Flow · Sequence ·
 - Comments are listed in the right-hand panel and can be edited or deleted. You can also edit text directly in the Document view (small changes do not need the agent).
 - "Apply comments" in one click (`⇧A`): hands the open comments to the agent CLI the user has configured (for example `claude -p`, `codex exec`), using the skill `/design-apply`:
   - Change only the block a comment targets and the related prose. Any other block changed along the way to keep things consistent must be listed in the reply.
-  - Comments it cannot carry out or has questions about are not applied; it writes back an "agent question" at the same spot.
+  - Comments it cannot carry out or has questions about are not applied; it writes back an "agent question" at the same spot, which Discuss then asks with options.
 - The page shows progress while applying. When done it redraws automatically and **highlights the differences**: added in green, changed in yellow, deleted shown as a dashed ghost for a few seconds before fading out. The right side lists what changed this round, which can be undone item by item or as a whole round.
 - Target speed: rendering < 1 second. A round of applying (a few comments) depends on the agent's speed, with a target of < 30 seconds; meanwhile you can keep looking and keep circling (new comments queue for the next round).
 

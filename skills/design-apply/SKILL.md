@@ -54,8 +54,11 @@ For each `@sf-comment` whose status is `applying`:
   sequence message starts calling a new API, the `openapi` block gets that operation; when an operation writes a new
   field, the `erd` block gets that field.
 - When you have done what it asks, delete its marker line.
+- Never decide for the captain. A comment is unclear when it is itself a question ("should this retry?"), when it only
+  says something is wrong, or when two people could follow it and end with different behaviour: a limit, a rule, a status,
+  who is allowed. The name of a new field or id, and what must follow in the other views, are yours to choose.
 - When you cannot do it, or it is unclear, leave the doc unchanged for it and replace its marker with one question,
-  on its own line, in the captain's language:
+  on its own line, in the captain's language. Ask for the decision, and name the choices you see:
 
       <!-- @sf-question for=c7 -->your question<!-- /@sf-question -->
 

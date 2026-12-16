@@ -126,7 +126,7 @@ describe('end to end', () => {
       expect(c.status).toBe(201);
       expect(md()).toContain('target="sequence:booking#m1"');
 
-      // 4. apply: the two "to confirm" and the new comment, in one round
+      // 4. apply: the new comment alone; the two "to confirm" wait, until the person writes what they decide
       useFake('replace', {
         FAKE_EDITS: JSON.stringify([
           ['user->>api: POST /bookings', 'user->>api: POST /bookings (seats checked)'],
@@ -134,16 +134,19 @@ describe('end to end', () => {
           ["          description: 預約成功\n", "          description: 預約成功\n        '409':\n          description: 名額已滿\n"],
         ]),
       });
+      expect((await send('PATCH', '/api/comments/c1', { text: '待確認：取消的預約要留紀錄' })).status).toBe(200);
+      expect(md()).toContain('status=open -->取消的預約要留紀錄');
       const a = await send('POST', '/api/apply', {});
       expect(a.status).toBe(202);
       const applied = await until('apply:done');
       expect(applied.data.ok).toBe(true);
-      expect(applied.data.resolved.sort()).toEqual(['c1', 'c2', 'c3']);
+      expect(applied.data.resolved.sort()).toEqual(['c1', 'c3']);
       expect(applied.data.diff['sequence:booking#m1']).toBe('mod');
       expect(applied.data.diff['erd:core#bookings.canceled_at']).toBe('new');
       expect(md()).toContain('(seats checked)');
-      expect(md()).not.toContain('status=open');
-      expect(md().match(/status=applied/g)).toHaveLength(3);
+      expect(md().match(/status=open/g)).toHaveLength(1);
+      expect(md()).toContain('status=open -->待確認：名額滿了回哪個狀態碼？');
+      expect(md().match(/status=applied/g)).toHaveLength(2);
 
       // 5. chat: a question answered without a version, then an edit that makes one
       useFake('chat-answer');

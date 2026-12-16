@@ -66,9 +66,12 @@ Q5  Two people take the last seat at once?   ◎ sequence:booking#m4
 ```
 
 - `D` or the tab opens it. Start on the whole design, or select an element first to discuss only that.
-- A round has 1 to 4 questions that do not depend on each other. Each has 2 to 4 options with a one-line consequence, the recommended one first, and always a free-text answer.
+- **One question at a time.** The agent prepares up to 3 questions that do not depend on each other, so the next one is there at once; the page shows one. "Decide, next question" goes on, and the last one sends the answers. Each question has 2 to 4 options with what the choice gives and what it costs, the recommended one first, and always a free-text answer.
+- **Open points come first.** What an import could not tell ("To confirm") and what an apply round had to ask back are questions, not comments: they are never applied, and Discuss asks about them. The decision replaces them.
+- **A comment is a decision.** A draft that is a question is refused, and an apply round never decides for the captain: it asks, and the question comes to Discuss.
+- **The trade-offs stay as evidence.** The end of the Document view has an appendix: each decision with the options that were weighed, their costs and what was said. It is derived from the discussion logs, is not part of `design.md`, and goes into `handoff.md` once confirmed.
 - Clicking a question highlights its elements on the diagram, switching view if needed.
-- **Ask about this first** sends the captain's own question. The agent answers it, then asks the open question again, reworded if the answer changed it.
+- **Talk this one over** opens a conversation about that question alone, beside the options (under them in a narrow window). The agent answers, then asks the open question again; when what the captain said changes its advice, the option it now recommends comes first and says so.
 - The decided list stays visible. Any decision can be reopened; the agent then revisits the ones that depended on it.
 - The captain can stop at any time. Skipped and unasked topics the agent knows of stay listed as open.
 

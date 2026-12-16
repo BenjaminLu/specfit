@@ -299,6 +299,7 @@ body.commenting .panes{box-shadow:0 0 0 1.5px var(--accent),0 0 0 6px var(--acce
 .tab{border:0;background:none;padding:9px 10px 11px;cursor:pointer;color:var(--muted);font-weight:550;border-bottom:1.5px solid transparent;margin-bottom:-1px;display:flex;gap:7px;align-items:center;transition:color .15s}
 .tab:hover{color:var(--fg-2)}
 .tab.active{color:var(--fg);border-bottom-color:var(--fg)}
+.tab .tc:empty{display:none}
 .tab .tc{font:500 10.5px/17px var(--mono);background:var(--surface-2);border:1px solid var(--line);border-radius:5px;padding:0 6px;color:var(--fg-2)}
 .side-body{flex:1;overflow:auto;padding:14px 14px 24px;min-width:0}
 .empty-note{color:var(--muted);font-size:13px;text-align:center;padding:30px 16px;line-height:1.75}
@@ -324,7 +325,6 @@ body.commenting .panes{box-shadow:0 0 0 1.5px var(--accent),0 0 0 6px var(--acce
 .qcard{border-color:var(--amber);background:var(--amber-bg);box-shadow:none}
 .qcard .qh{font-size:12px;font-weight:650;color:var(--amber-ink);margin-bottom:4px}
 .qcard .card-f{color:var(--amber-ink)}
-.qcard input{width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:7px 9px;background:var(--surface);color:var(--fg);font:13px var(--font)}
 .edit-in{width:100%;border:1px solid var(--accent-line);border-radius:8px;padding:6px 8px;font:14px var(--font);background:var(--surface);color:var(--fg)}
 details.applied summary{cursor:pointer;color:var(--muted);font:500 10.5px var(--mono);letter-spacing:.06em;padding:8px 2px;list-style:none}
 details.applied summary::-webkit-details-marker{display:none}
@@ -726,6 +726,24 @@ details.ddl{margin-bottom:14px}details.ddl summary{cursor:pointer;color:var(--fg
 .ddraft:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
 .ddraft .dfrom{font-size:12px;color:var(--muted);display:flex;gap:8px;margin-top:6px}.ddraft .dfrom span{flex:1}
 .dnone{font-size:12.5px;line-height:1.6;color:var(--fg-2);padding:7px 2px;border-bottom:1px solid var(--line)}
+/* the talk about one question, beside the panel or under its options */
+#app.talking{grid-template-columns:var(--rail) minmax(0,1fr) var(--side,var(--side-normal)) 320px}
+#app>.dtalk{grid-column:4;grid-row:2;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--edge),var(--shadow);padding:12px 14px;display:flex;flex-direction:column;min-height:0}
+#app.max>.dtalk{display:none}
+.dt-h{display:flex;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:12px}.dt-h .sp,.dq-f .sp{flex:1}
+#app>.dtalk .dthread{flex:1;overflow:auto;min-height:0}
+.dtalk.in-card{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.dthread .dans:first-child{margin-top:0}
+.drec.new{background:var(--green-bg);color:var(--green-ink)}
+.dopt small:is(.gain,.cost){display:grid;grid-template-columns:14px 1fr;color:var(--fg-2)}
+.dopt .gain:before{content:"+";font-weight:700;color:var(--green-ink)}.dopt .cost:before{content:"−";font-weight:700;color:var(--amber-ink)}
+/* the appendix under the Document */
+.appendix{margin-top:44px}.appendix:empty{display:none}
+.ev{border:1px solid var(--line);border-radius:12px;margin:10px 0;padding:0 14px;font:13.5px/1.6 var(--font)}.ev[open]{padding-bottom:12px}
+.ev summary{cursor:pointer;padding:11px 0}.ev summary small{display:block;color:var(--muted);padding-left:16px}.ev summary .pill{margin-left:8px}
+.ev p{margin:6px 0;font:inherit}.ev-t{overflow-x:auto}.ev table{width:100%;min-width:420px;border-collapse:collapse;margin:8px 0}
+.ev :is(th,td){text-align:left;vertical-align:top;padding:7px 10px 7px 0;border-bottom:1px solid var(--line)}.ev th{color:var(--muted);font-weight:500}.ev tr.on td:first-child{font-weight:600}
+.ev blockquote{margin:6px 0;padding-left:12px;border-left:2px solid var(--line-strong)}
 /* ---------- the middle on the whole window (F), and the question at hand under it ---------- */
 #btnMax{flex:none;min-height:28px}
 #btnMax svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
@@ -739,7 +757,8 @@ body.max{overflow:hidden}
 #app.max .related-hint{position:absolute}
 .dstrip{flex:none;max-height:45%;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--edge),var(--shadow);padding:8px 12px}
 .ds-h{display:flex;align-items:center;gap:8px;min-width:0}
-.ds-h .sp{flex:1}
+.ds-h .sp,.dnav .sp{flex:1}
+.dnav{display:flex;align-items:center;gap:6px;margin-bottom:10px}.dnav .btn.icon{padding:3px 9px;min-width:30px}
 .ds-n{font:500 11px var(--mono);color:var(--muted);flex:none}
 .ds-k{font-weight:600;font-size:13px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .ds-h .dq-t{flex:1;min-width:0;width:auto;margin:0;font-weight:400;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

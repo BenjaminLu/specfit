@@ -67,6 +67,8 @@ import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
 import { addLink, linkedPath, LinkError, readLinks, resolveLink, type Link } from './link.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
+import { openPoints, readyComments } from './points.ts';
+import { decisionRecords } from './discuss/log.ts';
 import { ImportError, importStage, prepareImport, type ImportErrorCode, type ImportInput } from './importer.ts';
 import { sdkState } from './sdk.ts';
 import { atomicWrite, DesignStore, folderId, StaleError, type VersionEntry } from './store.ts';
@@ -461,7 +463,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
     if (round) throw new HttpError(409, `busy: ${round.kind === 'apply' ? 'a round is already running; new comments wait for the next one' : `the agent is ${doing()}; apply when it is done`}`);
     const startDoc = store.read().doc;
-    if (!startDoc.comments.some(c => c.status === 'open')) throw new HttpError(409, 'no open comment to apply');
+    if (!readyComments(startDoc).length) throw new HttpError(409, openPoints(startDoc).length ? 'what is open waits for your decision; answer it in Discuss first' : 'no open comment to apply');
     installCleanup();
     const conversation = ensureConversation(dir);
     const r: Round = { kind: 'apply', ids: [], known: new Set(startDoc.comments.map(c => c.id)), at: new Date().toISOString(), lines: [], stop: new AbortController() };
@@ -834,7 +836,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     return r.version;
   };
 
-  const discuss = discussController({ dir, store, config, intact, changed, announce: s => {
+  const discuss = discussController({ dir, store, config, intact, changed, inRound: ids => ids.some(id => !!round?.known.has(id)), announce: s => {
     broadcast('discuss', s);
     announceChat(); // the SDK may be there now
   }, agent: opts.discuss });
@@ -1022,15 +1024,16 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     [/^\/api\/chat\/queue\/resume$/, { POST: () => json(resumeQueue(), 202) }],
     [/^\/api\/chat\/queue\/([^/]+)$/, { DELETE: (_, m) => json(unqueue(segment(m[1]!))) }],
     [/^\/api\/discuss$/, { GET: () => json(discuss.state()) }],
+    [/^\/api\/decisions$/, { GET: () => json(decisionRecords(dir)) }],
     [/^\/api\/discuss\/confirm$/, { POST: async req => json(discuss.confirm(await body(req)), 201) }],
     [/^\/api\/discuss\/(start|answers|ask|reopen)$/, { POST: async (req, m) => {
       const b = await body(req);
       discuss.speak(b.lang);
       return json(discuss[m[1] as 'start' | 'answers' | 'ask' | 'reopen'](b), 202);
     } }],
-    [/^\/api\/discuss\/(drafts|retry)$/, { POST: async (req, m) => {
+    [/^\/api\/discuss\/(drafts|retry|points)$/, { POST: async (req, m) => {
       if (req.body) discuss.speak((await body(req)).lang);
-      return json(discuss[m[1] as 'drafts' | 'retry'](), 202);
+      return json(discuss[m[1] as 'drafts' | 'retry' | 'points'](), 202);
     } }],
     [/^\/api\/discuss\/(install|stop)$/, { POST: (_, m) => json(discuss[m[1] as 'install' | 'stop'](), 202) }],
     [/^\/api\/config$/, { GET: () => json(pageConfig()), PUT: async req => json(putConfig(await body(req))) }],

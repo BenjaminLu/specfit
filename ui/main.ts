@@ -29,7 +29,7 @@ import {
   setCommenting,
 } from './comment-mode.ts';
 import { chatFailed, curAgent, failureHTML, initChat, liveLine, loadChat, onChatInfo, openChat, renderCtx, type RoundFailure } from './chat.ts';
-import { initDiscuss, loadDiscuss, onDiscuss, showLit } from './discuss.ts';
+import { initDiscuss, loadDiscuss, onDiscuss, showLit, showPoint } from './discuss.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
@@ -37,12 +37,13 @@ import { initTheme, themeButton, toggleTheme } from './theme.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { fitSide, initSideWidth } from './side-width.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
-import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, noteText, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type ChatInfo, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
+import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, liveComments, noteText, points, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type ChatInfo, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
 import { $, $$, copyText, esc, isEnter, reduced, store, toast } from './util.ts';
 import { fillSignatures, copyStore, renderApiBlock, resetApiStore } from './views/api.ts';
 import { renderBlocks } from './views/common.ts';
 import { renderErBlock } from './views/er.ts';
 import { renderFlowBlock } from './views/flow.ts';
+import { initAppendix } from './views/appendix.ts';
 import { renderProse } from './views/prose.ts';
 import { renderSeqBlock } from './views/seq.ts';
 
@@ -117,7 +118,7 @@ function skeleton(d: DocView): string {
 <div class="side-grip" id="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="side" aria-label="${esc(T('Width of the panel', '面板寬度'))}"></div>
 <aside class="side" id="side" aria-label="${esc(T('Discussion, chat, comments and changes', '討論、對話、評論與改動'))}">
   <div class="tabs">
-    <button class="tab" data-tab="discuss" title="${esc(T('Discuss (D)', '討論（D）'))}">${T('Discuss', '討論')}</button>
+    <button class="tab" data-tab="discuss" title="${esc(T('Discuss (D)', '討論（D）'))}">${T('Discuss', '討論')} <span class="tc" id="tcDiscuss"></span></button>
     <button class="tab" data-tab="chat">${T('Chat', '對話')}</button>
     <button class="tab" data-tab="comments">${T('Comments', '評論')} <span class="tc" id="tcComments">0</span></button>
     <button class="tab" data-tab="changes">${T('This round', '本輪改動')} <span class="tc" id="tcChanges">0</span></button>
@@ -129,7 +130,8 @@ function skeleton(d: DocView): string {
     <div class="ctxchips" id="ctxChips"></div>
     <div class="cbox"><textarea id="chatIn" rows="1" aria-label="${esc(T('Chat with the agent', '和 agent 對話'))}"></textarea><button class="send stop" id="chatStop" hidden aria-label="${esc(T('Stop the agent', '停止 agent'))}" title="${esc(T('Stop; nothing of this reply is kept (Esc in the empty input)', '停止，這一則的改動都不留（輸入框空著時按 Esc）'))}"><i></i></button><button class="send" id="chatSend" aria-label="${esc(T('Send', '送出'))}" title="${esc(T('Send (Enter)', '送出（Enter）'))}">↑</button></div>
   </div>
-</aside>`;
+</aside>
+<section class="dtalk" id="discTalk" hidden aria-label="${esc(T('Talk about this question', '討論這一題'))}"></section>`;
 }
 
 function overlays(): string {
@@ -610,7 +612,7 @@ function renderMax(): void {
 /* ================= top bar, rail, versions ================= */
 
 /** Open comments not in the round that is running (so: the next round's). */
-const openComments = () => S.data?.doc.comments.filter(c => c.status === 'open' && statusOf(c) !== 'applying') ?? [];
+const openComments = () => liveComments().filter(c => c.status === 'open' && statusOf(c) !== 'applying');
 
 function renderTop(): void {
   const d = S.data;
@@ -641,8 +643,9 @@ function renderTop(): void {
     return;
   }
   const ni = issueCount(d);
-  const nc = d.doc.comments.filter(c => c.status !== 'applied').length + d.doc.questions.length;
-  $('#status').innerHTML = `<button class="stat" id="statBtn" title="${esc(T('Jump to an inconsistency', '跳到不一致處'))}"><span class="ver">v${d.version}</span> · <span>${esc(T(`${nc} comments`, `${nc} 則評論`))}</span> · ${
+  const nc = liveComments().length;
+  const np = points().length;
+  $('#status').innerHTML = `<button class="stat" id="statBtn" title="${esc(T('Jump to an inconsistency', '跳到不一致處'))}"><span class="ver">v${d.version}</span> · <span>${esc(T(`${nc} comments`, `${nc} 則評論`))}</span> · ${np ? `<span>${esc(T(`${np} to decide`, `${np} 個待決定`))}</span> · ` : ''}${
     ni ? `<span class="bad">${esc(T(`${ni} inconsistent`, `${ni} 處不一致`))}</span>` : `<span class="ok">${esc(T('✓ All consistent', '✓ 全部一致'))}</span>`
   }</button>`;
 }
@@ -1238,6 +1241,10 @@ async function startApply(): Promise<void> {
   if (S.round) return toast(T('This round is still running; new comments wait for the next one', '這一輪還在跑，新評論會排進下一輪'));
   if (S.chat) return toast(T('The agent is answering in the chat; apply when it is done', 'agent 正在回覆對話，等它結束再套用'));
   if (S.imp) return toast(T('The agent is importing a document; apply when it is done', 'agent 正在匯入文件，等它結束再套用'));
+  if (!openComments().length && points().length) {
+    setSide('discuss');
+    return toast(T('What is open waits for your decision: answer it here first', '剩下的都等你決定，先在這裡回答'));
+  }
   if (!openComments().length) return toast(T('No comment to apply — press C and circle an element', '沒有待套用的評論 — 按 C 圈一個元素留言'));
   if (S.data?.config.unrestricted) toast(T('The agent command has no --restricted: it can reach past the design folder', 'agent 指令沒有 --restricted：它能碰到設計資料夾以外的檔案'));
   closePopover();
@@ -1258,13 +1265,13 @@ function onApplyDone(r: { version: number; resolved: string[]; questions: unknow
   showRoundWarn(r.outside);
   const n = Object.keys(r.diff).length;
   // In the chat, the round shows in the conversation, and a discussion goes on; elsewhere, the tab that shows what it did.
-  if (UI.side !== 'chat' && UI.side !== 'discuss') UI.side = n ? 'changes' : 'comments';
+  if (UI.side !== 'chat' && UI.side !== 'discuss') UI.side = n ? 'changes' : r.questions.length ? 'discuss' : 'comments';
   void loadChat();
   void reload(before).then(() => {
     const k = r.resolved.length;
     if (n) toast(T(`v${r.version} · applied ${k} comment${k === 1 ? '' : 's'} · ${n} change${n === 1 ? '' : 's'}`, `v${r.version} · 套用 ${k} 則評論 · ${n} 處改動`), 'ok');
     else toast(T('The agent changed nothing and left you questions', 'agent 沒有改動，留了問題給你'));
-    if (r.questions.length) setTimeout(() => toast(T(`The agent asks ${r.questions.length} question(s) — see Comments`, `agent 有 ${r.questions.length} 個問題 — 在「評論」`)), 700);
+    if (r.questions.length) setTimeout(() => toast(T(`The agent asks ${r.questions.length} question(s) — answer in Discuss`, `agent 有 ${r.questions.length} 個問題 — 到「討論」回答`)), 700);
     if (r.errors.length) setTimeout(() => toast(Tf('A block no longer parses: {e}', '有區塊解析不了：{e}', { e: r.errors[0]! })), 1400);
     const next = openComments().length;
     if (next) setTimeout(() => toast(T(`${next} comment(s) wait for the next round · press ⇧A`, `還有 ${next} 則評論等下一輪 · 按 ⇧A 套用`)), 2100);
@@ -1411,7 +1418,7 @@ function onImportDone(d: ImportDone): void {
   void reload(before).then(() => {
     toast(Tf('v{v} · imported · {n} to confirm', 'v{v} · 匯入完成 · {n} 則待確認', { v: d.version, n: d.pending }), 'ok');
     if (d.pending) {
-      UI.side = 'comments';
+      UI.side = 'discuss';
       renderSide();
     }
     if (d.errors.length) setTimeout(() => toast(Tf('A block does not parse: {e}', '有區塊解析不了：{e}', { e: d.errors[0]! })), 700);
@@ -1513,6 +1520,7 @@ function wire(): void {
     const i = realIssues(S.data)[0];
     if (i) jumpTo(i.target);
     else if (openComments().length) setSide('comments');
+    else if (points().length) setSide('discuss');
     else toast(T('Nothing waiting', '沒有待處理的事'));
   });
   $('#btnMax').onclick = () => setMax(!UI.max);
@@ -1583,6 +1591,10 @@ function wire(): void {
       return copyFrom(copy);
     }
     const dot = t.closest<HTMLElement>('.cdot');
+    if (dot?.classList.contains('q')) {
+      setSide('discuss');
+      return showPoint(dot.dataset.cid!);
+    }
     if (dot) {
       UI.focusComment = dot.dataset.cid ?? null;
       const back = UI.max;
@@ -1754,6 +1766,7 @@ async function boot(): Promise<void> {
     placePopover();
   });
   initDiscuss();
+  initAppendix();
   enableTableDrag(() => {
     renderPane('er');
     applyZoom('er');

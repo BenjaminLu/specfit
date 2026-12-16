@@ -283,7 +283,7 @@ function agentHTML(l: ChatLine, k: number): string {
         ? Tf('Applied {k} comment(s): {w}.', '套用了 {k} 則評論，{w}。', { k, w: countWords(rows) })
         : T('This round changed nothing.', '這一輪沒有改動。'),
     );
-    if (l.asked) text += `<div class="muted small" style="margin-top:6px">${esc(T(`${l.asked} came back as questions — see Comments.`, `有 ${l.asked} 則評論我不確定意思，回寫成問題放在「評論」分頁。`))}</div>`;
+    if (l.asked) text += `<div class="muted small" style="margin-top:6px">${esc(T(`${l.asked} came back as questions — answer them in Discuss.`, `有 ${l.asked} 則評論我不確定意思，到「討論」分頁回答。`))}</div>`;
   } else {
     text = `<div class="reply">${replyHTML(l.text || (l.version ? '' : T('(no reply)', '（沒有回覆）')), l.links ?? [])}</div>`;
     if (l.version && changes.length) text += `<div class="muted small" style="margin-top:6px">${esc(Tf('Changed: {w}.', '改好了：{w}。', { w: countWords(rows) }))}</div>`;

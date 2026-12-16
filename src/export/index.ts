@@ -5,6 +5,7 @@
 // handoff.md records that version as handed off; the next "changes only" handoff
 // starts from it.
 
+import { decisionRecords } from '../discuss/log.ts';
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { loadConfig, type Lang } from '../agent.ts';
@@ -78,7 +79,7 @@ function render(store: DesignStore, s: Snapshot, kind: ExportKind, opts: ExportO
         const text = handoffDelta(s.doc, parseDoc(store.readVersion(base)), { name, path, version: s.version, lang, baseVersion: base, rounds: roundsBetween(store, base, s.version) });
         return out('handoff-delta.md', text, true);
       }
-      return out('handoff.md', handoffFull(s.doc, { name, path, version: s.version, lang }));
+      return out('handoff.md', handoffFull(s.doc, { name, path, version: s.version, lang, decisions: decisionRecords(store.dir).filter(d => d.confirmed) }));
     }
   }
 }

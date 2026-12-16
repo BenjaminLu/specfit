@@ -67,7 +67,16 @@ describe('checkRound', () => {
   });
 });
 
+test('an id like a comment’s is only for the open point of that name', () => {
+  expect(checkRound([q('c1')], talk({}), known)).toContain('open point');
+  expect(checkRound([q('c1')], talk({}), known, false, new Set(['c1']))).toBeNull();
+});
+
 describe('checkDrafts', () => {
+  test.each(['Should it retry?', '要不要重試？ ', 'To confirm: the path', '待確認：路徑'])('a draft that decides nothing is refused: %s', text => {
+    expect(checkDrafts([{ ...draft('1', ['A']), text }], [], talk({ A: { pick: 'a' } }), known)).toContain('is a question');
+  });
+
   const draft = (id: string, decisions: string[], over: Partial<Draft> = {}): Draft => ({ id, decisions, targets: ['flow:main#a'], text: `do ${id}`, ...over });
   const d = () => talk({ A: { pick: 'a' }, B: { own: 'mine' }, C: { skip: true }, D: null });
 

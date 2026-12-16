@@ -4,6 +4,7 @@
 // goes back as the tool's result, and nothing reaches the person.
 
 import type { TurnEnd } from '../sdk.ts';
+import { PENDING_RE } from '../points.ts';
 import { due, type Discussion, type Draft, type Question } from './log.ts';
 
 export interface Handlers {
@@ -30,9 +31,9 @@ const noSuch = (target: string) => `${target} is not an element of the design; u
 
 /**
  * Why this round cannot be shown, or null. A question that is still open may be asked again under its id.
- * `again`: this turn has shown a round already, so it may only do that.
+ * `again`: this turn has shown a round already, so it may only do that. `points`: the ids of what the design leaves open (src/points.ts).
  */
-export function checkRound(qs: Question[], d: Discussion, known: Set<string>, again = false): string | null {
+export function checkRound(qs: Question[], d: Discussion, known: Set<string>, again = false, points: Set<string> = new Set()): string | null {
   if (qs.length < 1 || qs.length > 4) return `a round has 1 to 4 questions, not ${qs.length}`;
   const dup = twice(qs.map(q => q.id));
   if (dup !== undefined) return `the question id ${dup} is twice in this round`;
@@ -41,6 +42,7 @@ export function checkRound(qs: Question[], d: Discussion, known: Set<string>, ag
     const at = `question ${q.id}`;
     const old = status.get(q.id);
     if (again && old !== 'open') return `${at} is new, and this turn has shown a round already; ask it in the next one`;
+    if (!old && /^c\d+$/.test(q.id) && !points.has(q.id)) return `${at}: an id like ${q.id} is only for the open point of that name; give it another id`;
     if (old && old !== 'open') return `${at} is already ${old}; a new question needs a new id`;
     if (q.options.length < 2 || q.options.length > 4) return `${at} needs 2 to 4 options, not ${q.options.length}`;
     const key = twice(q.options.map(o => o.key));
@@ -64,6 +66,7 @@ export function checkDrafts(ds: Draft[], noChange: { decision: string; reason: s
   for (const x of ds) {
     const at = `draft ${x.id}`;
     if (!x.text.trim()) return `${at} has no text`;
+    if (PENDING_RE.test(x.text) || /[?？]\s*$/.test(x.text)) return `${at} is a question; a comment says what to change. Write the decision, or leave what is not decided out`;
     if (!x.targets.length) return `${at} needs at least one target`;
     const bad = unknown(x.targets, known);
     if (bad !== undefined) return `${at}: ${noSuch(bad)}`;

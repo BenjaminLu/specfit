@@ -13,9 +13,10 @@ import { HttpError } from '../http.ts';
 import { targetsOf } from '../ids.ts';
 import { LOCAL_FILE, readLinksDetailed } from '../link.ts';
 import { linkedFiles } from '../repo-read.ts';
+import { openPoints, pointIn, readyComments } from '../points.ts';
 import type { DesignStore } from '../store.ts';
 import { append, currentDiscussion, due, EventError, startDiscussion, type Discussion, type Event } from './log.ts';
-import { answersMessage, askedBack, firstMessage, reopened, WANTS_COMMENTS } from './prompt.ts';
+import { answersMessage, askedBack, firstMessage, reopened, WANTS_COMMENTS, WANTS_POINTS } from './prompt.ts';
 import { discussModel, installSdk, openSdkSession, sdkState } from './sdk.ts';
 import { checkDrafts, checkRound, type OpenSession, type Session, type TurnEnd } from './session.ts';
 
@@ -39,8 +40,8 @@ export interface DiscussState {
   error?: { reason: Exclude<TurnEnd, { ok: true }>['reason'] | 'install' | 'internal'; detail: string; loginHint: string };
 }
 
-/** Why a turn runs, beyond the state of the questions: the person asked back, reopened one, or wants the drafts. */
-type Want = { t: 'go' | 'drafts' } | { t: 'ask'; id: string; text: string } | { t: 'reopen'; id: string };
+/** Why a turn runs, beyond the state of the questions: the person asked back, reopened one, or wants the drafts or the open points. */
+type Want = { t: 'go' | 'drafts' | 'points' } | { t: 'ask'; id: string; text: string } | { t: 'reopen'; id: string };
 
 interface Turn {
   want: Want;
@@ -76,6 +77,8 @@ export function discussController(o: {
   intact(): boolean;
   /** Tells the page that design.md changed; returns its version. */
   changed(): number;
+  /** A round is running that began with one of these comments in the design. */
+  inRound(ids: string[]): boolean;
   announce(s: DiscussState): void;
   agent?: DiscussAgent;
 }) {
@@ -110,12 +113,13 @@ export function discussController(o: {
   // ---------------------------------------------------------------- the agent's side
 
   /** What the agent hands over in a turn: refused with the reason, or kept and shown. */
-  const handOver = (check: (d: Discussion, known: Set<string>, t: Turn) => string | null, event: (t: Turn) => Event): string | null => {
+  const handOver = (check: (d: Discussion, known: Set<string>, t: Turn, points: Set<string>) => string | null, event: (t: Turn) => Event): string | null => {
     const t = running;
     const d = t && writable() ? currentDiscussion(o.dir) : null;
     if (!t || !d) return CLOSED;
     try {
-      const why = check(d, new Set(targetsOf(o.store.read().doc).keys()), t);
+      const { doc } = o.store.read();
+      const why = check(d, new Set(targetsOf(doc).keys()), t, new Set(openPoints(doc).map(p => p.id)));
       if (why !== null) return why;
       append(o.dir, d.id, event(t));
     } catch (e) {
@@ -136,7 +140,7 @@ export function discussController(o: {
       handlers: {
         onRound: questions =>
           here(() => {
-            const why = handOver((d, known, t) => checkRound(questions, d, known, t.asked), t => ({ t: 'round', questions, version: t.version }));
+            const why = handOver((d, known, t, points) => checkRound(questions, d, known, t.asked, points), t => ({ t: 'round', questions, version: t.version }));
             if (why !== null) return why;
             running!.asked = true;
             announce();
@@ -165,6 +169,8 @@ export function discussController(o: {
     const { doc, md, version } = o.store.read();
     const lang = replyLang(o.dir, pageLang, o.config());
     t.version = version;
+    // Only those still to ask: the others have their question already. A discussion of one element keeps to it, unless asked.
+    const points = openPoints(doc).filter(p => !d.decisions.some(x => x.question.id === p.id) && (d.scope === null || t.want.t === 'points' || pointIn(p, d.scope)));
     const out: string[] = [];
     if (l.native === null) {
       const { links, problem } = readLinksDetailed(o.dir);
@@ -172,14 +178,15 @@ export function discussController(o: {
       t.notes = [...(problem ? [`The link file ${LOCAL_FILE} cannot be read as it is (${problem}).`] : []), ...repo.notes];
       if (t.notes.length) announce();
       const issues = checkDoc(doc).filter(i => !i.placeholderFor).map(i => `${i.target}: ${i.message.en}`);
-      const comments = doc.comments.filter(c => c.status === 'open' || c.status === 'applying').map(c => `${c.target.join(' ')}: ${c.text}`);
-      out.push(firstMessage(d, { md, version, issues, comments }, lang, repo.files));
+      const comments = [...readyComments(doc), ...doc.comments.filter(c => c.status === 'applying')].map(c => `${c.target.join(' ')}: ${c.text}`);
+      out.push(firstMessage(d, { md, version, issues, comments, points }, lang, repo.files));
     } else if (t.want.t !== 'ask' || l.seen !== version || l.behind) {
-      out.push(answersMessage(d, l.seen === version ? null : { md, version }, lang));
+      out.push(answersMessage(d, l.seen === version ? null : { md, version }, lang, points));
     }
     if (t.want.t === 'ask') out.push(askedBack(t.want.id, t.want.text, lang));
     if (t.want.t === 'reopen') out.push(reopened(t.want.id));
     if (t.want.t === 'drafts') out.push(WANTS_COMMENTS);
+    if (t.want.t === 'points') out.push(WANTS_POINTS);
     return out.join('\n');
   };
 
@@ -321,7 +328,8 @@ export function discussController(o: {
       const next = write(d, { t: 'answers', answers: b.answers as never, version: o.store.read().version });
       // The drafts do not know about these answers.
       if (next.drafts) write(next, { t: 'discard' });
-      return go({ t: 'go' });
+      // The person may be done with these: their comments come at once then.
+      return go({ t: b.drafts === true && next.decisions.some(due) ? 'drafts' : 'go' });
     },
 
     ask(b: Record<string, unknown>): DiscussState {
@@ -349,6 +357,19 @@ export function discussController(o: {
       notBusy();
       if (!current().decisions.some(due)) throw new HttpError(409, 'there is no decision to turn into a comment');
       return go({ t: 'drafts' });
+    },
+
+    /** Goes through what the design leaves open (src/points.ts) in the discussion under way; what was skipped, or decided and open again, is asked anew. */
+    points(): DiscussState {
+      notBusy();
+      let d = current();
+      const points = openPoints(o.store.read().doc);
+      if (!points.length) throw new HttpError(409, 'the design leaves no point open');
+      for (const p of points) {
+        const x = d.decisions.find(y => y.question.id === p.id);
+        if (x && x.status !== 'open' && !due(x)) d = write(d, { t: 'reopen', id: p.id });
+      }
+      return go({ t: 'points' });
     },
 
     /** Runs the turn that failed again; after one that ended well, or a restart, it goes on from the log. */
@@ -385,15 +406,22 @@ export function discussController(o: {
         if (lost !== undefined) throw new HttpError(409, `${lost} is no longer in the design (draft ${id}); no comment was added`);
         return { id, text, targets };
       });
-      const comments = ready.length ? o.store.addComments(ready.map(x => ({ target: x.targets, text: x.text }))).map(c => c.id) : [];
+      const points = new Set(openPoints(o.store.read().doc).map(p => p.id));
+      const settled = [
+        ...ready.flatMap(x => d.drafts!.find(y => y.id === x.id)!.decisions),
+        ...d.noChange.map(n => n.decision).filter(id => d.decisions.some(x => x.question.id === id && x.status === 'decided')),
+      ].filter((id, i, all) => points.has(id) && all.indexOf(id) === i);
+      if (settled.length && o.inRound(settled)) throw new HttpError(409, 'a round is running; add these when it ends');
+      const wrote = ready.length + settled.length > 0;
+      const comments = wrote ? o.store.addComments(ready.map(x => ({ target: x.targets, text: x.text })), settled).map(c => c.id) : [];
       try {
         write(d, { t: 'confirmed', made: ready.map((x, i) => ({ draft: x.id, comment: comments[i]! })) });
       } catch (e) {
         // The drafts are still there to confirm again, so the comments must not be.
-        if (comments.length) o.store.undo();
+        if (wrote) o.store.undo();
         throw e;
       }
-      const version = comments.length ? o.changed() : o.store.read().version;
+      const version = wrote ? o.changed() : o.store.read().version;
       announce();
       return { comments, version };
     },

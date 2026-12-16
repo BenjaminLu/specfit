@@ -59,7 +59,9 @@ block or paragraph it belongs to, on its own line:
   (its `<!-- @id -->`), `flow:<block>#<node>`, `sequence:<block>#<id>`, `erd:<block>#<table>` or
   `#<table>.<field>`, `openapi:<block>#<operationId>` or `#<operationId>@<status>`.
 - Number them `c1`, `c2`, … in order; Specfit renumbers them and sets the time.
-- One question per comment, and only real gaps: at most about ten.
+- One question per comment, and at most about five in all: the person has to answer each. Ask what would change the
+  behaviour or the data if it were wrong, the most important first. Leave out what any sensible builder would settle
+  the same way, and ask once about gaps with the same answer.
 
 ## Existing code
 

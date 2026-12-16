@@ -61,7 +61,7 @@ An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfi
 
    ![The sequence view: a message that calls an endpoint the API view lacks is red, and the chat panel offers questions to start with](docs/images/sequence.webp)
 
-2. **Talk it through.** Press `D` when you do not know yet what should change. The agent reads the design and asks about what it leaves open, a few questions at a time, each with what that part does today and the elements lit up in the diagram. Pick an option, write your own answer, skip, or ask something back first. When you are done, "Turn into comments" drafts a comment for each decision that changes the design; edit or delete them, and add the rest. Nothing in `design.md` changes before that. If the design is linked to repos (see Import), at most 40 files and 100 KB of them go along. It uses the Claude Code login already on your machine and needs no API key. The first time, it asks to install the Claude Agent SDK (about 68 MB) in your designs folder.
+2. **Talk it through.** Press `D` when you do not know yet what should change. The agent reads the design and asks about what it leaves open, one question at a time, each with what that part does today, what every option gives and costs, and the elements lit up in the diagram. Not sure? Talk that one question over beside it, then pick an option, write your own answer, or skip, and the next one comes. When you are done, "Turn into comments" drafts a comment for each decision that changes the design; edit or delete them, and add the rest. The options you weighed and why stay in an appendix under the Document. Nothing in `design.md` changes before that. If the design is linked to repos (see Import), at most 40 files and 100 KB of them go along. It uses the Claude Code login already on your machine and needs no API key. The first time, it asks to install the Claude Agent SDK (about 68 MB) in your designs folder.
 
    ![Discuss: the first question with its options and what each one costs, and the message it is about lit up in the diagram](docs/images/discuss.webp)
 
@@ -110,7 +110,7 @@ A public page is read directly. Any other is read in your own Chrome, where you 
 
 It only reads: that one page, not the pages under it, and never writes to Confluence. HTML written in an app's macro (HTML Macro Pro, for example) comes along, with its Mermaid source. Pictures and draw.io diagrams do not: the text keeps the name and link of each. A page read in Chrome can be about 60 KB of HTML at most; a longer one is refused, never cut. For that, or a self-hosted Confluence, copy the page's text and paste it into an empty design, or save it as `.html` and import that.
 
-Specfit converts the document to Markdown as it is and keeps the original in `~/Specfit/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open "To confirm" comment wherever the document does not say. Those are ordinary comments: answer them and apply, like any other.
+Specfit converts the document to Markdown as it is and keeps the original in `~/Specfit/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open "To confirm" comment wherever the document does not say. Those wait in Discuss as questions with options; what you decide there becomes a comment to apply.
 
 The agent also gets read-only copies of the files that describe the design's data and API: schemas, migrations, models, routes and OpenAPI files, at most 40 files and 400 KB in all. A file whose path contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is never copied, nor is one that a link leads to. The files come from the repos the design is linked to, each at one branch; with no link they come from the tracked files of the git work tree the designs folder sits in (which `~/Specfit` does not, unless you made it one; `--here` does), as they are checked out.
 
@@ -130,9 +130,9 @@ Press `E`, or run `specfit export`. Files go to `~/Specfit/<name>/export/`:
 | `openapi.yaml` | The API, as OpenAPI 3.1 |
 | `schema.dbml` | The tables, as DBML |
 | `changes.md` | What the last round changed, for a quick read |
-| `handoff.md` | One prompt any coding agent, or a person, can build the design from: what to build and why, the design itself, the API with real examples and the signing scheme, acceptance criteria, open questions |
+| `handoff.md` | One prompt any coding agent, or a person, can build the design from: what to build and why, the design itself, the API with real examples and the signing scheme, acceptance criteria, open questions, and the trade-offs behind the decisions made in Discuss |
 
-Writing `handoff.md` records the version handed off. Next time, `--delta` (or "Only changes since the last handoff" on the page) adds `handoff-delta.md`, with only what changed since then. The handoff comes from the design alone; nothing from the chat goes into it.
+Writing `handoff.md` records the version handed off. Next time, `--delta` (or "Only changes since the last handoff" on the page) adds `handoff-delta.md`, with only what changed since then. The handoff comes from the design and the decisions confirmed in Discuss; nothing from the chat goes into it.
 
 Not yet: SVG and PNG diagrams, a single-file HTML page and a Confluence-ready page.
 

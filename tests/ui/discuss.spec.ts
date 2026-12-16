@@ -8,7 +8,22 @@ const M4 = 'sequence:booking#m4';
 const body = (page: Page) => page.locator('#sideBody');
 const foot = (page: Page) => page.locator('#discFoot');
 const card = (page: Page, id: string) => page.locator(`.dq[data-q="${id}"]`);
-const pick = (page: Page, q: string, o: string) => card(page, q).locator(`.dopt[data-o="${o}"]`).click();
+/** Turns to a question of the round: the tab shows one at a time. */
+async function turn(page: Page, q: string) {
+  const at = card(page, q);
+  const step = (a: string) => page.locator(`.dnav [data-disc="${a}"]:enabled`);
+  await expect(page.locator('.dq')).toHaveCount(1);
+  while (!(await at.count()) && (await step('prev').count())) await step('prev').click();
+  while (!(await at.count()) && (await step('next').count())) await step('next').click();
+  await expect(at).toBeVisible();
+}
+const round = (page: Page, n: number) => expect(page.locator('.dstat')).toContainText(new RegExp(`(待決定|Open) ${n}`));
+/** The talk about the question at hand, beside the panel. */
+const talkBox = (page: Page) => page.locator('#discTalk');
+async function pick(page: Page, q: string, o: string) {
+  await turn(page, q);
+  await card(page, q).locator(`.dopt[data-o="${o}"]`).click();
+}
 const own = (page: Page, q: string) => card(page, q).locator('.dopt.own input');
 const lit = (page: Page, target: string) => expect(page.locator(`.pane.show [data-eid="${target}"].lit`).first()).toBeVisible();
 const stat = (page: Page) => page.locator('.dstat');
@@ -18,20 +33,20 @@ async function start(page: Page, app: App) {
   await open(page, app, 'flow');
   await page.keyboard.press('d');
   await page.getByRole('button', { name: '談整份設計' }).click();
-  await expect(page.locator('.dq')).toHaveCount(3);
+  await round(page, 3);
 }
 /** Picks for the first round, sent; `mail` brings up the question that depends on it. */
 async function firstRound(page: Page) {
   await pick(page, 'race', 'tx');
   await pick(page, 'dup', 'uniq');
   await pick(page, 'mail', 'mail');
-  await foot(page).getByRole('button', { name: '送出這一輪 3/3' }).click();
+  await foot(page).getByRole('button', { name: '決定，下一題' }).click();
   await expect(card(page, 'fail')).toBeVisible();
 }
 async function toTheEnd(page: Page) {
   await firstRound(page);
   await pick(page, 'fail', 'retry');
-  await foot(page).getByRole('button', { name: '送出這一輪 1/1' }).click();
+  await foot(page).getByRole('button', { name: '決定，下一題' }).click();
   await expect(body(page)).toContainText('會影響這份設計的事都談完了。');
 }
 
@@ -56,6 +71,7 @@ test('D opens the tab; a start asks, and lights up what the first question is ab
   await expect(page.locator('.pane.show .lit')).toHaveCount(0);
   await expect(page.locator('.vbtn.active')).toHaveAttribute('data-view', 'seq');
   // another question: its view
+  await turn(page, 'dup');
   await card(page, 'dup').locator('.dloc').click();
   await expect(page.locator('.vbtn.active')).toHaveAttribute('data-view', 'er');
   await page.mouse.move(700, 5);
@@ -69,11 +85,12 @@ test('D opens the tab; a start asks, and lights up what the first question is ab
 test('pick one, type one, skip one: the round is sent, and the counts follow', async ({ page, app }) => {
   await start(page, app);
   await expect(stat(page)).toContainText('待決定 3');
-  await expect(foot(page).getByRole('button', { name: /送出這一輪/ })).toBeDisabled();
+  await expect(foot(page).getByRole('button', { name: '決定，下一題' })).toBeDisabled();
   await pick(page, 'race', 'tx');
+  await turn(page, 'dup');
   await own(page, 'dup').fill('用電話擋');
-  await card(page, 'mail').getByRole('button', { name: '先跳過' }).click();
-  await foot(page).getByRole('button', { name: '送出這一輪 3/3' }).click();
+  await turn(page, 'mail');
+  await card(page, 'mail').getByRole('button', { name: '先跳過' }).click(); // the last one: all three go
   await expect(stat(page)).toContainText('已決定 2');
   await expect(stat(page)).toContainText('跳過 1');
   await expect(body(page)).toContainText('用電話擋');
@@ -87,21 +104,25 @@ test.describe(() => {
   test('asking about a question first: the answer is on that card, nothing is decided, the rest is kept', async ({ page, app }) => {
     await start(page, app);
     await pick(page, 'race', 'tx');
-    await card(page, 'dup').getByRole('button', { name: '我想先問…' }).click();
-    const q = card(page, 'dup').locator('.dask input');
+    await turn(page, 'dup');
+    await card(page, 'dup').getByRole('button', { name: '還不確定？先討論這一題' }).click();
+    const q = talkBox(page).locator('.dask input');
     await expect(q).toBeFocused();
     await q.fill('什麼是 <b>唯一</b>？');
     await q.press('Enter');
-    await expect(card(page, 'dup').locator('.dans')).toContainText('你問：什麼是 <b>唯一</b>？');
-    await expect(card(page, 'dup').locator('.dans')).toBeInViewport();
+    await expect(talkBox(page).locator('.dans')).toContainText('你問：什麼是 <b>唯一</b>？');
+    await expect(talkBox(page).locator('.dans')).toBeInViewport();
     // the other cards can be filled in meanwhile; sending waits
+    await turn(page, 'mail');
     await own(page, 'mail').fill('寄簡訊');
-    await expect(foot(page).getByRole('button', { name: /送出這一輪/ })).toHaveCount(0);
-    await expect(card(page, 'dup').locator('.dans')).toContainText('沒有任何唯一限制');
-    await expect(stat(page)).toContainText('待決定 3');
+    await expect(foot(page).getByRole('button', { name: '決定，下一題' })).toHaveCount(0);
+    await expect(foot(page).getByRole('button', { name: '決定，下一題' })).toBeEnabled();
     await expect(own(page, 'mail')).toHaveValue('寄簡訊');
     await expect(own(page, 'mail')).toBeFocused();
-    await expect(foot(page).getByRole('button', { name: '送出這一輪 2/3' })).toBeEnabled();
+    await expect(talkBox(page).locator('.dans')).toHaveCount(0); // this question has no talk yet
+    await turn(page, 'dup');
+    await expect(talkBox(page).locator('.dans')).toContainText('沒有任何唯一限制');
+    await expect(stat(page)).toContainText('待決定 3');
     expect(app.errors).toEqual([]);
   });
 });
@@ -110,11 +131,13 @@ test('acting on another question brings the middle to it, once; typing and hover
   await start(page, app);
   const view = (v: string) => expect(page.locator('.vbtn.active')).toHaveAttribute('data-view', v);
   await view('seq');
+  await turn(page, 'dup');
+  await view('er');
   await card(page, 'dup').locator('.dopt').first().hover();
-  await view('seq');
   await pick(page, 'dup', 'party');
   await view('er');
   await lit(page, 'erd:core#bookings');
+  await turn(page, 'mail');
   await own(page, 'mail').click();
   await view('flow');
   await lit(page, 'flow:user-booking#done');
@@ -125,7 +148,8 @@ test('acting on another question brings the middle to it, once; typing and hover
   await view('api');
   await pick(page, 'mail', 'look');
   await view('api');
-  await card(page, 'race').getByRole('button', { name: '我想先問…' }).click();
+  await turn(page, 'race');
+  await card(page, 'race').getByRole('button', { name: '還不確定？先討論這一題' }).click();
   await view('seq');
   expect(app.errors).toEqual([]);
 });
@@ -133,6 +157,7 @@ test('acting on another question brings the middle to it, once; typing and hover
 test('what is not sent yet survives a reload and a change of language, and goes once sent', async ({ page, app }) => {
   await start(page, app);
   await pick(page, 'race', 'tx');
+  await turn(page, 'dup');
   await own(page, 'dup').fill('用電話擋');
   const back = async () => {
     await expect(page.locator('.pane.show .content')).not.toBeEmpty();
@@ -140,14 +165,17 @@ test('what is not sent yet survives a reload and a change of language, and goes 
   };
   await page.reload();
   await back();
+  await turn(page, 'race');
   await expect(card(page, 'race').locator('.dopt[data-o="tx"]')).toHaveAttribute('aria-checked', 'true');
+  await turn(page, 'dup');
   await expect(own(page, 'dup')).toHaveValue('用電話擋');
   await page.locator('#lang').selectOption('en');
   await expect(page.locator('#btnComment')).toContainText('Comment');
   await back();
+  await turn(page, 'dup');
   await expect(own(page, 'dup')).toHaveValue('用電話擋');
+  await turn(page, 'mail');
   await card(page, 'mail').getByRole('button', { name: 'Skip for now' }).click();
-  await foot(page).getByRole('button', { name: 'Send round 3/3' }).click();
   await expect(foot(page).getByRole('button', { name: /Turn into comments/ })).toBeEnabled();
   await foot(page).getByRole('button', { name: /Turn into comments/ }).click();
   await page.locator('.ddraft textarea').first().fill('my own words');
@@ -168,8 +196,11 @@ test.describe(() => {
   test.use({ discuss: 'thinking' });
   test('sent from the keyboard: the focus goes to the next round, which is announced', async ({ page, app }) => {
     await start(page, app);
-    for (const q of ['race', 'dup', 'mail']) await card(page, q).locator('.dopt').first().click();
-    await foot(page).getByRole('button', { name: '送出這一輪 3/3' }).focus();
+    for (const q of ['race', 'dup', 'mail']) {
+      await card(page, q).locator('.dopt').first().click();
+      if (q !== 'mail') await foot(page).getByRole('button', { name: /決定，下一題|Decide, next question/ }).click();
+    }
+    await foot(page).getByRole('button', { name: '決定，下一題' }).focus();
     await page.keyboard.press('Enter');
     await expect(card(page, 'fail').locator('.dq-t')).toBeFocused();
     await expect(page.locator('#discSay')).toContainText('確認信寄失敗');
@@ -181,17 +212,18 @@ test.describe(() => {
   test.use({ discuss: 'askfail' });
   test('a question asked back that fails: the error and Try again are on its card; a composing Enter does not send', async ({ page, app }) => {
     await start(page, app);
-    await card(page, 'dup').getByRole('button', { name: '我想先問…' }).click();
-    const q = card(page, 'dup').locator('.dask input');
+    await turn(page, 'dup');
+    await card(page, 'dup').getByRole('button', { name: '還不確定？先討論這一題' }).click();
+    const q = talkBox(page).locator('.dask input');
     await q.fill('為什麼？');
     await q.evaluate(i => i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true })));
     await page.waitForTimeout(200);
     await expect(q).toHaveValue('為什麼？');
     await q.press('Enter');
-    await expect(card(page, 'dup').locator('.derr')).toContainText('It broke');
+    await expect(talkBox(page).locator('.derr')).toContainText('It broke');
     await expect(page.locator('.derr')).toHaveCount(1);
-    await card(page, 'dup').getByRole('button', { name: '再試一次' }).click();
-    await expect(card(page, 'dup').locator('.dans')).toContainText('沒有任何唯一限制');
+    await talkBox(page).getByRole('button', { name: '再試一次' }).click();
+    await expect(talkBox(page).locator('.dans')).toContainText('沒有任何唯一限制');
     await expect(page.locator('.derr')).toHaveCount(0);
   });
 });
@@ -201,8 +233,8 @@ test('reopening a decision opens the one that depended on it, and a line names i
   await toTheEnd(page);
   const mail = body(page).locator('.ddec', { hasText: '寄一封確認信' });
   await mail.getByRole('button', { name: '翻案' }).click();
-  await expect(card(page, 'mail')).toBeVisible();
-  await expect(card(page, 'fail')).toBeVisible();
+  await turn(page, 'mail');
+  await turn(page, 'fail');
   await expect(page.locator('.dnote')).toContainText('確認信寄失敗');
   await expect(page.locator('.dnote')).not.toContainText('草稿');
   await expect(body(page)).not.toContainText('都談完了');
@@ -249,7 +281,7 @@ test('back from the drafts, reopening a decision says once that they are dropped
   await body(page).locator('.ddec', { hasText: '擋，每堂課' }).getByRole('button', { name: '翻案' }).click();
   await expect(page.locator('.dnote')).toContainText('草稿');
   await pick(page, 'dup', 'multi');
-  await foot(page).getByRole('button', { name: /送出這一輪/ }).click();
+  await foot(page).getByRole('button', { name: '決定，下一題' }).click();
   await expect(body(page)).toContainText('都談完了');
   await expect(page.locator('.dnote')).toHaveCount(0);
   // a decision the design already satisfies is listed with the reason
@@ -262,7 +294,7 @@ test('decisions that need no change are settled by confirming, also with nothing
   await pick(page, 'race', 'tx');
   await pick(page, 'dup', 'multi');
   await pick(page, 'mail', 'screen');
-  await foot(page).getByRole('button', { name: '送出這一輪 3/3' }).click();
+  await foot(page).getByRole('button', { name: '決定，下一題' }).click();
   await expect(body(page)).toContainText('都談完了');
   await foot(page).getByRole('button', { name: '整理成評論 (3)' }).click();
   await page.locator('.ddraft').getByRole('button', { name: '刪掉' }).click();
@@ -276,6 +308,7 @@ test('decisions that need no change are settled by confirming, also with nothing
   await page.keyboard.press('d');
   await expect(foot(page).getByRole('button', { name: '整理成評論', exact: true })).toBeDisabled();
   await body(page).locator('.ddec', { hasText: '不擋' }).getByRole('button', { name: '翻案' }).click();
+  await turn(page, 'dup');
   await expect(card(page, 'dup')).toBeVisible();
 });
 
@@ -289,6 +322,7 @@ test('a decision that is a comment can be reopened: the comment stays, and a lin
   const row = body(page).locator('.ddec', { hasText: '擋，每堂課' });
   await expect(row).toContainText('已變成評論');
   await row.getByRole('button', { name: '翻案' }).click();
+  await turn(page, 'dup');
   await expect(card(page, 'dup')).toBeVisible();
   await expect(page.locator('.dnote')).toContainText('原本的評論還在設計裡');
   await expect(page.locator('#tcComments')).toHaveText('4');
@@ -303,16 +337,16 @@ test.describe(() => {
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
         document.dispatchEvent(new Event('visibilitychange'));
       }, hidden);
-    await pick(page, 'mail', 'mail');
-    await foot(page).getByRole('button', { name: '送出這一輪 1/3' }).click();
+    await card(page, 'race').getByRole('button', { name: '還不確定？先討論這一題' }).click();
+    await talkBox(page).locator('[data-disc="quick"]').first().click();
     await expect.poll(async () => (await state(app)).busy).toBe(true);
-    await own(page, 'dup').fill('用電話擋');
+    await own(page, 'race').fill('用電話擋');
     await hide(true);
     await expect.poll(async () => (await state(app)).busy).toBe(false);
-    await expect(card(page, 'fail')).toHaveCount(0);
+    await expect(talkBox(page).locator('.reply')).toHaveCount(0);
     await hide(false);
-    await expect(card(page, 'fail')).toBeVisible();
-    await expect(own(page, 'dup')).toHaveValue('用電話擋');
+    await expect(talkBox(page).locator('.reply')).toBeVisible();
+    await expect(own(page, 'race')).toHaveValue('用電話擋');
     expect(app.errors).toEqual([]);
   });
 });
@@ -322,6 +356,7 @@ test.describe(() => {
   test('a typed answer, the focus and the scroll survive updates; the cards work before the turn ends', async ({ page, app }) => {
     await page.setViewportSize({ width: 1440, height: 640 });
     await start(page, app);
+    await turn(page, 'dup');
     await own(page, 'dup').fill('打到一半');
     await own(page, 'dup').evaluate((i: HTMLInputElement) => i.setSelectionRange(1, 3));
     await body(page).evaluate(b => (b.scrollTop = 260));
@@ -335,9 +370,12 @@ test.describe(() => {
     expect(await own(page, 'dup').evaluate((i: HTMLInputElement) => [i.selectionStart, i.selectionEnd])).toEqual([1, 3]);
     expect(Math.abs((await body(page).evaluate(b => b.scrollTop)) - top)).toBeLessThan(60);
     expect((await state(app)).busy).toBe(true);
-    await foot(page).getByRole('button', { name: '送出這一輪 1/3' }).click();
+    // On to the next one; the two not answered are kept open when the comments are asked for now.
+    await foot(page).getByRole('button', { name: '決定，下一題' }).click();
+    await expect(card(page, 'mail')).toBeVisible();
+    await foot(page).getByRole('button', { name: '整理成評論 (1)' }).click();
     await expect(stat(page)).toContainText('已決定 1');
-    await expect(foot(page).getByRole('button', { name: /送出這一輪 0\/2/ })).toBeVisible({ timeout: 8000 });
+    await expect(page.locator('.ddraft')).toHaveCount(1, { timeout: 15_000 });
   });
 });
 
@@ -349,7 +387,7 @@ test.describe(() => {
     await page.getByRole('button', { name: '談整份設計' }).click();
     await expect(body(page)).toContainText('agent 在想');
     await page.keyboard.press('5');
-    await expect(page.locator('.dq')).toHaveCount(3);
+    await round(page, 3);
     await page.waitForTimeout(500);
     await expect(page.locator('.vbtn.active')).toHaveAttribute('data-view', 'api');
   });
@@ -388,7 +426,7 @@ test.describe(() => {
     await expect(page.locator('.dsay')).toContainText('先說明：這份設計 <img src=x onerror=alert(1)> 很小。');
     await expect(foot(page).getByRole('button', { name: '整理成評論' })).toBeDisabled();
     await foot(page).getByRole('button', { name: '繼續' }).click();
-    await expect(page.locator('.dq')).toHaveCount(3);
+    await round(page, 3);
     await expect(page.locator('.dsay')).toHaveCount(0);
   });
 });
@@ -405,7 +443,7 @@ test.describe(() => {
     await page.keyboard.press('d');
     await expect(body(page)).toContainText('claude, then /login');
     await body(page).getByRole('button', { name: '再試一次' }).click();
-    await expect(page.locator('.dq')).toHaveCount(3);
+    await round(page, 3);
   });
 });
 
@@ -417,7 +455,7 @@ test.describe(() => {
     await page.getByRole('button', { name: '談整份設計' }).click();
     await foot(page).getByRole('button', { name: '停止' }).click();
     await body(page).getByRole('button', { name: '繼續' }).click();
-    await expect(page.locator('.dq')).toHaveCount(3);
+    await round(page, 3);
   });
 });
 
@@ -434,6 +472,7 @@ test('a question about an element that was deleted says so instead of linking', 
   app.write(app.md().replace(/ {2}%% @id m4\n.*\n.*\n/, ''));
   await expect(card(page, 'race')).toContainText('設計裡已經沒有了');
   await expect(card(page, 'race').locator('button.dloc')).toHaveCount(0);
+  await turn(page, 'dup');
   await expect(card(page, 'dup').locator('button.dloc')).toHaveCount(1);
   await expect(card(page, 'dup')).not.toContainText('設計裡已經沒有了');
 });
@@ -454,10 +493,13 @@ test.describe(() => {
       await fits();
     }
     await page.getByRole('button', { name: 'Discuss the whole design' }).click();
-    await expect(page.locator('.dq')).toHaveCount(3);
+    await round(page, 3);
     await fits();
-    for (const q of ['race', 'dup', 'mail']) await card(page, q).locator('.dopt').first().click();
-    await foot(page).getByRole('button', { name: 'Send round 3/3' }).click();
+    for (const q of ['race', 'dup', 'mail']) {
+      await card(page, q).locator('.dopt').first().click();
+      if (q !== 'mail') await foot(page).getByRole('button', { name: /決定，下一題|Decide, next question/ }).click();
+    }
+    await foot(page).getByRole('button', { name: 'Decide, next question' }).click();
     await expect(card(page, 'fail')).toBeVisible();
     await foot(page).getByRole('button', { name: /Turn into comments/ }).click();
     await expect(page.locator('.ddraft')).toHaveCount(3);
@@ -465,4 +507,85 @@ test.describe(() => {
     // no Chinese from the page itself
     expect(await page.locator('.side .tabs').innerText()).not.toMatch(/[一-鿿]/);
   });
+});
+
+test('what the design leaves open waits in Discuss: no Apply, a ? on its element, and a start asks', async ({ page, app }) => {
+  for (const text of ['待確認：滿了回哪個狀態碼？', '待確認：要不要重試？'])
+    await fetch(`${app.url}api/comments`, { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(app.url).origin }, body: JSON.stringify({ target: M4, text }) });
+  await open(page, app, 'sequence');
+  await expect(page.locator('#tcDiscuss')).toHaveText('2');
+  await expect(page.locator('#tcComments')).toHaveText('0');
+  await expect(page.locator('#applyCount')).toHaveText('');
+  await expect(page.locator('#status')).toContainText('2 個待決定');
+  await page.locator('#btnApply').click();
+  await expect(page.locator('.tab.active')).toContainText('討論');
+  await expect(page.locator('.toast').last()).toContainText('等你決定');
+  await expect(page.locator('.sug').first()).toContainText('先回答 2 個待決定的問題');
+
+  await page.locator('.side .tab[data-tab="comments"]').click();
+  await expect(body(page)).toContainText('2 個問題等你決定');
+  await page.locator('.pane.show .cdot.q').first().click();
+  await expect(page.locator('.tab.active')).toContainText('討論');
+
+  // Written by hand, it is a comment like any other.
+  await page.locator('.side .tab[data-tab="comments"]').click();
+  await page.getByText('看有哪些問題').click();
+  await body(page).getByRole('button', { name: '直接寫決定' }).first().click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('滿了回 409');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#applyCount')).toHaveText('1');
+  await expect(page.locator('#tcDiscuss')).toHaveText('1');
+  expect(app.md()).toContain('滿了回 409');
+
+  await page.locator('[data-points]').click();
+  await round(page, 3);
+  expect(app.errors).toEqual([]);
+});
+
+test('one question at a time; after the last, the trade-offs are an appendix of the Document and of the handoff', async ({ page, app }) => {
+  const before = app.md();
+  await start(page, app);
+  await expect(page.locator('.dq')).toHaveCount(1);
+  await expect(page.locator('.dnav')).toContainText('第 1 題');
+  await card(page, 'race').getByRole('button', { name: '還不確定？先討論這一題' }).click();
+  const [q, t] = [(await page.locator('.side').boundingBox())!, (await talkBox(page).boundingBox())!];
+  expect(t.x).toBeGreaterThanOrEqual(q.x + q.width);
+  await talkBox(page).getByRole('button', { name: '你會選哪個，為什麼？' }).click();
+  await expect(talkBox(page).locator('.reply')).toBeVisible();
+  await pick(page, 'race', 'tx');
+  await foot(page).getByRole('button', { name: '決定，下一題' }).click();
+  await expect(card(page, 'dup')).toBeVisible();
+  await expect(page.locator('.dnav')).toContainText('第 2 題');
+  await card(page, 'dup').locator('.dopt[data-o="uniq"]').click();
+  await foot(page).getByRole('button', { name: '決定，下一題' }).click();
+  await card(page, 'mail').getByRole('button', { name: '先跳過' }).click();
+  await expect(stat(page)).toContainText('已決定 2');
+  await expect(talkBox(page)).toBeHidden();
+
+  await page.keyboard.press('1');
+  const ev = page.locator('#appendix .ev');
+  await expect(ev).toHaveCount(2);
+  await expect(ev.first()).toContainText('還不是評論');
+  await ev.first().locator('summary').click();
+  await expect(ev.first().locator('tr.on')).toContainText('✓ 寫入時在同一個交易裡再查一次');
+  await expect(ev.first()).toContainText('你會選哪個，為什麼？');
+  expect(app.md()).toBe(before);
+
+  const handoff = async () => ((await (await fetch(`${app.url}api/export/handoff`)).json()) as { text: string }).text;
+  expect(await handoff()).not.toContain('附錄：決定與取捨');
+  await foot(page).getByRole('button', { name: '整理成評論 (2)' }).click();
+  await foot(page).getByRole('button', { name: '加入 2 則評論' }).click();
+  await expect(ev.first()).not.toContainText('還不是評論');
+  expect(await handoff()).toContain('附錄：決定與取捨');
+  expect(app.errors).toEqual([]);
+});
+
+test('a narrow window has the talk under the options', async ({ page, app }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await start(page, app);
+  await card(page, 'race').getByRole('button', { name: '還不確定？先討論這一題' }).click();
+  await expect(talkBox(page)).toBeHidden();
+  await expect(card(page, 'race').locator('.dask input')).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

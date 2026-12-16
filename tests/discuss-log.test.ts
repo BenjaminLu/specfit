@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { append, currentDiscussion, readDiscussion, startDiscussion, type Event, type Question } from '../src/discuss/log.ts';
+import { append, currentDiscussion, readDiscussion, startDiscussion, type Event, type Question, decisionRecords } from '../src/discuss/log.ts';
 
 let dir: string;
 beforeEach(() => {
@@ -366,4 +366,31 @@ describe('append refuses what is not allowed', () => {
     for (const e of bad) expect(() => append(dir, id, e as never)).toThrow();
     expect(readFileSync(file(id), 'utf8')).toBe(before);
   });
+});
+
+test('advised: only after a talk that changed the first option; a cost is kept', () => {
+  const d0 = startDiscussion(dir, null);
+  const opts = (...ks: string[]) => ks.map(k => ({ key: k, label: k, consequence: 'gives', cost: 'costs', targets: [] }));
+  const ask = (...ks: string[]) => append(dir, d0.id, { t: 'round', version: 1, questions: [q('A', [], { options: opts(...ks) })] }).decisions[0]!;
+  ask('a', 'b');
+  expect(ask('b', 'a').advised).toBeUndefined();
+  append(dir, d0.id, { t: 'say', role: 'captain', text: 'thousands at once', question: 'A' });
+  expect(ask('b', 'a').advised).toBeUndefined();
+  const x = ask('a', 'b');
+  expect(x.advised).toBe(true);
+  expect(x.question.options[0]!.cost).toBe('costs');
+  expect(ask('a', 'b').advised).toBe(true);
+});
+
+test('decisionRecords: what was decided in every discussion, with the talk; skipped and open ones are not there', () => {
+  const one = startDiscussion(dir, null);
+  append(dir, one.id, { t: 'round', version: 1, questions: [q('A'), q('B'), q('C')] });
+  append(dir, one.id, { t: 'say', role: 'captain', text: 'why?', question: 'A' });
+  append(dir, one.id, { t: 'answers', version: 1, answers: { A: { pick: 'b' }, B: { skip: true } } });
+  append(dir, one.id, { t: 'drafts', drafts: [{ id: 'd1', decisions: ['A'], targets: ['flow:main#b'], text: 'x' }], noChange: [] });
+  append(dir, one.id, { t: 'confirmed', made: [{ draft: 'd1', comment: 'c1' }] });
+  const two = startDiscussion(dir, null);
+  append(dir, two.id, { t: 'round', version: 1, questions: [q('A')] });
+  append(dir, two.id, { t: 'answers', version: 1, answers: { A: { own: 'mine' } } });
+  expect(decisionRecords(dir).map(r => [r.chosen, r.answer, r.confirmed, r.talk.length])).toEqual([[1, 'B', true, 1], [null, 'mine', false, 0]]);
 });

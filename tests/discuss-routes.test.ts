@@ -159,6 +159,47 @@ describe('discuss', () => {
     expect((await post('discuss/drafts')).status).toBe(409);
   });
 
+  test('points the design leaves open: never applied, asked under their ids, and settled by what is confirmed', async () => {
+    start([ask(q('c1'), q('c2')), propose([draft('d1', ['c1'])], [{ decision: 'c2', reason: 'already so' }])]);
+    await post('comments', { target: M4, text: '待確認：滿了回哪個狀態碼？' });
+    await post('comments', { target: BOOKINGS, text: 'To confirm: keep canceled bookings?' });
+    const refused = await post('apply');
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain('answer it in Discuss first');
+
+    await post('discuss/start', { scope: null });
+    await settled();
+    expect(fake.sent[0]).toContain('"point":"c1"');
+    expect(fake.sent[0]).toContain('"point":"c2"');
+    expect(fake.sent[0]).not.toContain('Comments already waiting');
+    await post('discuss/answers', { round: 1, answers: { c1: { own: '409' }, c2: { pick: 'a' } } });
+    await settled();
+    await post('discuss/drafts');
+    await settled();
+    const r = await post('discuss/confirm', { drafts: [{ id: 'd1', text: 'return 409' }] });
+    expect(r.body.comments).toEqual(['c3']);
+    expect(md()).toContain('return 409');
+    expect(md()).not.toContain('待確認');
+    expect(md()).not.toContain('To confirm');
+  });
+
+  test('points: a skipped one is asked again; a discussion of one element keeps to it until then', async () => {
+    start([ask(q('c1')), says('ok'), ask(q('c1')), says('ok')]);
+    await post('comments', { target: M4, text: 'To confirm: which status?' });
+    await post('comments', { target: BOOKINGS, text: 'To confirm: keep them?' });
+    await post('discuss/start', { scope: M4 });
+    await settled();
+    expect(fake.sent[0]).toContain('"point":"c1"');
+    expect(fake.sent[0]).not.toContain('"point":"c2"');
+    await post('discuss/answers', { round: 1, answers: { c1: { skip: true } } });
+    await settled();
+    expect((await post('discuss/points')).status).toBe(202);
+    const s = await settled();
+    expect(s.discussion.decisions[0].status).toBe('open');
+    expect(fake.sent[2]).toContain('"point":"c2"');
+    expect(fake.sent[2]).toContain('settle the points');
+  });
+
   test('the same round twice', async () => {
     start([ask(q('A')), ask(q('B')), () => 'hang']);
     await post('discuss/start', { scope: null });

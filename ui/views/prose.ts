@@ -5,6 +5,7 @@
 import { isBlock, plainTitle, type Block, type SeqItem } from '../../src/model.ts';
 import { T } from '../i18n.ts';
 import { blockHTML, codeHTML, inlineHTML, plainText } from '../markdown.ts';
+import { appendixHTML } from './appendix.ts';
 import { attrs, reg, S, viewName, viewOf, type RC } from '../state.ts';
 import { esc, trunc } from '../util.ts';
 
@@ -77,5 +78,5 @@ export function renderProse(rc: RC): string {
       s += `<div ${attrs(rc, t, 'pp')} data-prose="${esc(n.id)}">${blockHTML(n.text)}</div>`;
     }
   }
-  return `${s}</article>`;
+  return `${s}${rc.preview ? '' : `<section class="appendix" id="appendix">${appendixHTML()}</section>`}</article>`;
 }

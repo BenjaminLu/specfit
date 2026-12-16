@@ -6,6 +6,7 @@
 
 import type { Lang } from '../agent.ts';
 import { LANG_NAME, nonceFor } from '../chat.ts';
+import type { Point } from '../points.ts';
 import type { Decision, Discussion } from './log.ts';
 
 const MAX_REPO_BYTES = 100 * 1024;
@@ -24,6 +25,10 @@ function withFences(data: Record<string, string>, body: (fence: (name: string) =
 
 const jsonLines = (xs: unknown[]) => xs.map(x => JSON.stringify(x)).join('\n');
 const trimEnd = (md: string) => md.replace(/\n$/, '');
+
+/** What the design leaves open and no question is about yet. `point` is the id its question must have. */
+const pointLines = (ps: Point[]) => jsonLines(ps.map(p => ({ point: p.id, targets: p.targets, asks: p.text, ...(p.comment ? { comment: p.comment } : {}) })));
+const POINTS = 'Points the design leaves open, which wait for the person. Ask about each of them, under its `point` as the question id, before anything else:';
 
 /** Where a question stands; a picked option with its label, so it reads without the question. */
 function standing({ question: q, status, answer, commentId, settled }: Decision) {
@@ -62,7 +67,7 @@ function pickFiles(files: Map<string, Uint8Array>): { kept: string[]; out: strin
  */
 export function firstMessage(
   d: Discussion,
-  doc: { md: string; version: number; issues: string[]; comments: string[] },
+  doc: { md: string; version: number; issues: string[]; comments: string[]; points?: Point[] },
   lang: Lang,
   repoFiles: Map<string, Uint8Array> = new Map(),
 ): string {
@@ -71,6 +76,7 @@ export function firstMessage(
   const data = {
     design: trimEnd(doc.md),
     comments: jsonLines(doc.comments),
+    points: pointLines(doc.points ?? []),
     issues: jsonLines(doc.issues),
     repo: repo.kept.join('\n\n'),
     'left-out': out.join('\n'),
@@ -81,6 +87,7 @@ export function firstMessage(
     `The design, version v${doc.version}:`,
     ...fence('design'),
     ...(doc.comments.length ? ['Comments already waiting to be applied. They are settled; do not ask about them again:', ...fence('comments')] : []),
+    ...(doc.points?.length ? [POINTS, ...fence('points')] : []),
     ...(doc.issues.length ? ['Specfit flags these places where the views of the design disagree:', ...fence('issues')] : []),
     ...(repo.kept.length ? ['Files of the linked repositories, as background:', ...fence('repo')] : []),
     ...(out.length ? ['Linked files left out here, because they are not text or the files together are over 100 KB; you have not seen them:', ...fence('left-out')] : []),
@@ -95,18 +102,21 @@ export function firstMessage(
 /** Added to a message: the person asks back about a question before answering it. */
 export const askedBack = (id: string, text: string, lang: Lang) => `Before answering, the person asks about question ${id}: ${JSON.stringify(text)}\nWrite in ${LANG_NAME[lang]}.`;
 export const reopened = (id: string) => `The person reopened question ${id}.`;
+export const WANTS_POINTS = 'The person wants to settle the points the design leaves open now, whatever else the discussion is about. Ask about those that have no answer, up to 3 in this round.';
 export const WANTS_COMMENTS = 'The person is done. Turn the decisions into comments now.';
 
 /** The message after the person answered: where every question stands now, and the design again when its version changed. */
-export function answersMessage(d: Discussion, changed: { md: string; version: number } | null, lang: Lang): string {
+export function answersMessage(d: Discussion, changed: { md: string; version: number } | null, lang: Lang, points: Point[] = []): string {
   const data = {
     answers: jsonLines(d.decisions.map(standing)),
     design: changed ? trimEnd(changed.md) : '',
+    points: pointLines(points),
   };
   return withFences(data, fence => [
     ...(changed ? [`The design changed since you last saw it. It is now version v${changed.version}:`, ...fence('design')] : []),
     "The person's answers. Where every question stands now, oldest first; `own` is the answer in their own words. This list replaces what you remember:",
     ...fence('answers'),
+    ...(points.length ? [POINTS, ...fence('points')] : []),
     `Go on with the discussion. Write in ${LANG_NAME[lang]}.`,
   ]);
 }
