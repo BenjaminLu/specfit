@@ -38,7 +38,7 @@ import { applyRound, cliName, defaultConfig, installCleanup, loadConfig, readWor
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { groupChanges } from './export/changes.ts';
-import { EXPORT_KINDS, exportText, isExportKind, writeExports } from './export/index.ts';
+import { EXPORT_KINDS, ExportPathError, exportText, isExportKind, writeExports } from './export/index.ts';
 import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
@@ -138,6 +138,15 @@ const nonEmptyText = (v: unknown, field: string): string => {
   if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `${field} must be a non-empty string`);
   return v;
 };
+
+/** A path segment, decoded; a malformed escape (`%zz`) names nothing here, so 404. */
+function segment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new HttpError(404, 'not found');
+  }
+}
 
 /** A target is one token of the marker's space-separated, double-quoted `target` attribute. */
 function targets(v: unknown): string[] {
@@ -669,14 +678,14 @@ export function startServer(opts: { root: string; name: string; port?: number })
     [/^\/api\/comments\/([^/]+)$/, {
       PATCH: async (req, m) => {
         const text = nonEmptyText((await body(req)).text, 'text');
-        const id = decodeURIComponent(m[1]!);
+        const id = segment(m[1]!);
         if (!store.read().doc.comments.some(c => c.id === id)) throw new HttpError(404, `no comment ${id}`);
         notInRound(id, 'edit');
         store.updateComment(id, text);
         return json({ version: changed() });
       },
       DELETE: (_, m) => {
-        const id = decodeURIComponent(m[1]!);
+        const id = segment(m[1]!);
         if (!store.read().doc.comments.some(c => c.id === id)) throw new HttpError(404, `no comment ${id}`);
         notInRound(id, 'delete');
         store.deleteComment(id);
@@ -696,7 +705,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
     [/^\/api\/prose\/([^/]+)$/, { POST: async (req, m) => {
       const text = (await body(req)).text;
       if (typeof text !== 'string') throw new HttpError(400, 'text must be a string');
-      const id = decodeURIComponent(m[1]!);
+      const id = segment(m[1]!);
       notDuringRound('edit the text');
       const cur = store.read();
       store.writeMd(editProse(cur.doc, id, text), `edit ${id}`, { expectHash: cur.hash });
@@ -721,11 +730,17 @@ export function startServer(opts: { root: string; name: string; port?: number })
       if (!Array.isArray(kinds) || !kinds.every(k => typeof k === 'string' && isExportKind(k))) {
         throw new HttpError(400, `kinds must be a list of ${EXPORT_KINDS.join(', ')}`);
       }
-      const paths = writeExports(store, kinds, { lang: config().lang, delta: b.delta === true, comments: b.comments === true });
+      let paths: string[];
+      try {
+        paths = writeExports(store, kinds, { lang: config().lang, delta: b.delta === true, comments: b.comments === true });
+      } catch (e) {
+        if (e instanceof ExportPathError) throw new HttpError(409, e.message);
+        throw e;
+      }
       return json({ paths: paths.map(p => relative(opts.root, p).split(sep).join('/')), lastHandoff: store.lastHandoff() });
     } }],
     [/^\/api\/export\/([^/]+)$/, { GET: (req, m) => {
-      const kind = decodeURIComponent(m[1]!);
+      const kind = segment(m[1]!);
       if (!isExportKind(kind)) throw new HttpError(404, `no export ${kind}; there are ${EXPORT_KINDS.join(', ')}`);
       const q = new URL(req.url).searchParams;
       return json(exportText(store, kind, { lang: config().lang, delta: q.get('delta') === '1', comments: q.get('comments') === '1' }));

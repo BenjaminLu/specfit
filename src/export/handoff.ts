@@ -14,13 +14,13 @@
 
 import { createHash, createHmac } from 'node:crypto';
 import type { Lang } from '../agent.ts';
-import { checkDoc } from '../check.ts';
+import { checkDoc, type Issue } from '../check.ts';
 import { diffDocs } from '../diff.ts';
 import { targetOf } from '../ids.ts';
 import { isBlock, type ApiBlock, type ApiHeader, type ApiOp, type ApiParam, type ApiSignature, type Block, type Comment, type DesignDoc, type DocNode, type FlowBlock, type JsonSchema, type Prose, type SeqItem } from '../model.ts';
 import { exampleRequest, paramExample, signatureHeaderValue, stringToSignWith } from '../request.ts';
 import { sampleJson, typeText } from '../sample.ts';
-import { cleanBlock } from './clean.ts';
+import { cleanBlock, stripMarkers } from './clean.ts';
 import { changeLine, changeWord, commentHeading, labelOf, oneLine, type Change, type Round } from './changes.ts';
 import { words, type Words } from './i18n.ts';
 
@@ -140,7 +140,7 @@ export function criteria(doc: DesignDoc, lang: Lang = 'zh-TW'): Criterion[] {
             op: code(opKey(op)),
             id: op.id,
             code: r.code,
-            desc: r.desc ? T(` (${r.desc})`, `（${r.desc}）`) : '',
+            desc: r.desc ? Tf(' ({d})', '（{d}）', { d: r.desc }) : '',
           });
           if (params) text += Tf('; it takes {p}', '；接受 {p}', { p: params });
           C.push({ text: text + headers, targets: [t, rt], group: 'api' });
@@ -219,7 +219,7 @@ export function criteria(doc: DesignDoc, lang: Lang = 'zh-TW'): Criterion[] {
         C.push({
           text:
             Tf('Sequence step implemented: {a} → {b}: {l}', 'Sequence 步驟有對應實作：{a} → {b}：{l}', { a: name.get(it.from) ?? it.from, b: name.get(it.to) ?? it.to, l: it.label }) +
-            (it.note ? T(` (${it.note})`, `（${it.note}）`) : ''),
+            (it.note ? Tf(' ({n})', '（{n}）', { n: it.note }) : ''),
           targets: [targetOf('sequence', b.id, it.id)],
           group: 'sequence',
         });
@@ -236,7 +236,7 @@ export function criteria(doc: DesignDoc, lang: Lang = 'zh-TW'): Criterion[] {
       p.edges.forEach((eid, k) => {
         const e = edge.get(eid)!;
         const to = label.get(e.to) ?? e.to;
-        const arrow = e.label ? T(` →(${e.label})→ `, ` →（${e.label}）→ `) : ' → ';
+        const arrow = e.label ? Tf(' →({l})→ ', ' →（{l}）→ ', { l: e.label }) : ' → ';
         s += k === p.edges.length - 1 && p.back ? `${arrow}${Tf('back to {n}', '回到 {n}', { n: to })}` : `${arrow}${to}`;
       });
       C.push({
@@ -300,7 +300,7 @@ function proseSections(doc: DesignDoc): { why: DocNode[]; out: DocNode[]; used: 
 
 function proseText(nodes: DocNode[], shift: number): string {
   return nodes
-    .map(n => (isBlock(n) ? '' : n.type === 'h' ? `${'#'.repeat(Math.min(6, Math.max(1, (n.depth ?? 2) + shift)))} ${n.text}` : n.text))
+    .map(n => (isBlock(n) ? '' : n.type === 'h' ? `${'#'.repeat(Math.min(6, Math.max(1, (n.depth ?? 2) + shift)))} ${stripMarkers(n.text)}` : stripMarkers(n.text)))
     .filter(Boolean)
     .join('\n\n');
 }
@@ -343,7 +343,7 @@ function paramLine(p: ApiParam | ApiHeader, where: string, doc: DesignDoc, w: Wo
   const bits = [type, required === undefined ? '' : required ? w.T('required', '必填') : w.T('optional', '選填'), def !== undefined ? w.Tf('default {d}', '預設 {d}', { d: scalar(def) }) : ''].filter(Boolean);
   const ex = noExample ? undefined : 'in' in p ? paramExample(p, doc) : p.example !== undefined ? p.example : p.schema ? sampleJson(p.schema, doc).value : undefined;
   return (
-    `- ${where ? `${where} ` : ''}${code(p.name)}${bits.length ? w.T(` (${bits.join(', ')})`, `（${bits.join('，')}）`) : ''}` +
+    `- ${where ? `${where} ` : ''}${code(p.name)}${bits.length ? w.Tf(' ({b})', '（{b}）', { b: bits.join(w.T(', ', '，')) }) : ''}` +
     (p.description ? `${w.T(': ', '：')}${oneLine(p.description)}` : '') +
     (ex !== undefined ? w.Tf('. Example: {e}', '。例：{e}', { e: code(scalar(ex)) }) : '')
   );
@@ -450,21 +450,39 @@ function signingDetails(api: ApiBlock, sig: ApiSignature, doc: DesignDoc, w: Wor
 
 // ---------------------------------------------------------------- limits
 
-function unresolved(doc: DesignDoc): Comment[] {
-  return doc.comments.filter(c => c.status !== 'applied');
+/** What keeps the design from being settled: open comments and open consistency issues. */
+interface Unsettled {
+  open: Comment[];
+  issues: Issue[];
 }
+
+function unsettled(doc: DesignDoc): Unsettled {
+  return { open: doc.comments.filter(c => c.status !== 'applied'), issues: checkDoc(doc).filter(i => !i.placeholderFor) };
+}
+
+const isUnsettled = (u: Unsettled) => u.open.length > 0 || u.issues.length > 0;
 
 function settledLine(w: Words) {
   return w.T('⚠ Design not fully settled', '⚠ 設計未完全確定');
 }
 
-function limitLines(doc: DesignDoc, w: Words): string[] {
+/** The warning under the title: both counts, and where to read on. */
+function warnLine(u: Unsettled, w: Words): string {
+  const parts = [
+    u.open.length ? w.Tf('{n} unresolved comment(s)', '{n} 則未解決的評論', { n: u.open.length }) : '',
+    u.issues.length ? w.Tf('{n} inconsistency(ies) between the views', '{n} 處視圖之間不一致', { n: u.issues.length }) : '',
+  ].filter(Boolean);
+  return `> ${settledLine(w)}${w.Tf(': {p}; see "Known limits and unresolved comments".', '：還有 {p}，見「已知限制與未解決的評論」。', { p: parts.join(w.T(' and ', '、')) })}`;
+}
+
+function limitLines(doc: DesignDoc, u: Unsettled, w: Words): string[] {
   const { T, Tf } = w;
   const colon = T(': ', '：');
-  const open = unresolved(doc);
+  const { open, issues } = u;
   const L: string[] = [];
+  if (isUnsettled(u)) L.push(settledLine(w), '');
   if (open.length) {
-    L.push(settledLine(w), '', `### ${T('Unresolved comments', '未解決的評論')}`, '');
+    L.push(`### ${T('Unresolved comments', '未解決的評論')}`, '');
     for (const c of open) {
       const on = c.target.length ? c.target.map(t => labelOf(t, w, doc)).join(T('; ', '；')) : T('not attached to an element', '還沒掛到元素上');
       L.push(`- ${c.id}${c.status === 'applying' ? T(' (being applied)', '（套用中）') : ''}${T(' on ', '，對象 ')}${on}${colon}${oneLine(c.text)}`);
@@ -472,7 +490,6 @@ function limitLines(doc: DesignDoc, w: Words): string[] {
     }
     L.push('');
   }
-  const issues = checkDoc(doc).filter(i => !i.placeholderFor);
   if (issues.length) {
     L.push(`### ${T('Inconsistencies between the views', '視圖之間不一致的地方')}`, '');
     for (const i of issues) L.push(`- ${labelOf(i.target, w, doc)}${colon}${T(i.message.en, i.message.zhTW)}`);
@@ -510,7 +527,7 @@ const tidy = (L: string[]) => `${L.join('\n').replace(/\n{3,}/g, '\n\n').replace
 export function handoffFull(doc: DesignDoc, ctx: HandoffCtx): string {
   const w = words(ctx.lang);
   const { T, Tf } = w;
-  const open = unresolved(doc);
+  const u = unsettled(doc);
   const { why, out, used } = proseSections(doc);
   const title = doc.title || ctx.name;
   const L = [
@@ -522,9 +539,7 @@ export function handoffFull(doc: DesignDoc, ctx: HandoffCtx): string {
     )}`,
     `> ${Tf('Design: {p} · v{v}', '設計稿：{p} · v{v}', { p: code(`design/${ctx.name}/design.md`), v: ctx.version })}`,
   ];
-  if (open.length) {
-    L.push(`> ${settledLine(w)}${Tf(': {n} unresolved comment(s); see "Known limits and unresolved comments".', '：還有 {n} 則未解決的評論，見「已知限制與未解決的評論」。', { n: open.length })}`);
-  }
+  if (isUnsettled(u)) L.push(warnLine(u, w));
   L.push('', `## ${T('What to build and why', '要做什麼、為什麼')}`, '', proseText(why, 0) || T('(The design has no opening text.)', '（設計稿開頭沒有說明。）'), '');
   if (out.length) L.push(`## ${T('Out of scope', '範圍外')}`, '', proseText(out, 2), '');
 
@@ -545,7 +560,7 @@ export function handoffFull(doc: DesignDoc, ctx: HandoffCtx): string {
   L.push(`## ${T('Acceptance criteria', '驗收條件')}`, '');
   const crit = criteria(doc, w.lang);
   L.push(...(crit.length ? criteriaLines(crit, w) : [`- ${T('The design has no blocks to derive criteria from.', '設計裡沒有可以推出驗收條件的區塊。')}`, '']));
-  L.push(`## ${T('Known limits and unresolved comments', '已知限制與未解決的評論')}`, '', ...limitLines(doc, w));
+  L.push(`## ${T('Known limits and unresolved comments', '已知限制與未解決的評論')}`, '', ...limitLines(doc, u, w));
   L.push(...locationLines(ctx, w));
   return tidy(L);
 }
@@ -596,13 +611,13 @@ export function handoffDelta(doc: DesignDoc, base: DesignDoc, ctx: DeltaCtx): st
   }
 
   if (!net.size && !extra.size) {
-    const open = unresolved(doc);
+    const u = unsettled(doc);
     return tidy([
       `# ${Tf('Handoff (changes only): {t} v{a} → v{b}', '派工（增量）：{t} v{a} → v{b}', { t: title, a: ctx.baseVersion, b: ctx.version })}`,
       '',
       Tf('No changes since v{a}. The design is at v{b}.', '自 v{a} 以來沒有改動。設計目前是 v{b}。', { a: ctx.baseVersion, b: ctx.version }),
       '',
-      ...(open.length ? [`## ${T('Known limits and unresolved comments', '已知限制與未解決的評論')}`, '', ...limitLines(doc, w)] : []),
+      ...(isUnsettled(u) ? [warnLine(u, w), '', `## ${T('Known limits and unresolved comments', '已知限制與未解決的評論')}`, '', ...limitLines(doc, u, w)] : []),
       ...locationLines(ctx, w),
     ]);
   }
@@ -662,7 +677,7 @@ export function handoffDelta(doc: DesignDoc, base: DesignDoc, ctx: DeltaCtx): st
   const findComment = (id: string) =>
     doc.comments.find(c => c.id === id) ?? rounds.flatMap(r => [...r.after.comments, ...r.before.comments]).find(c => c.id === id) ?? base.comments.find(c => c.id === id);
 
-  const open = unresolved(doc);
+  const u = unsettled(doc);
   const L = [
     `# ${Tf('Handoff (changes only): {t} v{a} → v{b}', '派工（增量）：{t} v{a} → v{b}', { t: title, a: ctx.baseVersion, b: ctx.version })}`,
     '',
@@ -673,7 +688,7 @@ export function handoffDelta(doc: DesignDoc, base: DesignDoc, ctx: DeltaCtx): st
     )}`,
     `> ${Tf('Design: {p} · v{v}', '設計稿：{p} · v{v}', { p: code(`design/${ctx.name}/design.md`), v: ctx.version })}`,
   ];
-  if (open.length) L.push(`> ${settledLine(w)}${Tf(': {n} unresolved comment(s).', '：還有 {n} 則未解決的評論。', { n: open.length })}`);
+  if (isUnsettled(u)) L.push(warnLine(u, w));
   L.push('', `## ${T('What changed, by comment', '改了什麼（依評論分組）')}`, '');
   for (const g of [...groups.values()].sort((a, b) => a.order - b.order)) {
     L.push(`### ${g.src ? commentHeading(findComment(g.src), g.src, w) : T('Changes no comment asked for', '沒有對應評論的改動')}`, '', ...g.lines, '');
@@ -695,10 +710,10 @@ export function handoffDelta(doc: DesignDoc, base: DesignDoc, ctx: DeltaCtx): st
   L.push(`## ${T('Changed blocks, as they are now', '改動後的區塊原文（只列有變的）')}`, '');
   for (const b of shown) L.push(blockText(b, w), '');
   for (const k of gone) L.push(`- ${Tf('Block {k} was removed.', '區塊 {k} 已刪除。', { k: code(k) })}`, '');
-  if (prose.length) L.push(`### ${T('Changed text', '改動的正文')}`, '', ...prose.flatMap(p => [p.text.split('\n').map(l => `> ${l}`).join('\n'), '']));
+  if (prose.length) L.push(`### ${T('Changed text', '改動的正文')}`, '', ...prose.flatMap(p => [stripMarkers(p.text).split('\n').map(l => `> ${l}`).join('\n'), '']));
   if (!shown.length && !gone.length && !prose.length) L.push(`- ${T('No block changed.', '沒有區塊改動。')}`, '');
 
-  L.push(`## ${T('Known limits and unresolved comments', '已知限制與未解決的評論')}`, '', ...limitLines(doc, w));
+  L.push(`## ${T('Known limits and unresolved comments', '已知限制與未解決的評論')}`, '', ...limitLines(doc, u, w));
   L.push(...locationLines(ctx, w));
   return tidy(L);
 }

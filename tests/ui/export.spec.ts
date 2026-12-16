@@ -33,6 +33,11 @@ test('the export modal lists the v1 exports, copies the handoff and writes them 
   await page.locator('.toggle').click();
   await expect(page.locator('#expFile')).toHaveText('design-with-comments.md');
 
+  // A Mermaid block, without its id lines.
+  await page.locator('[data-exp="sequence:booking"]').click();
+  await expect(text(page)).toHaveValue(/^sequenceDiagram\n/);
+  expect(await text(page).inputValue()).not.toContain('@id');
+
   await page.locator('[data-exp="openapi"]').click();
   await expect(text(page)).toHaveValue(/^openapi: 3\.1\.0/);
 

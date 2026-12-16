@@ -3,7 +3,7 @@
 // the cursor), so the captain can undo any of them.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
@@ -50,7 +50,14 @@ export const storeWrote = (path: string, hash: string) => lastWrite.get(resolve(
 /** Writes through a temp file and records the write, so an agent round does not take it for the agent's. */
 export function atomicWrite(path: string, text: string): void {
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
+  // A fresh file: a tmp path planted as a symlink is removed, never followed.
+  rmSync(tmp, { force: true });
+  const fd = openSync(tmp, 'wx');
+  try {
+    writeSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
   lastWrite.set(resolve(path), sha(text));
   renameSync(tmp, path);
 }

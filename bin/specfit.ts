@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { DEFAULT_PORT, isDesignName, startServer } from '../src/server.ts';
+import { takeRoundLock } from '../src/round-lock.ts';
 import { DesignStore } from '../src/store.ts';
 
 const USAGE = `usage: specfit [name] [--port N] [--no-open]
@@ -103,7 +104,18 @@ if (!isDesignName(name)) die(`"${name}" is not a design name: use letters, digit
 
 if (exporting) {
   if (!existsSync(join(designRoot, name, 'design.md'))) die(`no design/${name}/design.md`);
-  const paths = writeExports(new DesignStore(join(designRoot, name)), opts.kinds, { delta: opts.delta, comments: opts.comments });
+  const dir = join(designRoot, name);
+  // A round in another process (the page) would take these files for the agent's and fail.
+  const lock = takeRoundLock(dir);
+  if (!lock.ok) die(`a round is running; export when it ends (pid ${lock.holder.pid} holds design/${name}/.round.lock)`);
+  let paths: string[];
+  try {
+    paths = writeExports(new DesignStore(dir), opts.kinds, { delta: opts.delta, comments: opts.comments });
+  } catch (e) {
+    lock.release();
+    die(e instanceof Error ? e.message : String(e));
+  }
+  lock.release();
   for (const p of paths) console.log(relative(root, p));
   process.exit(0);
 }

@@ -1,20 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { criteria, handoffFull } from '../src/export/handoff.ts';
 import { cleanDesign } from '../src/export/clean.ts';
 import { dbmlText } from '../src/export/dbml.ts';
-import { EXPORT_KINDS, exportText, writeExports } from '../src/export/index.ts';
+import { EXPORT_KINDS, ExportPathError, exportText, writeExports } from '../src/export/index.ts';
 import { openapiText } from '../src/export/openapi.ts';
 import { isBlock, type ApiBlock } from '../src/model.ts';
 import { formatComment, formatQuestion, parseDoc } from '../src/parse/doc.ts';
 import { exampleRequest, hmacHex, stringToSign } from '../src/request.ts';
-import { DesignStore } from '../src/store.ts';
+import { ROUND_LOCK } from '../src/round-lock.ts';
+import { atomicWrite, DesignStore } from '../src/store.ts';
 
 const fixture = readFileSync(join(import.meta.dir, '../fixtures/coffee/design.md'), 'utf8');
+/** The fixture without its one inconsistency (m2 calls GET /classes/{id}/seats, which the API lacks). */
+const consistent = fixture.replace('  %% @api GET /classes/{id}/seats\n', '');
 const bin = join(import.meta.dir, '../bin/specfit.ts');
 
 let root: string;
@@ -156,7 +159,8 @@ describe('handoff full', () => {
     expect(count(h, '```yaml\nopenapi: 3.1.0')).toBe(1);
     expect(h).not.toContain('@id');
     expect(h).toContain('- [ ] `POST /bookings`');
-    expect(h).not.toContain('⚠ 設計未完全確定');
+    // The fixture's own inconsistency (m2) leaves the design unsettled.
+    expect(h).toContain('> ⚠ 設計未完全確定：還有 1 處視圖之間不一致，見「已知限制與未解決的評論」。');
     expect(h).not.toMatch(/specfit|claude|codex/i);
     // What the captain added during design: params, response headers, signing, real examples.
     expect(h).toContain('- query `limit`（integer，選填，預設 20）：最多幾筆。例：`20`');
@@ -179,16 +183,29 @@ describe('handoff full', () => {
     expect(section(h, '設計稿位置與版本')).toContain('版本：v4');
   });
 
-  test('⚠ 設計未完全確定 appears exactly when comments are open, with each one and its question', () => {
-    const open = fixture + '\n' + comment('c1', 'sequence:booking#m4', '滿了要回 409') + '\n' + formatQuestion({ id: 'q1', for: 'c1', target: ['sequence:booking#m4'], text: '回 409 還是 422？' }) + '\n' + comment('c2', '', '整體再簡單一點') + '\n';
+  test('⚠ 設計未完全確定 appears exactly when comments or consistency issues are open, with each one and its question', () => {
+    expect(consistent).not.toBe(fixture);
+    expect(handoffFull(parseDoc(consistent), { name: 'coffee', version: 5 })).not.toContain('⚠');
+    const open = consistent + '\n' + comment('c1', 'sequence:booking#m4', '滿了要回 409') + '\n' + formatQuestion({ id: 'q1', for: 'c1', target: ['sequence:booking#m4'], text: '回 409 還是 422？' }) + '\n' + comment('c2', '', '整體再簡單一點') + '\n';
     const h = handoffFull(parseDoc(open), { name: 'coffee', version: 5 });
     expect(h).toContain('⚠ 設計未完全確定');
     const limits = section(h, '已知限制與未解決的評論');
     expect(limits).toContain('- c1，對象 App → Booking API: POST /bookings（`sequence:booking#m4`）：滿了要回 409');
     expect(limits).toContain('  - 反問：回 409 還是 422？');
     expect(limits).toContain('- c2，對象 還沒掛到元素上：整體再簡單一點');
+    expect(h).toContain('> ⚠ 設計未完全確定：還有 2 則未解決的評論，見「已知限制與未解決的評論」。');
     const applied = open.replace(/status=open/g, 'status=applied');
     expect(handoffFull(parseDoc(applied), { name: 'coffee', version: 5 })).not.toContain('⚠ 設計未完全確定');
+  });
+
+  test('⚠ 設計未完全確定 also appears with no comment at all when the views disagree, and states both counts', () => {
+    const h = handoffFull(parseDoc(fixture), { name: 'coffee', version: 1 });
+    expect(h).toContain('> ⚠ 設計未完全確定：還有 1 處視圖之間不一致');
+    expect(section(h, '已知限制與未解決的評論')).toStartWith('## 已知限制與未解決的評論\n\n⚠ 設計未完全確定\n\n### 視圖之間不一致的地方');
+    const both = handoffFull(parseDoc(fixture + '\n' + comment('c1', '', 'x') + '\n'), { name: 'coffee', version: 1 });
+    expect(both).toContain('> ⚠ 設計未完全確定：還有 1 則未解決的評論、1 處視圖之間不一致，見「已知限制與未解決的評論」。');
+    const en = handoffFull(parseDoc(fixture), { name: 'coffee', version: 1, lang: 'en' });
+    expect(en).toContain('> ⚠ Design not fully settled: 1 inconsistency(ies) between the views; see');
   });
 
   test('the words follow the configured language; the design text is never converted', () => {
@@ -198,6 +215,16 @@ describe('handoff full', () => {
     const cn = handoffFull(parseDoc(fixture), { name: 'coffee', version: 1, lang: 'zh-CN' });
     expect(cn).toContain('## 验收条件');
     expect(cn).toContain('讓想學手沖咖啡的人');
+    // Design text that sits inside the words is put in after the conversion.
+    expect(cn).toContain('成功回 200（近期課程列表）');
+    expect(cn).not.toContain('近期课程列表');
+    expect(cn).toContain('預約已建立');
+    expect(cn).not.toContain('预约已建立');
+    const branchy = consistent.replace('  submit --> done\n', '  submit --> done\n  submit -->|名額已滿| full{{顯示額滿}}\n  full --> pick\n').replace('  app->>user: 顯示預約確認\n', '  app->>user: 顯示預約確認\n  Note over app: 預約後寄確認信\n');
+    const cn2 = handoffFull(parseDoc(branchy), { name: 'coffee', version: 1, lang: 'zh-CN' });
+    expect(cn2).toContain('→（名額已滿）→');
+    expect(cn2).toContain('（預約後寄確認信）');
+    expect(cn2).toContain('（beginner | advanced，选填）');
   });
 });
 
@@ -230,6 +257,8 @@ describe('through the store', () => {
     writeExports(store, ['handoff']);
     expect(store.lastHandoff()).toBe(v + 1);
     expect(exportText(store, 'handoff', { delta: true }).text).toContain(`自 v${v + 1} 以來沒有改動`);
+    // Nothing changed, but the views still disagree: the known limits come along.
+    expect(section(exportText(store, 'handoff', { delta: true }).text, '已知限制與未解決的評論')).toContain('API 檢視裡沒有 GET /classes/{id}/seats');
     expect(exportText(store, 'handoff', { delta: true, lang: 'en' }).text).toContain(`No changes since v${v + 1}`);
   });
 
@@ -260,7 +289,7 @@ describe('through the store', () => {
     expect(blocks).toContain('```mermaid\nsequenceDiagram');
     expect(blocks).not.toContain('```dbml');
     expect(blocks).not.toContain('flowchart');
-    expect(d).not.toContain('⚠ 設計未完全確定');
+    expect(d).toContain('> ⚠ 設計未完全確定：還有 1 處視圖之間不一致');
     expect(d).not.toMatch(/specfit|claude|codex/i);
   });
 
@@ -409,5 +438,134 @@ describe('during an apply round', () => {
     } finally {
       delete process.env.FAKE_AGENT;
     }
+  });
+});
+
+describe('review fixes', () => {
+  test('a marker the parser left inside a paragraph is stripped from the clean export and the handoff', () => {
+    const inline = fixture.replace(
+      '每堂課記錄標題、開課時間與名額；',
+      `每堂課記錄標題、開課時間與名額；${comment('c9', 'erd:core#classes', '名額要能改')}`,
+    );
+    const doc = parseDoc(inline);
+    expect(doc.comments).toEqual([]);
+    expect(doc.nodes.some(n => !isBlock(n) && n.text.includes('@sf-comment'))).toBe(true);
+    const clean = cleanDesign(doc);
+    expect(clean).not.toContain('@sf-');
+    expect(clean).toContain('每堂課記錄標題、開課時間與名額；每筆預約');
+    expect(handoffFull(doc, { name: 'coffee', version: 1 })).not.toContain('@sf-');
+    expect(cleanDesign(doc, { keepComments: true })).toContain('@sf-comment id=c9');
+  });
+
+  test('a symlinked export/ is refused, and nothing is written where it points', async () => {
+    const outside = join(root, 'outside');
+    mkdirSync(outside);
+    symlinkSync('../../outside', join(dir, 'export'));
+    const store = new DesignStore(dir);
+    expect(() => writeExports(store)).toThrow(ExportPathError);
+    expect(readdirSync(outside)).toEqual([]);
+    expect(store.lastHandoff()).toBe(null);
+    const { startServer } = await import('../src/server.ts');
+    const server = startServer({ root, name: 'coffee', port: 0 });
+    try {
+      const r = await fetch(server.url + '/api/export/write', { method: 'POST', headers: { 'content-type': 'application/json', origin: server.url }, body: '{}' });
+      expect(r.status).toBe(409);
+      expect(((await r.json()) as { error: string }).error).toContain('design/coffee/export is not a folder inside the design');
+    } finally {
+      await server.stop();
+    }
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  test('atomicWrite does not follow a tmp path planted as a symlink', () => {
+    const victim = join(root, 'victim.txt');
+    writeFileSync(victim, 'untouched\n');
+    const target = join(dir, 'export-note.md');
+    symlinkSync(victim, `${target}.${process.pid}.tmp`);
+    atomicWrite(target, 'written\n');
+    expect(readFileSync(victim, 'utf8')).toBe('untouched\n');
+    expect(readFileSync(target, 'utf8')).toBe('written\n');
+    expect(lstatSync(target).isSymbolicLink()).toBe(false);
+  });
+
+  test('a malformed %-escape in a path is 404, not 500', async () => {
+    const { startServer } = await import('../src/server.ts');
+    const server = startServer({ root, name: 'coffee', port: 0 });
+    try {
+      const call = (method: string, p: string, body?: unknown) =>
+        fetch(server.url + p, { method, headers: { 'content-type': 'application/json', origin: server.url }, body: body === undefined ? undefined : JSON.stringify(body) });
+      expect((await call('GET', '/api/export/%zz')).status).toBe(404);
+      expect((await call('PATCH', '/api/comments/%zz', { text: 'x' })).status).toBe(404);
+      expect((await call('DELETE', '/api/comments/%zz')).status).toBe(404);
+      expect((await call('POST', '/api/prose/%zz', { text: 'x' })).status).toBe(404);
+    } finally {
+      await server.stop();
+    }
+  });
+});
+
+describe('the round lock across processes', () => {
+  const cliExport = async () => {
+    const p = Bun.spawn([process.execPath, bin, 'export', 'coffee'], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+    const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    return { code, out, err };
+  };
+  const deadPid = async () => {
+    const p = Bun.spawn([process.execPath, '-e', '0']);
+    await p.exited;
+    return p.pid;
+  };
+
+  test('a command-line export while a round runs is refused, and the round succeeds', async () => {
+    const { applyRound } = await import('../src/agent.ts');
+    const store = new DesignStore(dir);
+    store.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    process.env.FAKE_AGENT = 'comment-meanwhile';
+    process.env.FAKE_WAIT = '2500';
+    try {
+      const round = applyRound(store, { agent: { command: [process.execPath, join(import.meta.dir, 'fake-agent.ts')], loginHint: 'fake login' }, lang: 'zh-TW' }, { timeoutMs: 15_000 });
+      const t0 = Date.now();
+      while (!existsSync(join(dir, ROUND_LOCK)) && Date.now() - t0 < 2000) await Bun.sleep(10);
+      expect(existsSync(join(dir, ROUND_LOCK))).toBe(true);
+      const x = await cliExport();
+      expect(x.code).not.toBe(0);
+      expect(x.err).toContain('a round is running; export when it ends');
+      expect(existsSync(join(dir, 'export'))).toBe(false);
+      const r = await round;
+      if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+      expect(existsSync(join(dir, ROUND_LOCK))).toBe(false);
+    } finally {
+      delete process.env.FAKE_AGENT;
+      delete process.env.FAKE_WAIT;
+    }
+  }, 20_000);
+
+  test('a lock held by a live process keeps a round from starting: busy, design.md unchanged', async () => {
+    const { applyRound } = await import('../src/agent.ts');
+    const store = new DesignStore(dir);
+    store.addComment(['sequence:booking#m4'], '改一下');
+    const before = md();
+    const holder = Bun.spawn(['sleep', '30']);
+    try {
+      writeFileSync(join(dir, ROUND_LOCK), JSON.stringify({ pid: holder.pid, at: '2026-12-16T10:00:00Z' }));
+      process.env.FAKE_AGENT = 'happy';
+      const r = await applyRound(store, { agent: { command: [process.execPath, join(import.meta.dir, 'fake-agent.ts')], loginHint: 'fake login' }, lang: 'zh-TW' }, { timeoutMs: 10_000 });
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.reason).toBe('busy');
+      expect(md()).toBe(before);
+      expect(existsSync(join(dir, ROUND_LOCK))).toBe(true);
+    } finally {
+      delete process.env.FAKE_AGENT;
+      holder.kill();
+    }
+  });
+
+  test('a lock left by a dead process is stale: the export takes it over and proceeds', async () => {
+    writeFileSync(join(dir, ROUND_LOCK), JSON.stringify({ pid: await deadPid(), at: '2026-12-16T10:00:00Z' }));
+    const x = await cliExport();
+    expect(x.err).toBe('');
+    expect(x.code).toBe(0);
+    expect(existsSync(join(dir, 'export', 'handoff.md'))).toBe(true);
+    expect(existsSync(join(dir, ROUND_LOCK))).toBe(false);
   });
 });

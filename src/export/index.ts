@@ -5,7 +5,7 @@
 // handoff.md records that version as handed off; the next "changes only" handoff
 // starts from it.
 
-import { mkdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { loadConfig, type Lang } from '../agent.ts';
 import type { DesignDoc } from '../model.ts';
@@ -90,6 +90,31 @@ export function exportText(store: DesignStore, kind: ExportKind, opts: ExportOpt
   return render(store, snapshot(store), kind, opts);
 }
 
+export class ExportPathError extends Error {}
+
+/**
+ * design/<name>/export/, made if missing. It must be a real folder inside the design:
+ * a symlink there (which an agent could plant) would send the files elsewhere.
+ */
+function exportDir(store: DesignStore): string {
+  const dir = join(store.dir, 'export');
+  const refuse = () => new ExportPathError(`design/${basename(store.dir)}/export is not a folder inside the design (a symlink?); remove it and export again`);
+  const st = lstatOrNull(dir);
+  if (!st) mkdirSync(dir);
+  else if (st.isSymbolicLink() || !st.isDirectory()) throw refuse();
+  const real = realpathSync(dir);
+  if (real !== join(realpathSync(store.dir), 'export')) throw refuse();
+  return dir;
+}
+
+const lstatOrNull = (p: string) => {
+  try {
+    return lstatSync(p);
+  } catch {
+    return null;
+  }
+};
+
 /**
  * Writes the exports to design/<name>/export/ and returns their paths. handoff
  * always writes the full handoff.md, plus handoff-delta.md with `delta`; design
@@ -98,8 +123,7 @@ export function exportText(store: DesignStore, kind: ExportKind, opts: ExportOpt
  */
 export function writeExports(store: DesignStore, kinds: readonly ExportKind[] = EXPORT_KINDS, opts: ExportOpts = {}): string[] {
   const s = snapshot(store);
-  const dir = join(store.dir, 'export');
-  mkdirSync(dir, { recursive: true });
+  const dir = exportDir(store);
   const paths: string[] = [];
   const put = (x: Exported) => {
     if (!x.text) return;

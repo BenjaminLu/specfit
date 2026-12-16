@@ -198,6 +198,8 @@ export function failureHTML(e: RoundFailure, kind: 'apply' | 'chat' = 'apply'): 
       return Tf('The agent took too long and was stopped; design.md is unchanged. {d}', 'agent 太久沒做完，已經停掉，design.md 沒變。{d}', { d });
     case 'contract':
       return Tf('The agent did not follow the rules, so the round was undone; design.md is unchanged. {d}', 'agent 沒照規則改，這一輪退回了，design.md 沒變。{d}', { d });
+    case 'busy':
+      return Tf('Another Specfit process was using this design, so the round did not start; design.md is unchanged. {d}', '另一個 Specfit 程序正在用這份設計，這一輪沒有開始，design.md 沒變。{d}', { d });
     case 'agent':
       return Tf('The agent stopped with an error; design.md is unchanged. {d}', 'agent 中途出錯，design.md 沒變。{d}', { d });
     default:

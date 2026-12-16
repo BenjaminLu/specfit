@@ -3,8 +3,9 @@
 // design/<name>/export/. The handoff prompt, the clean design.md, openapi.yaml,
 // schema.dbml and the change summary come from the server (GET /api/export/:kind),
 // so what is copied here is byte for byte what is written there. Each Mermaid block
-// can be copied as written.
+// can be copied too, without its `%% @id` lines.
 
+import { cleanMermaid } from '../src/export/clean-mermaid.ts';
 import type { Exported, ExportKind } from '../src/export/index.ts';
 import { isBlock, type Block } from '../src/model.ts';
 import { closePopover } from './comment-mode.ts';
@@ -49,7 +50,7 @@ function entries(): Entry[] {
     const d = MMD[b.kind];
     if (!d) continue;
     const many = blocks.filter(x => x.kind === b.kind).length > 1;
-    list.push({ id: `${b.kind}:${b.id}`, fn: `${many ? `${b.kind}-${b.id}` : b.kind}.mmd`, fi: 'MMD', d: d(), text: b.raw });
+    list.push({ id: `${b.kind}:${b.id}`, fn: `${many ? `${b.kind}-${b.id}` : b.kind}.mmd`, fi: 'MMD', d: d(), text: cleanMermaid(b.raw) });
   }
   return list;
 }

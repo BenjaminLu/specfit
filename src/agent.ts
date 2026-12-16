@@ -23,6 +23,7 @@ import { diffDocs } from './diff.ts';
 import { assignIds, targetsOf } from './ids.ts';
 import { isBlock, type Comment, type DesignDoc, type Part, type Question } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
+import { takeRoundLock } from './round-lock.ts';
 import { DesignStore, insertComment, removeComment, StaleError, storeWrote } from './store.ts';
 
 export type Lang = 'zh-TW' | 'zh-CN' | 'en';
@@ -453,7 +454,7 @@ export type ApplyResult = (
       /** Blocks the agent left unparseable: kept, and reported here. */
       errors: string[];
     }
-  | { ok: false; reason: 'stale' | 'contract' | 'agent' | 'timeout' | 'notLoggedIn' | 'missingCli'; detail: string }
+  | { ok: false; reason: 'stale' | 'contract' | 'agent' | 'timeout' | 'notLoggedIn' | 'missingCli' | 'busy'; detail: string }
 ) & { timing: { firstByteMs: number | null; firstLineMs: number | null; totalMs: number } };
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -539,6 +540,9 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
   const fail = (reason: FailReason, detail: string) => ({ ok: false as const, reason, detail, timing: timing() });
 
   if (running.has(store.dir)) throw new Error(`a round is already running in ${store.dir}`);
+  // Another process (a `specfit export` from a shell) may hold the design: its writes would look like the agent's.
+  const lock = takeRoundLock(store.dir);
+  if (!lock.ok) return fail('busy', `another Specfit process (pid ${lock.holder.pid}) is using this design; design.md is unchanged. Try again when it ends`);
   running.add(store.dir);
   const applyDir = join(store.dir, APPLY_DIR);
   const work = join(applyDir, WORKING_FILE);
@@ -618,6 +622,7 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     rmSync(applyDir, { recursive: true, force: true });
     liveDirs.delete(applyDir);
     running.delete(store.dir);
+    lock.release();
   }
 }
 
