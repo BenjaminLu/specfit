@@ -40,7 +40,7 @@ Terms:
 
 ## 3. Constraints
 
-- C1 Runs locally: a local server plus a browser page. All files live in `design/` in the user's repo (or any folder).
+- C1 Runs locally: a local server plus a browser page. All files live in the user's own Specfit folder, `~/Specfit` by default, outside any repo (see 5.13).
 - C2 Does not handle credentials: the tool stores no API keys. Agent calls go through the CLI the user is already logged in to.
 - C3 Deterministic rendering: the same design always draws the same set of diagrams. The LLM only edits text and structured blocks.
 - C4 Visuals: follow open-slide's restrained style. One focus at a time, color used only to show state (added / changed / inconsistent / has comments), and both light and dark are required.
@@ -192,6 +192,20 @@ Captain 2026-12-16: "1 and 2 are fine." Pick a scenario and press play to see wh
 - Where scenarios come from: the captain writes them by hand, or leaves a comment asking the agent to draft one (for example, "add a scenario where two people grab the last spot at the same time"), and the agent writes the scenario block into the design through the apply flow.
 - v1 supports only steps that run in order. "Two people at the same time" is expressed with `actor: A / B` on the steps to mark the interleaving; there is no real concurrent simulation.
 - Handoff: each scenario becomes one acceptance criterion ("Scenario 'last spot' works end to end: …") with its steps and data, usable directly as a test case.
+
+### 5.13 Where designs live
+
+Captain 2026-12-16: "Can it have its own deck, like open-slide, to hold these local spec materials? Don't stuff them into every repo and into version control." This replaces `design/` in the repo as the default; where other sections say `design/<name>/`, read `~/Specfit/<name>/`.
+
+- One folder per design: `~/Specfit/<name>/` with `design.md`, `source/` (the imported original and materials), `export/`, `.history/`, `.chat/` and `.discuss/`. Shared settings are in `~/Specfit/specfit.json`.
+- `specfit` with no name opens a home page from any directory: every design, when it last changed, its open comments, and New / Import. `specfit <name>` opens one directly.
+- The location can be changed (a setting, or `SPECFIT_HOME`). `--here` keeps a design in the current project's `design/` for those who want it in version control.
+- Undo and versions do not depend on git: they are Specfit's own snapshots.
+- A design can link to a repo by path, read-only, so import can derive the ER and API from existing code. The link is stored on this machine and never exported.
+- The handoff prompt is already self-contained. It gives the design's absolute path for an agent on the same machine, instead of assuming the same repo.
+- The agent may write only inside the one design's folder.
+- Nothing backs this folder up. The home page says so once; syncing the folder is up to the user.
+- Until this is built, running the current build from `~/Specfit` works, with files under `~/Specfit/design/<name>/`.
 
 ### 5.10 Relationship with Crew Studio (later, not in v1)
 

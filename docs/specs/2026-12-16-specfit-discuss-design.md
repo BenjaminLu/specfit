@@ -90,7 +90,7 @@ Q5  Two people take the last seat at once?   ◎ sequence:booking#m4
 
 ### 4.4 Storage
 
-`design/<name>/.discuss/<id>.jsonl`, on this machine only: git-ignored like `.chat/`, and never in `design.md`, exports or the handoff. A decision holds the question, the options, the answer (picked or typed), the targets, its status (decided / skipped / open) and the design version it was made against.
+`.discuss/<id>.jsonl` in the design's folder (`~/Specfit/<name>/`, see 5.13 of the Specfit design), on this machine only: with `--here` it is git-ignored like `.chat/`. It is never in `design.md`, exports or the handoff. A decision holds the question, the options, the answer (picked or typed), the targets, its status (decided / skipped / open) and the design version it was made against.
 
 ### 4.5 Turn into comments
 
@@ -121,6 +121,8 @@ Anthropic's Agent SDK documentation says third-party developers may not offer cl
 ## 7. Order
 
 After import (Task 7-lite) is committed, since it touches the same files, and before packaging (Task 9). It becomes part of v1.
+
+A clickable version with a scripted agent is in `prototype/design-loop.html` (the Discuss tab).
 
 ## 8. Left to the builder
 
