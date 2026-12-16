@@ -571,6 +571,31 @@ describe('discuss', () => {
     expect(existsSync(join(dir, '.discuss'))).toBe(false);
   });
 
+  test('the agent writes in the language of the page, unless a specfit.json sets one', async () => {
+    start([ask(q('A'), q('B')), says('It means this.'), failed('agent')]);
+    expect((await post('discuss/start', { scope: null, lang: 'fr' })).status).toBe(400);
+    expect(currentDiscussion(dir)).toBeNull();
+    await post('discuss/start', { scope: null, lang: 'en' });
+    await settled();
+    expect(fake.sent[0]).toContain('Write in English.');
+    await post('discuss/ask', { question: 'A', text: 'Why?', lang: 'zh-CN' });
+    await settled();
+    expect(fake.sent[1]).toContain('Write in Simplified Chinese');
+    await post('discuss/answers', { round: 1, answers: { A: { pick: 'a' } } }); // none sent: the last one holds
+    await settled();
+    expect(fake.sent[2]).toContain('Write in Simplified Chinese');
+    await post('discuss/retry', { lang: 'en' });
+    await settled();
+    expect(fake.sent[3]).toContain('Write in English.');
+    await post('discuss/drafts', { lang: 'zh-TW' });
+    await settled();
+    expect(fake.sent[4]).toContain('Write in Traditional Chinese');
+    writeFileSync(join(dir, 'specfit.json'), JSON.stringify({ lang: 'zh-CN' }));
+    await post('discuss/drafts', { lang: 'en' });
+    await settled();
+    expect(fake.sent[5]).toContain('Write in Simplified Chinese');
+  });
+
   test('the routes are the page\'s only, and need a discussion', async () => {
     start([]);
     const before = md();

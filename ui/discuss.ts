@@ -11,7 +11,7 @@ import type { DiscussState } from '../src/discuss/controller.ts';
 import type { Answer, Decision, Discussion } from '../src/discuss/log.ts';
 import { replyHTML } from './chat.ts';
 import { popOpen } from './comment-mode.ts';
-import { T, Tf } from './i18n.ts';
+import { getLang, T, Tf } from './i18n.ts';
 import { renderSide } from './side.ts';
 import { api, fullLabel, hooks, REG, S, SEEN, UI } from './state.ts';
 import { $, $$, esc, isEnter, toast } from './util.ts';
@@ -248,7 +248,7 @@ async function act(path: string, data?: Record<string, unknown>): Promise<boolea
   saidFrom = path === 'start' ? 0 : (before?.said.length ?? 0);
   renderSide();
   try {
-    const next = await api<DiscussState>('POST', `api/discuss/${path}`, data);
+    const next = await api<DiscussState>('POST', `api/discuss/${path}`, { ...data, lang: getLang() });
     sending = false;
     note = undone(before, next.discussion, path === 'reopen' ? (data!.id as string) : undefined);
     // The stream usually says so first, and may be further on by now.

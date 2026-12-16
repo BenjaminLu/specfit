@@ -7,7 +7,7 @@
 // Until `confirm` adds comments, nothing here writes design.md, and the round lock is
 // neither taken nor looked at: a discussion goes on while comments are applied.
 
-import { cliName, defaultConfig, skillText, type AgentConfig } from '../agent.ts';
+import { cliName, defaultConfig, skillText, writtenLang, type AgentConfig, type Lang } from '../agent.ts';
 import { checkDoc } from '../check.ts';
 import { HttpError } from '../http.ts';
 import { targetsOf } from '../ids.ts';
@@ -89,6 +89,8 @@ export function discussController(o: {
   let error: DiscussState['error'];
   let failed: Want | null = null;
   let closed = false;
+  /** The language of the page that asked last. */
+  let pageLang: Lang | undefined;
 
   const writable = () => !closed && o.intact();
   const state = (): DiscussState => {
@@ -161,7 +163,7 @@ export function discussController(o: {
   const compose = (t: Turn, l: Live): string => {
     const d = currentDiscussion(o.dir)!;
     const { doc, md, version } = o.store.read();
-    const { lang } = o.config();
+    const lang = writtenLang(o.dir) ?? pageLang ?? o.config().lang;
     t.version = version;
     const out: string[] = [];
     if (l.native === null) {
@@ -175,7 +177,7 @@ export function discussController(o: {
     } else if (t.want.t !== 'ask' || l.seen !== version || l.behind) {
       out.push(answersMessage(d, l.seen === version ? null : { md, version }, lang));
     }
-    if (t.want.t === 'ask') out.push(askedBack(t.want.id, t.want.text));
+    if (t.want.t === 'ask') out.push(askedBack(t.want.id, t.want.text, lang));
     if (t.want.t === 'reopen') out.push(reopened(t.want.id));
     if (t.want.t === 'drafts') out.push(WANTS_COMMENTS);
     return out.join('\n');
@@ -267,6 +269,13 @@ export function discussController(o: {
 
   return {
     state,
+
+    /** The page's language, sent with what starts a turn: the agent writes in it unless a specfit.json sets `lang`. */
+    speak(lang: unknown): void {
+      if (lang === undefined) return;
+      if (lang !== 'en' && lang !== 'zh-TW' && lang !== 'zh-CN') throw new HttpError(400, 'lang must be en, zh-TW or zh-CN');
+      pageLang = lang;
+    },
 
     install(): DiscussState {
       notBusy();

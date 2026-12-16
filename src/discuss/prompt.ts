@@ -93,7 +93,7 @@ export function firstMessage(
 }
 
 /** Added to a message: the person asks back about a question before answering it. */
-export const askedBack = (id: string, text: string) => `Before answering, the person asks about question ${id}: ${JSON.stringify(text)}`;
+export const askedBack = (id: string, text: string, lang: Lang) => `Before answering, the person asks about question ${id}: ${JSON.stringify(text)}\nWrite in ${LANG_NAME[lang]}.`;
 export const reopened = (id: string) => `The person reopened question ${id}.`;
 export const WANTS_COMMENTS = 'The person is done. Turn the decisions into comments now.';
 

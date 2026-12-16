@@ -56,6 +56,17 @@ test.describe('the order', () => {
   });
 });
 
+test.describe('Discuss follows the page', () => {
+  test.use({ locale: 'en-US' });
+  test('an English browser and no specfit.json: the questions come in English', async ({ page, app }) => {
+    await page.goto(app.url);
+    await page.locator('#btnExport').waitFor();
+    await page.keyboard.press('d');
+    await page.locator('[data-disc="start"]').click();
+    await expect(page.locator('.dq[data-q="race"]')).toContainText('Two people go for the last seat at once');
+  });
+});
+
 test.describe('only the page follows the browser', () => {
   test.use({ fixture: 'home', locale: 'en-US' });
   test('the agent language default stays zh-TW', async ({ page, app }) => {

@@ -882,8 +882,16 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     } }],
     [/^\/api\/discuss$/, { GET: () => json(discuss.state()) }],
     [/^\/api\/discuss\/confirm$/, { POST: async req => json(discuss.confirm(await body(req)), 201) }],
-    [/^\/api\/discuss\/(start|answers|ask|reopen)$/, { POST: async (req, m) => json(discuss[m[1] as 'start' | 'answers' | 'ask' | 'reopen'](await body(req)), 202) }],
-    [/^\/api\/discuss\/(install|drafts|stop|retry)$/, { POST: (_, m) => json(discuss[m[1] as 'install' | 'drafts' | 'stop' | 'retry'](), 202) }],
+    [/^\/api\/discuss\/(start|answers|ask|reopen)$/, { POST: async (req, m) => {
+      const b = await body(req);
+      discuss.speak(b.lang);
+      return json(discuss[m[1] as 'start' | 'answers' | 'ask' | 'reopen'](b), 202);
+    } }],
+    [/^\/api\/discuss\/(drafts|retry)$/, { POST: async (req, m) => {
+      if (req.body) discuss.speak((await body(req)).lang);
+      return json(discuss[m[1] as 'drafts' | 'retry'](), 202);
+    } }],
+    [/^\/api\/discuss\/(install|stop)$/, { POST: (_, m) => json(discuss[m[1] as 'install' | 'stop'](), 202) }],
     [/^\/api\/config$/, { GET: () => json(pageConfig()), PUT: async req => json(putConfig(await body(req))) }],
     [/^\/api\/export\/write$/, { POST: async req => {
       const b = await body(req);

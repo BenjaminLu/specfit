@@ -2,8 +2,9 @@
 // Order: ?lang= (a link or a test), the choice kept in this browser (`sf-lang`, next to
 // `sf-theme`), a `lang` actually written in a specfit.json, then the browser's language:
 // zh-TW, zh-HK, zh-MO and zh-Hant are Traditional, any other zh Simplified, and anything
-// else English. Choosing writes no file: it is a setting of this browser. Only the page
-// follows the browser; the language of the agent's replies and exports does not.
+// else English. Choosing writes no file: it is a setting of this browser. The page follows
+// the browser, and so does the agent in Discuss when no specfit.json sets a lang; the
+// agent's other replies and the exports do not.
 
 import { setLang, T, type Lang } from './i18n.ts';
 import { esc, store } from './util.ts';
