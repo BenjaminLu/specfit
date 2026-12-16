@@ -1,4 +1,4 @@
-// The README's pictures: screenshots of the built page on fixtures/coffee, taken with
+// The README's pictures: screenshots of the built page on fixtures/coffee-en, taken with
 // Playwright's Chromium. Every agent round runs tests/fake-agent.ts (through
 // tests/bin/claude, so the page shows Claude Code); the real agent never runs.
 // Writes docs/images/*.webp (cwebp must be on PATH).
@@ -20,7 +20,7 @@ const MAX_BYTES = 300 * 1024;
 const root = mkdtempSync(join(tmpdir(), 'specfit-shots-'));
 const dir = join(root, 'design', 'coffee');
 mkdirSync(dir, { recursive: true });
-cpSync(join(repo, 'fixtures/coffee/design.md'), join(dir, 'design.md'));
+cpSync(join(repo, 'fixtures/coffee-en/design.md'), join(dir, 'design.md'));
 
 /** design/specfit.json: the fake agent in `mode` as Claude Code, the page in English. */
 function useFake(mode: string, env: Record<string, string> = {}) {
@@ -38,6 +38,8 @@ async function shot(page: Page, name: string) {
   // No toast left over a picture.
   await page.locator('#toasts .toast').first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
   await page.waitForTimeout(400);
+  const cjk = (await page.locator('body').innerText()).match(/.*[\u3000-\u9fff].*/);
+  if (cjk) throw new Error(`${name}: the pictures are in English, but the page shows "${cjk[0]}"`);
   const png = join(root, `${name}.png`);
   await page.screenshot({ path: png });
   const webp = join(outDir, `${name}.webp`);

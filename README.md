@@ -6,7 +6,7 @@ Fit the design before you write the code. Specfit turns a design document into d
 
 Everything lives in one Markdown file in your repository, `design/<name>/design.md`. The diagrams are drawn from it, so they never drift from the text. Specfit writes only under `design/` (in your repository; `specfit skills install` writes to your agent's skills folder); it never touches your code.
 
-The pictures in this README are screenshots of the page on the example design in [`fixtures/coffee`](fixtures/coffee), with a stand-in agent; `bun scripts/screenshots.ts` takes them again.
+The pictures in this README are screenshots of the page on the example design in [`fixtures/coffee-en`](fixtures/coffee-en), with a stand-in agent; `bun scripts/screenshots.ts` takes them again.
 
 ## Install
 
