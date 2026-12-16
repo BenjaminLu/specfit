@@ -1,14 +1,23 @@
 // A stand-in for the captain's agent CLI. Specfit runs it the way it runs `claude -p`:
-// cwd is the round's working dir, the prompt is the last argument. FAKE_AGENT picks the
-// behaviour; FAKE_RECORD, when set, is a file that receives the prompt, and FAKE_ARGV one
-// that receives the arguments before it.
+// cwd is the round's working dir; the prompt comes on stdin when it runs as `claude`
+// (tests/bin/claude), else as the last argument. FAKE_AGENT picks the behaviour;
+// FAKE_RECORD, when set, is a file that receives the prompt, FAKE_ARGV one that
+// receives the arguments (without the prompt, when that was one), and FAKE_VIA one that
+// says how the prompt came: stdin or argv.
 
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const prompt = process.argv[process.argv.length - 1]!;
+let piped = '';
+try {
+  piped = readFileSync(0, 'utf8');
+} catch {
+  // no stdin
+}
+const prompt = piped || process.argv[process.argv.length - 1]!;
 if (process.env.FAKE_RECORD) writeFileSync(process.env.FAKE_RECORD, prompt);
-if (process.env.FAKE_ARGV) writeFileSync(process.env.FAKE_ARGV, JSON.stringify(process.argv.slice(2, -1)));
+if (process.env.FAKE_ARGV) writeFileSync(process.env.FAKE_ARGV, JSON.stringify(process.argv.slice(2, piped ? undefined : -1)));
+if (process.env.FAKE_VIA) writeFileSync(process.env.FAKE_VIA, piped ? 'stdin' : 'argv');
 
 const file = /^File to edit: (\S+)$/m.exec(prompt)?.[1];
 const mode = process.env.FAKE_AGENT ?? 'happy';

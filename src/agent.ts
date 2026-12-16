@@ -37,8 +37,9 @@ export interface ModelChoice {
 }
 export interface AgentConfig {
   /**
-   * The prompt is passed as the last argument, after `extraArgs` and the model flag;
-   * the command runs in the round's working dir. `extraArgs` adds flags to the command
+   * Claude and Codex read the prompt on stdin (Codex through a last `-` argument); any
+   * other command gets it as its last argument, after `extraArgs` and the model flag,
+   * and then at most MAX_ARG_PROMPT_BYTES of it. The command runs in the round's working dir. `extraArgs` adds flags to the command
    * without replacing it, e.g. `["--settings", "/path/to/settings.json"]` (Claude's
    * `--restricted` ignores the captain's own settings). `model`, when set, goes in as
    * `[...modelFlag, model]` right before the prompt; `models` is what the page offers.
@@ -127,7 +128,10 @@ export function readWorking(path: string): string | null {
   }
 }
 const MAX_COMMENTS = 20;
-const MAX_PROMPT_BYTES = 200 * 1024;
+/** The most Specfit sends in one prompt (the skill text included). */
+export const MAX_PROMPT_BYTES = 200 * 1024;
+/** The most it passes as one command-line argument: Linux refuses a single argument over 128 KB. */
+export const MAX_ARG_PROMPT_BYTES = 120 * 1024;
 const DEFAULT_TIMEOUT_MS = 300_000;
 export const DELETE_INTENT = /刪|删|delete|remove|不要|拿掉/i;
 // Only words that clearly say the CLI has no login. A 401/403 or "invalid API key"
@@ -215,6 +219,12 @@ export function loadConfig(designDir: string): AgentConfig {
 
 /** The CLI a command runs: `env FOO=1 claude -p` → claude. */
 export const cliName = (command: string[]) => basename(command.find((w, i) => !(i === 0 && basename(w) === 'env') && !/^\w+=/.test(w)) ?? command[0] ?? '');
+
+/** Claude (`-p` with no prompt argument) and Codex (`exec -`) read the prompt on stdin, so its size is not an argument's. */
+export const promptOnStdin = (cfg: AgentConfig) => ['claude', 'codex'].includes(cliName(cfg.agent.command));
+
+/** How large a prompt (the skill text included) this agent can be sent. */
+export const promptBudget = (cfg: AgentConfig) => (promptOnStdin(cfg) ? MAX_PROMPT_BYTES : MAX_ARG_PROMPT_BYTES);
 
 /** A Claude command without `--restricted` can read and edit past the round's working dir. */
 export const unrestricted = (cfg: AgentConfig) => cliName(cfg.agent.command) === 'claude' && ![...cfg.agent.command, ...(cfg.agent.extraArgs ?? [])].includes('--restricted');
@@ -351,7 +361,7 @@ export function installCleanup(): void {
   process.on('unhandledRejection', fatal);
 }
 
-/** Runs the agent with the skill text and `prompt` as its last argument (after the model flag), in its own process group. */
+/** Runs the agent with the skill text and `prompt` (on stdin, or as its last argument: see promptOnStdin), in its own process group. */
 export function runAgent(opts: {
   dir: string;
   skill: Skill;
@@ -363,7 +373,10 @@ export function runAgent(opts: {
   signal?: AbortSignal;
 }): Promise<RunResult> {
   const full = `${skillText(opts.skill)}\n\n${opts.prompt}`;
+  const stdin = promptOnStdin(opts.config);
   const [cmd, ...args] = [...opts.config.agent.command, ...(opts.config.agent.extraArgs ?? []), ...modelArgs(opts.config.agent)];
+  // Codex reads stdin for a `-` prompt; Claude's -p reads it when no prompt is given.
+  const argv = stdin ? [...args, ...(cliName(opts.config.agent.command) === 'codex' ? ['-'] : [])] : [...args, full];
   const t0 = performance.now();
   const lines: string[] = [];
   const errorLines: string[] = [];
@@ -385,8 +398,17 @@ export function runAgent(opts: {
     let killTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       installCleanup();
-      child = spawn(cmd!, [...args, full], { cwd: opts.dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      if (!stdin && Buffer.byteLength(full) > MAX_ARG_PROMPT_BYTES) {
+        stderr = `the prompt is ${Math.ceil(Buffer.byteLength(full) / 1024)} KB, more than the ${MAX_ARG_PROMPT_BYTES / 1024} KB one command-line argument can carry`;
+        return done(-1);
+      }
+      child = spawn(cmd!, argv, { cwd: opts.dir, detached: true, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
       if (child.pid) liveGroups.add(child.pid);
+      if (stdin) {
+        // An agent that exits without reading it closes the pipe: that is its exit code's to tell, not an error here.
+        child.stdin!.on('error', () => {});
+        child.stdin!.end(full);
+      }
     } catch (e) {
       missing = (e as NodeJS.ErrnoException).code === 'ENOENT';
       stderr = String(e);
@@ -542,6 +564,10 @@ function roundPrompt(round: Comment[], lang: Lang, issues: Issue[], nonce: strin
     `Write any question in ${LANG_NAME[lang]}.`,
   ].join('\n');
 }
+
+/** The prompt cap, said: for a command that takes the prompt as an argument, why it is lower. */
+export const tooLongWhy = (cfg: AgentConfig) =>
+  promptOnStdin(cfg) ? `${MAX_PROMPT_BYTES / 1024} KB` : `${MAX_ARG_PROMPT_BYTES / 1024} KB, the most ${cliName(cfg.agent.command)} can take as one command-line argument; Claude and Codex take ${MAX_PROMPT_BYTES / 1024} KB on stdin`;
 
 const running = new Set<string>();
 
@@ -730,10 +756,11 @@ export async function applyRound(
         round = open.slice(0, MAX_COMMENTS);
         const issues = checkDoc(start.doc);
         const skillBytes = Buffer.byteLength(skillText('design-apply'));
+        const budget = promptBudget(config);
         const nonce = nonceFor(...open.map(c => `${c.target.join(' ')}\n${c.text}`), ...issues.map(i => `${i.target}\n${i.message.en}`));
-        while (round.length && skillBytes + Buffer.byteLength(roundPrompt(round, config.lang, issues, nonce)) > MAX_PROMPT_BYTES) round = round.slice(0, -1);
+        while (round.length && skillBytes + Buffer.byteLength(roundPrompt(round, config.lang, issues, nonce)) > budget) round = round.slice(0, -1);
         if (!open.length) return { stop: 'nothing' };
-        if (!round.length) return { stop: { ok: false, reason: 'contract', detail: `comment ${open[0]!.id} is too long for one prompt (${MAX_PROMPT_BYTES / 1024} KB)` } };
+        if (!round.length) return { stop: { ok: false, reason: 'contract', detail: `comment ${open[0]!.id} is too long for one prompt (${tooLongWhy(config)})` } };
         ids = new Set(round.map(c => c.id));
         // The working copy: this round's comments marked applying, their old questions gone.
         const workParts = start.doc.parts

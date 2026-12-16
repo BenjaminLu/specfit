@@ -31,9 +31,11 @@ import {
   newErrors,
   PENDING_PREFIX,
   PENDING_RE,
+  promptBudget,
   readRegularFile,
   roundRunning,
   skillText,
+  tooLongWhy,
   UnsafeFileError,
   WORKING_FILE,
   type AgentConfig,
@@ -51,7 +53,6 @@ import { isDesignName } from './server.ts';
 import { DesignStore } from './store.ts';
 
 export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
-const MAX_PROMPT_BYTES = 200 * 1024;
 const MARKDOWN_TYPES = ['.md', '.markdown', '.txt'];
 const HTML_TYPES = ['.html', '.htm'];
 /** v1.1: .docx through mammoth, Confluence's .doc (HTML in MIME). */
@@ -545,7 +546,9 @@ export async function importStage(prep: Prepared, opts: Omit<ImportOpts, 'root' 
     prompt: start => {
       const nonce = nonceFor(start.md, file, ...repo);
       const quoted = importPrompt(start.md, file, repo, config.lang, true, nonce);
-      return skillBytes + Buffer.byteLength(quoted) <= MAX_PROMPT_BYTES ? quoted : importPrompt(start.md, file, repo, config.lang, false, nonce);
+      if (skillBytes + Buffer.byteLength(quoted) <= promptBudget(config)) return quoted;
+      const unquoted = importPrompt(start.md, file, repo, config.lang, false, nonce);
+      return skillBytes + Buffer.byteLength(unquoted) <= promptBudget(config) ? unquoted : { tooLong: `the import prompt is too long (${tooLongWhy(config)})` };
     },
   });
   const base = { name: prep.name, source: prep.source };

@@ -35,7 +35,7 @@ beforeEach(() => {
   cpSync(fixture, join(dir, 'design.md'));
 });
 afterEach(() => {
-  for (const k of ['FAKE_AGENT', 'FAKE_RECORD', 'FAKE_PIDS', 'FAKE_WAIT', 'FAKE_ARGV']) delete process.env[k];
+  for (const k of ['FAKE_AGENT', 'FAKE_RECORD', 'FAKE_PIDS', 'FAKE_WAIT', 'FAKE_ARGV', 'FAKE_VIA']) delete process.env[k];
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -514,6 +514,60 @@ describe('applyRound', () => {
     if (r.ok) return;
     expect(r.reason).toBe('contract');
     expect(r.detail).toContain('design/stray.txt');
+  });
+
+  test('#6 Claude gets the prompt on stdin: no argument carries it, and a prompt over 128 KB goes through', async () => {
+    const s = new DesignStore(dir);
+    const long = `送出前要先確認還有名額。${'很長的說明。'.repeat(9_000)}`;
+    expect(Buffer.byteLength(long)).toBeGreaterThan(150 * 1024);
+    const c = s.addComment(['sequence:booking#m4'], long);
+    const argv = join(root, 'argv.json');
+    const rec = join(root, 'prompt.txt');
+    process.env.FAKE_AGENT = 'happy';
+    process.env.FAKE_ARGV = argv;
+    process.env.FAKE_RECORD = rec;
+    process.env.FAKE_VIA = join(root, 'via');
+    const r = await applyRound(s, claudeCfg(), { timeoutMs: 10_000 });
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(readFileSync(join(root, 'via'), 'utf8')).toBe('stdin');
+    expect(r.resolved).toEqual([c.id]);
+    const args = JSON.parse(readFileSync(argv, 'utf8')) as string[];
+    expect(args).toEqual(['-p', '--restricted']);
+    expect(args.join(' ')).not.toContain('File to edit');
+    expect(readFileSync(rec, 'utf8')).toContain('File to edit: design.working.md');
+    expect(readFileSync(rec, 'utf8')).toContain(long);
+  });
+
+  test('#6 a command that takes the prompt as an argument is capped at 120 KB, with a clear reason', async () => {
+    const s = new DesignStore(dir);
+    const c = s.addComment(['sequence:booking#m4'], `送出前要先確認還有名額。${'很長的說明。'.repeat(9_000)}`);
+    const before = s.read();
+    const r = await run('happy', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('contract');
+    expect(r.detail).toBe(`comment ${c.id} is too long for one prompt (120 KB, the most bun can take as one command-line argument; Claude and Codex take 200 KB on stdin)`);
+    expect(md()).toBe(before.md);
+  });
+
+  test('#6 Codex gets "-" as its prompt argument and the prompt on stdin', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    // A `codex` on the command line that is the fake, as tests/bin/claude is for Claude.
+    writeFileSync(join(bin, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`, { mode: 0o755 });
+    const argv = join(root, 'argv.json');
+    const rec = join(root, 'prompt.txt');
+    process.env.FAKE_AGENT = 'happy';
+    process.env.FAKE_ARGV = argv;
+    process.env.FAKE_RECORD = rec;
+    process.env.FAKE_VIA = join(root, 'via');
+    const r = await applyRound(s, { agent: { command: [join(bin, 'codex'), 'exec', '--sandbox', 'workspace-write', '-C', '.'], modelFlag: ['-m'], model: 'o4', loginHint: '' }, lang: 'en' }, { timeoutMs: 10_000 });
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(readFileSync(join(root, 'via'), 'utf8')).toBe('stdin');
+    expect(JSON.parse(readFileSync(argv, 'utf8'))).toEqual(['exec', '--sandbox', 'workspace-write', '-C', '.', '-m', 'o4', '-']);
+    expect(readFileSync(rec, 'utf8')).toContain('File to edit: design.working.md');
   });
 
   test('confined(): Claude with --restricted, Codex in workspace-write or read-only; nothing that lifts it', () => {

@@ -13,7 +13,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cliName, collateralOf, DELETE_INTENT, editRound, nonceFor, roundRunning, skillText, type AgentConfig, type ApplyResult, type FailReason, type Lang, type RoundOpts, type Snapshot } from './agent.ts';
+import { cliName, collateralOf, DELETE_INTENT, editRound, nonceFor, promptBudget, roundRunning, tooLongWhy, skillText, type AgentConfig, type ApplyResult, type FailReason, type Lang, type RoundOpts, type Snapshot } from './agent.ts';
 import { checkDoc } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
@@ -30,7 +30,6 @@ const VIEW_NAME: Record<ChatView, string> = { prose: 'Prose (the text of the doc
 
 /** How many earlier turns (a message and its reply) go into each prompt. */
 export const TURNS = 6;
-const MAX_PROMPT_BYTES = 200 * 1024;
 const MAX_TURN_CHARS = 2000;
 const MAX_STEPS = 40;
 const MAX_STEP = 400;
@@ -313,10 +312,10 @@ export async function chatRound(store: DesignStore, config: AgentConfig, msg: Ch
       for (const withDesign of [true, false]) {
         for (let k = history.length; k >= 0; k--) {
           const p = chatPrompt(msg, history.slice(history.length - k), start, config.lang, withDesign, nonce);
-          if (skillBytes + Buffer.byteLength(p) <= MAX_PROMPT_BYTES) return p;
+          if (skillBytes + Buffer.byteLength(p) <= promptBudget(config)) return p;
         }
       }
-      return { tooLong: `the message is too long for one prompt (${MAX_PROMPT_BYTES / 1024} KB)` };
+      return { tooLong: `the message is too long for one prompt (${tooLongWhy(config)})` };
     },
   });
   const at = new Date().toISOString();
