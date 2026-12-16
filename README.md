@@ -87,7 +87,7 @@ specfit import docs/prd.md --name booking
 
 Or open an empty design and drop a `.md` or `.html` file on it, pick one, or paste text (HTML copied from a web page is converted too).
 
-Specfit converts the document to Markdown as it is and keeps the original in `design/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open **待確認** ("to confirm") comment wherever the document does not say. Those are ordinary comments: answer them and apply, like any other.
+Specfit converts the document to Markdown as it is and keeps the original in `design/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open "To confirm" comment wherever the document does not say. Those are ordinary comments: answer them and apply, like any other.
 
 When the design sits in a git repository, the agent also gets read-only copies of the repo files that describe its data and API: schemas, migrations, models, routes and OpenAPI files, tracked files only, at most 40 files and 400 KB. A file whose path contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is never copied.
 
@@ -202,19 +202,6 @@ specfit skills install --codex    # Codex: ~/.codex/skills (or $CODEX_HOME/skill
 ```
 
 It prints what it installed. A skill already there that differs is kept, with a summary of how it differs, and nothing is installed until you pass `--force`. Files of your own inside a skill folder are kept either way. Inside the skills folder Specfit never follows a link: a skill folder or file that is a link is refused. The skills folder itself may be a link, for example into a dotfiles repository.
-
-## 中文說明
-
-Specfit 把設計文件畫成五種圖（文件、流程、時序、資料庫、API），讓你直接圈出問題、留一句話，再由你自己的 coding agent（Claude Code 或 Codex）改設計。
-
-- **迴圈：** `C` 圈選並留言，`⇧A` 套用所有留言，`A` 打開對話（可選模型，預設 Opus），`Z`／`⇧Z` 復原與重做，`E` 匯出。
-- **只動 `design/`：** Specfit 只寫 `design/` 底下的檔案（在你的 repo 裡；`specfit skills install` 會寫到 agent 的 skills 資料夾），包括開啟設計時寫入的 `design/.gitignore`（`*/.chat/`、`*/.round.lock`、`*/.apply/`、`*/.server.lock`、`*/.*.lock.*`）；`source/` 只增不改。
-- **agent 能做什麼：** agent 只改 `design/<name>/.apply/` 裡的工作副本。Claude 預設只有 Read 和 Edit，沒有 shell；Codex 預設會在 `workspace-write` 沙盒裡執行指令，只能寫工作資料夾和暫存目錄，讀取不受限。一輪進行中 repo 裡其他檔案有改動時，頁面和終端機會列出來：用 Claude 或 Codex 預設指令時 agent 寫不到那裡，算你的改動、這一輪照常存下；用其他指令則這一輪作廢。
-- **`.apply/`：** 一輪結束就刪除；強制結束（kill -9）時可能留下，已列入 gitignore。
-- **匯入：** `specfit import`，或在頁面上拖入 `.md`、`.html`、貼上文字；agent 補上四種圖，看不出來的地方留下「待確認」留言。
-- **匯出：** `design.md`、`openapi.yaml`、`schema.dbml`、`changes.md`、`handoff.md`（完整版，或只含上次交付後的變更）。對話內容不會進 handoff。
-- **登入：** Specfit 不碰任何憑證。CLI 沒登入時，請自己執行它的登入指令。
-- **還沒做（v1.1）：** `.docx`／Confluence `.doc` 匯入、SVG／PNG／HTML／Confluence 匯出、情境走查。
 
 ## Repository
 
