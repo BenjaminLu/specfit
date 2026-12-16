@@ -29,6 +29,10 @@
 // apply round goes into the conversation too. PUT /api/config picks the agent and its
 // model; any change to a specfit.json, from there or by hand, goes out as `config`.
 //
+// GET /api/discuss gives the discussion about this design, and POST /api/discuss/… moves it on
+// (src/discuss/controller.ts); every change goes out as `discuss`. It never takes the round, nor
+// waits for it: nothing is written to design.md before POST /api/discuss/confirm adds comments.
+//
 // GET /api/export/:kind gives one export's text (src/export); POST /api/export/write
 // writes them to the design's export/ and records the handoff version.
 //
@@ -49,8 +53,10 @@ import { applyRound, cliName, defaultConfig, DesignGoneError, installCleanup, lo
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { groupChanges } from './export/changes.ts';
+import { discussController, type DiscussAgent } from './discuss/controller.ts';
 import { EXPORT_KINDS, ExportPathError, exportText, isExportKind, writeExports } from './export/index.ts';
 import { diffDocs } from './diff.ts';
+import { HttpError } from './http.ts';
 import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
@@ -147,15 +153,6 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body, toJson), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
 export const fail = (status: number, error: string) => json({ error }, status);
 
-export class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 async function body(req: Request): Promise<Record<string, unknown>> {
   let b: unknown;
   try {
@@ -249,7 +246,7 @@ export async function importFormInput(form: FormData): Promise<ImportInput> {
 }
 
 /** Opens the design `home`/`name`: its folder must exist, and the caller has checked the name. `here`: the command was given --here. */
-export function startDesign(opts: { home: string; name: string; here?: boolean }): DesignApp {
+export function startDesign(opts: { home: string; name: string; here?: boolean; discuss?: DiscussAgent }): DesignApp {
   const dir = join(opts.home, opts.name);
   const mdPath = join(dir, 'design.md');
   const store = new DesignStore(dir);
@@ -700,6 +697,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
     return r.version;
   };
 
+  const discuss = discussController({ dir, store, config, intact, changed, announce: s => broadcast('discuss', s), agent: opts.discuss });
+
   // Both specfit.json files, as last announced: a change to either goes out as `config`.
   const configPaths = [join(dir, 'specfit.json'), sharedConfig];
   const configKey = () =>
@@ -881,6 +880,10 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
       if (round) throw new HttpError(409, `busy: the agent is ${doing()}; start a new conversation when it is done`);
       return json({ conversation: newConversation(dir) });
     } }],
+    [/^\/api\/discuss$/, { GET: () => json(discuss.state()) }],
+    [/^\/api\/discuss\/confirm$/, { POST: async req => json(discuss.confirm(await body(req)), 201) }],
+    [/^\/api\/discuss\/(start|answers|ask|reopen)$/, { POST: async (req, m) => json(discuss[m[1] as 'start' | 'answers' | 'ask' | 'reopen'](await body(req)), 202) }],
+    [/^\/api\/discuss\/(install|drafts|stop|retry)$/, { POST: (_, m) => json(discuss[m[1] as 'install' | 'drafts' | 'stop' | 'retry'](), 202) }],
     [/^\/api\/config$/, { GET: () => json(pageConfig()), PUT: async req => json(putConfig(await body(req))) }],
     [/^\/api\/export\/write$/, { POST: async req => {
       const b = await body(req);
@@ -930,6 +933,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
     async stop(how = {}) {
       gone = !!how.gone;
       closed = true;
+      discuss.close();
       if (!gone && round) {
         // Before the page's stream closes, so it hears how the round ended: agent killed, working dir removed, lock released.
         round.stop.abort(new Error('Specfit is stopping'));

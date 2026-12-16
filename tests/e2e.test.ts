@@ -79,7 +79,7 @@ describe('end to end', () => {
     expect(url).toBeDefined();
     const exited = new Promise<number | null>(res => child.on('exit', code => res(code)));
     try {
-      expect(readFileSync(design('.gitignore'), 'utf8')).toBe('*/.chat/\n*/.round.lock\n*/.apply/\n*/.server.lock\n*/.*.lock.*\n*/.local.json\n');
+      expect(readFileSync(design('.gitignore'), 'utf8')).toBe('*/.chat/\n*/.round.lock\n*/.apply/\n*/.server.lock\n*/.*.lock.*\n*/.local.json\n*/.discuss/\n');
       const send = async (method: string, path: string, body?: unknown) => {
         const r = await fetch(at(url!, path), { method, headers: { 'content-type': 'application/json', origin: originOf(url!) }, body: body === undefined ? undefined : JSON.stringify(body) });
         const text = await r.text();

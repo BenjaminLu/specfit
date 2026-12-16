@@ -19,7 +19,9 @@ import { basename, dirname, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { writtenLang } from './agent.ts';
 import { createDesign, DesignExistsError, listDesigns } from './designs.ts';
-import { escHtml, fail, FONT_PATH, fontFile, HttpError, IMPORT_STATUS, importForm, importFormInput, startDesign, STOP_WAIT_MS, uiScript, uiStyles, within, type DesignApp } from './design-app.ts';
+import { escHtml, fail, FONT_PATH, fontFile, IMPORT_STATUS, importForm, importFormInput, startDesign, STOP_WAIT_MS, uiScript, uiStyles, within, type DesignApp } from './design-app.ts';
+import type { DiscussAgent } from './discuss/controller.ts';
+import { HttpError } from './http.ts';
 import { deriveName, ImportError } from './importer.ts';
 import { isDesignName, NAME_RULE, realPath, tildePath } from './home.ts';
 import { SERVER_LOCK, takeServerLock, type LockHolder } from './round-lock.ts';
@@ -67,9 +69,9 @@ type Handler = (req: Request, srv: BunServer<undefined>) => Response | Promise<R
 
 /**
  * `here`: `home` is the current folder's design/ (--here), which the commands the page suggests then say too.
- * With `name`, throws DesignOpenError when another Specfit has that design open.
+ * With `name`, throws DesignOpenError when another Specfit has that design open. `discuss`: the agent of the Discuss tab, for the tests.
  */
-export function startServer(opts: { home: string; name?: string; port?: number; here?: boolean }): SpecfitServer {
+export function startServer(opts: { home: string; name?: string; port?: number; here?: boolean; discuss?: DiscussAgent }): SpecfitServer {
   /** The open designs, by their folder's real path, so every way to write a name leads to one app and its one round. */
   const apps = new Map<string, { app: DesignApp; id: string; release(): void }>();
   /** Apps on their way out: a design is not opened again before the last one there has let go of it. */
@@ -99,7 +101,7 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     const lock = takeServerLock(at.dir, `http://${HOST}:${server.port}${designPath(at.name)}`);
     if (!lock.ok) throw new DesignOpenError(at.name, at.dir, lock.holder);
     try {
-      const app = startDesign({ home: opts.home, name: at.name, here: opts.here });
+      const app = startDesign({ home: opts.home, name: at.name, here: opts.here, discuss: opts.discuss });
       apps.set(at.dir, { app, id: folderId(at.dir)!, release: lock.release });
       return app;
     } catch (e) {

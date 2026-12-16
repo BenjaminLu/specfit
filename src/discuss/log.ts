@@ -137,8 +137,18 @@ function cleanEvent(v: unknown): Event | null {
 
 // ---------------------------------------------------------------- the fold
 
+/** An event that is not added: `malformed` when it is no event at all, else not allowed at this point. */
+export class EventError extends Error {
+  constructor(
+    message: string,
+    readonly malformed = false,
+  ) {
+    super(message);
+  }
+}
+
 const fail = (why: string): never => {
-  throw new Error(why);
+  throw new EventError(why);
 };
 
 /** What `reopen` withdraws: the decision and everything that depends on it, however damaged `dependsOn` is. */
@@ -358,7 +368,8 @@ export function append(dir: string, id: string, event: Event): Discussion {
   const before = textOf(dir, id);
   if (before === null) throw new Error(`no discussion ${id}`);
   const prev = fold(id, before) ?? fail(`discussion ${id} has no start line`);
-  const e = cleanEvent(event) ?? fail('not an event');
+  const e = cleanEvent(event);
+  if (!e) throw new EventError('not an event', true);
   const next = apply(prev, e);
   atomicWrite(fileOf(dir, id), `${before}${before && !before.endsWith('\n') ? '\n' : ''}${JSON.stringify(e)}\n`);
   return next;

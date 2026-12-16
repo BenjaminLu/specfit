@@ -92,6 +92,11 @@ export function firstMessage(
   ]);
 }
 
+/** Added to a message: the person asks back about a question before answering it. */
+export const askedBack = (id: string, text: string) => `Before answering, the person asks about question ${id}: ${JSON.stringify(text)}`;
+export const reopened = (id: string) => `The person reopened question ${id}.`;
+export const WANTS_COMMENTS = 'The person is done. Turn the decisions into comments now.';
+
 /** The message after the person answered: where every question stands now, and the design again when its version changed. */
 export function answersMessage(d: Discussion, changed: { md: string; version: number } | null, lang: Lang): string {
   const data = {
