@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentConfig } from '../src/agent.ts';
 import { isBlock } from '../src/model.ts';
-import { htmlToMarkdown, ImportError, importDocument, importInput, prepareImport, repoContext, slugName, toMarkdown } from '../src/importer.ts';
+import { htmlToMarkdown, ImportError, importDocument, importInput, importStage, prepareImport, repoContext, slugName, toMarkdown } from '../src/importer.ts';
 import { parseDoc } from '../src/parse/doc.ts';
 import { takeRoundLock } from '../src/round-lock.ts';
 import { isDesignName, startServer } from '../src/server.ts';
@@ -151,6 +151,26 @@ describe('importDocument', () => {
     expect(existsSync(join(root, 'design', r.name, '.apply'))).toBe(false);
     // A comment added later does not reuse an imported id.
     expect(s.addComment(['erd:core#classes'], '再看看').id).toBe('c3');
+  });
+
+  test('#2 a comment the captain adds mid-import keeps its id; the import agent 待確認 comments are numbered after it', async () => {
+    env('import', { FAKE_STEP: '500' });
+    const prep = prepareImport({ filename: 'prd.md', bytes: readFileSync(prdMd) }, { root, name: 'coffee' });
+    const p = importStage(prep, { config: cfg(), repo: false, timeoutMs: 10_000 });
+    await Bun.sleep(250);
+    const s = new DesignStore(prep.dir);
+    const prose = parseDoc(readFileSync(join(prep.dir, 'design.md'), 'utf8')).nodes.find(n => !isBlock(n) && n.id)!;
+    const mine = s.addComment([`prose:doc#${(prose as { id: string }).id}`], 'captain note');
+    expect(mine.id).toBe('c1');
+    const r = await p;
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    const ids = parseDoc(designMd('coffee')).comments.map(c => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(parseDoc(designMd('coffee')).comments.map(c => [c.id, c.text.slice(0, 4)])).toEqual([
+      ['c1', 'capt'],
+      ['c2', '待確認：'],
+      ['c3', '待確認：'],
+    ]);
   });
 
   test('source copy is byte-identical and never rewritten on re-import', async () => {

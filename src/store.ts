@@ -32,7 +32,8 @@ export class StaleError extends Error {
   }
 }
 
-const maxCommentN = (text: string) => {
+/** The highest comment number (`c<n>`) in a design's text; 0 when it has none. */
+export const maxCommentN = (text: string) => {
   let n = 0;
   for (const m of text.matchAll(/@sf-comment[^>]*?\bid=c(\d+)\b/g)) n = Math.max(n, Number(m[1]));
   return n;

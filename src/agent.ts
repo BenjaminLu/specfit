@@ -26,7 +26,7 @@ import { assignIds, targetsOf } from './ids.ts';
 import { isBlock, type Comment, type DesignDoc, type Part, type Question } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { releaseHeldLocks, takeRoundLock } from './round-lock.ts';
-import { DesignStore, insertComment, localMinute, removeComment, StaleError, storeWrote } from './store.ts';
+import { DesignStore, insertComment, localMinute, maxCommentN, removeComment, StaleError, storeWrote } from './store.ts';
 
 export type Lang = 'zh-TW' | 'zh-CN' | 'en';
 /** A model the captain can pick for the agent: its id (the value after `modelFlag`), a name and what it is good for. */
@@ -557,8 +557,8 @@ interface RoundSpec {
   unchangedIsAnswer?: boolean;
   /** Contract problems of the agent's edit (empty when it keeps the rules). */
   check(work: DesignDoc, end: DesignDoc): string[];
-  /** The validated working copy, made ready to commit. */
-  finish(end: DesignDoc): DesignDoc;
+  /** The validated working copy, made ready to commit; `liveMd` is design.md as it is now, with what the captain added meanwhile. */
+  finish(end: DesignDoc, liveMd: string): DesignDoc;
 }
 
 type RoundOk = {
@@ -649,10 +649,10 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     const problems = spec.check(workDoc, end);
     if (problems.length) return fail('contract', problems.join('; '));
 
-    let doc = spec.finish(end);
-    if (spec.unchangedIsAnswer && serializeDoc(doc) === start.md) return answer;
     // Comments the captain added through Specfit during the run go into the result as they are.
     const liveMd = readFileSync(join(store.dir, 'design.md'), 'utf8');
+    let doc = spec.finish(end, liveMd);
+    if (spec.unchangedIsAnswer && serializeDoc(doc) === start.md) return answer;
     let expectHash = start.hash;
     if (sha(liveMd) !== start.hash) {
       const liveDoc = parseDoc(liveMd);
@@ -803,7 +803,8 @@ export const PENDING_RE = /^\s*(?:待確認|待确认|to confirm)\s*[：:]/i;
  * the working dir beside the copy. The contract: every id and marker already in the
  * document is kept, at least one block is added, every new comment is an open
  * 待確認 question with a target, and no question marker is added. New comments get
- * fresh ids from `firstComment` and the time of the commit.
+ * fresh ids from `firstComment`, or past any comment the captain added during the run,
+ * and the time of the commit.
  */
 export async function importRound(
   store: DesignStore,
@@ -832,7 +833,8 @@ export async function importRound(
         work = w;
         return importProblems(w, end, new Set(opts.files?.keys() ?? []));
       },
-      finish: end => numberNewComments(work!, end, opts.firstComment),
+      // Numbered after the comments the captain added meanwhile, which go into the result too.
+      finish: (end, liveMd) => numberNewComments(work!, end, Math.max(opts.firstComment, maxCommentN(liveMd) + 1)),
     },
     { ...opts, timeoutMs: opts.timeoutMs ?? IMPORT_TIMEOUT_MS },
   );
