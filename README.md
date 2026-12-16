@@ -38,7 +38,7 @@ Run them from any folder. Designs live in `~/Specfit`; set `SPECFIT_HOME` to kee
 
 One Specfit serves every design, each at `/d/<name>/` on the same address, so the language and the theme you pick hold from one design to the next. If a Specfit for the same folder is already running (on the port, or one of the next 19), a second `specfit` opens that one instead of starting another. Nothing backs `~/Specfit` up; sync or copy the folder yourself.
 
-An older build kept designs in `~/Specfit/design/<name>`. The next `specfit` moves each up to `~/Specfit/<name>` when that name is free, and leaves a name that is taken where it is.
+An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfit first. The next `specfit`, before it opens, imports or exports anything, moves each design up to `~/Specfit/<name>` (and `design/specfit.json` to `~/Specfit/specfit.json`, if that file is not there). It leaves a design where it is, and says so with both paths, when the name is already taken at the top or a round is still running in it; opening a design with a round running is refused until you stop that Specfit.
 
 `specfit --help` prints all of them.
 

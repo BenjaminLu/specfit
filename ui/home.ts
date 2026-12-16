@@ -41,7 +41,11 @@ async function send<T>(path: string, body: BodyInit, json: boolean): Promise<T &
 /** What went wrong, in the page's language where the page knows the case. */
 function whyNot(e: unknown, name: string): string {
   const status = (e as { status?: number }).status;
-  if (status === 409) return Tf('There is already a design called {name}.', '已經有一份叫 {name} 的設計了。', { name });
+  if (status === 409) {
+    return name
+      ? Tf('"{name}" is taken: a design or a folder is already called that.', '「{name}」已被用掉：已經有同名的設計或資料夾。', { name })
+      : T('That name was taken while importing. Try again.', '名稱剛好被占用，請再試一次。');
+  }
   if (status === 400 && /not a design name/.test((e as Error).message)) {
     return T('Use letters, digits, "-", "_" and ".", and do not start with ".".', '名稱只能用文字、數字、「-」、「_」和「.」，不能以「.」開頭。');
   }
@@ -159,7 +163,10 @@ async function boot(): Promise<void> {
   const root = $('#home');
   let l: Listing;
   try {
-    l = (await (await fetch('api/designs')).json()) as Listing;
+    const r = await fetch('api/designs');
+    const j = (await r.json().catch(() => ({}))) as Listing & { error?: string };
+    if (!r.ok) throw new Error(j.error ?? `${r.status}`);
+    l = j;
   } catch (e) {
     root.innerHTML = `<div class="empty-view"><b>Specfit</b>${esc((e as Error).message)}</div>`;
     return;

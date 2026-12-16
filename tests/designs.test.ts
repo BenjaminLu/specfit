@@ -2,10 +2,11 @@
 // design/<name> layout is moved up once.
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { chmodSync } from 'node:fs';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDesign, DesignExistsError, listDesigns, moveNested } from '../src/designs.ts';
+import { createDesign, DesignExistsError, listDesigns, moveNested, moveNestedDetailed } from '../src/designs.ts';
 import { DesignStore } from '../src/store.ts';
 
 const comment = (id: string, status: string) => `<!-- @sf-comment id=${id} target="prose:doc#p-goal" at=2026-12-16T10:00 status=${status} -->note ${id}<!-- /@sf-comment -->\n\n`;
@@ -26,6 +27,8 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'specfit-designs-')));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const root0 = process.getuid?.() === 0;
 
 describe('listDesigns', () => {
   test('lists designs newest first, flags one it cannot read, skips the rest, and writes nothing', () => {
@@ -69,6 +72,44 @@ describe('listDesigns', () => {
     const home = join(root, 'nowhere');
     expect(listDesigns(home)).toEqual([]);
     expect(existsSync(home)).toBe(false);
+  });
+});
+
+describe('listDesigns and permissions', () => {
+  test.skipIf(root0)('a folder that cannot be searched is a row with error; the home that cannot be read throws', () => {
+    const home = join(root, 'home');
+    mkdirSync(join(home, 'ok'), { recursive: true });
+    mkdirSync(join(home, 'locked', 'inner'), { recursive: true });
+    writeFileSync(join(home, 'ok', 'design.md'), '# ok\n');
+    writeFileSync(join(home, 'locked', 'design.md'), '# locked\n');
+    chmodSync(join(home, 'locked'), 0o000);
+    try {
+      const list = listDesigns(home);
+      expect(list.map(d => d.name).sort()).toEqual(['locked', 'ok']);
+      expect(list.find(d => d.name === 'locked')!.error).toBeTruthy();
+      expect(list.find(d => d.name === 'ok')!.error).toBeUndefined();
+    } finally {
+      chmodSync(join(home, 'locked'), 0o755);
+    }
+    chmodSync(home, 0o000);
+    try {
+      expect(() => listDesigns(home)).toThrow(/EACCES|permission/i);
+    } finally {
+      chmodSync(home, 0o755);
+    }
+  });
+
+  test.skipIf(root0)('an unreadable history.json is an error row, not version 1', () => {
+    const home = join(root, 'home');
+    mkdirSync(join(home, 'a'), { recursive: true });
+    writeFileSync(join(home, 'a', 'design.md'), '# a\n');
+    writeFileSync(join(home, 'a', 'history.json'), '{}');
+    chmodSync(join(home, 'a', 'history.json'), 0o000);
+    try {
+      expect(listDesigns(home)[0]!.error).toBeTruthy();
+    } finally {
+      chmodSync(join(home, 'a', 'history.json'), 0o644);
+    }
   });
 });
 
@@ -140,6 +181,52 @@ describe('moveNested', () => {
     expect(moveNested(b)).toEqual([]);
     expect(lstatSync(join(b, 'design', 'x')).isSymbolicLink()).toBe(true);
     expect(existsSync(join(b, 'x'))).toBe(false);
+  });
+
+  test('a design whose round is still running is not moved, one whose holder is gone is; a taken name is reported', () => {
+    const home = join(root, 'home');
+    nested(home, 'busy');
+    nested(home, 'stale');
+    nested(home, 'taken');
+    writeFileSync(join(home, 'design', 'busy', '.round.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+    writeFileSync(join(home, 'design', 'stale', '.round.lock'), JSON.stringify({ pid: 99_999_999, at: '2026-01-01T00:00:00.000Z' }));
+    mkdirSync(join(home, 'taken'));
+    const r = moveNestedDetailed(home);
+    expect(r.moved).toEqual(['stale']);
+    expect(r.skipped.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'busy', reason: 'running' },
+      { name: 'taken', reason: 'taken' },
+    ]);
+    expect(existsSync(join(home, 'design', 'busy', 'design.md'))).toBe(true);
+    expect(existsSync(join(home, 'busy'))).toBe(false);
+  });
+
+  test('design/specfit.json comes up to <home>/specfit.json when that is absent, and stays when it is not', () => {
+    const a = join(root, 'a');
+    nested(a, 'x');
+    writeFileSync(join(a, 'design', 'specfit.json'), '{"lang":"en"}');
+    expect(moveNestedDetailed(a).settings).toBe('moved');
+    expect(readFileSync(join(a, 'specfit.json'), 'utf8')).toBe('{"lang":"en"}');
+    expect(existsSync(join(a, 'design', 'specfit.json'))).toBe(false);
+
+    const b = join(root, 'b');
+    nested(b, 'x');
+    writeFileSync(join(b, 'design', 'specfit.json'), '{"lang":"en"}');
+    writeFileSync(join(b, 'specfit.json'), '{"lang":"zh-TW"}');
+    expect(moveNestedDetailed(b).settings).toBe('kept');
+    expect(readFileSync(join(b, 'specfit.json'), 'utf8')).toBe('{"lang":"zh-TW"}');
+    expect(existsSync(join(b, 'design', 'specfit.json'))).toBe(true);
+  });
+
+  test.skipIf(root0)('a design/ that cannot be read throws, it is not taken for nothing', () => {
+    const home = join(root, 'home');
+    mkdirSync(join(home, 'design'), { recursive: true });
+    chmodSync(join(home, 'design'), 0o000);
+    try {
+      expect(() => moveNested(home)).toThrow(/EACCES|permission/i);
+    } finally {
+      chmodSync(join(home, 'design'), 0o755);
+    }
   });
 
   test('a missing home or no design/ is nothing to do', () => {

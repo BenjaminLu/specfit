@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
-import { moveNested } from '../src/designs.ts';
+import { moveNestedDetailed } from '../src/designs.ts';
 import { designHome, isDesignName, NAME_RULE, realPath, tildePath } from '../src/home.ts';
 import { DEFAULT_PORT, PORT_TRIES, startServer } from '../src/server.ts';
 import { takeRoundLock } from '../src/round-lock.ts';
@@ -98,6 +98,7 @@ async function importCommand(argv: string[]): Promise<never> {
   }
   if (!file) die(`which file?\n\n${USAGE}`);
   const home = homeFor(here);
+  refuseUnmoved(migrate(home, here), name);
   const flag = here ? ' --here' : '';
   const t0 = performance.now();
   let prep: Prepared;
@@ -184,6 +185,40 @@ function die(msg: string): never {
 
 const homeFor = (here: boolean) => designHome({ here, cwd: process.cwd(), env: process.env });
 
+/**
+ * Designs an older build kept in <home>/design/<name> come up one level: before anything looks a design
+ * up or makes one, or a new empty design would take the name and hide the real one. Says what it left
+ * and why; not with --here. Returns the ones left.
+ */
+function migrate(home: string, here: boolean): { name: string; reason: 'taken' | 'running' }[] {
+  if (here) return [];
+  let r: ReturnType<typeof moveNestedDetailed>;
+  try {
+    r = moveNestedDetailed(home);
+  } catch (e) {
+    die(`cannot read ${tildePath(join(home, 'design'))}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  for (const n of r.moved) console.error(`Moved design/${n} to ${tildePath(join(home, n))}`);
+  for (const k of r.skipped) {
+    const from = tildePath(join(home, 'design', k.name));
+    console.error(
+      k.reason === 'taken'
+        ? `Left ${from} where it is: ${tildePath(join(home, k.name))} already exists, and that is the one specfit opens. Merge or remove one of them.`
+        : `Left ${from} where it is: a round is running in it. Stop the older Specfit, then run specfit again.`,
+    );
+  }
+  if (r.settings === 'moved') console.error(`Moved design/specfit.json to ${tildePath(join(home, 'specfit.json'))}`);
+  if (r.settings === 'kept') console.error(`Left ${tildePath(join(home, 'design', 'specfit.json'))} where it is: ${tildePath(join(home, 'specfit.json'))} exists, so the settings in the old file no longer apply.`);
+  return r.skipped;
+}
+
+/** A design that could not be moved because a round runs in it is not there to open, and must not be made empty. */
+function refuseUnmoved(skipped: { name: string; reason: string }[], name: string | undefined): void {
+  if (name !== undefined && skipped.some(k => k.name === name && k.reason === 'running')) {
+    die(`${name} is still in design/${name}, where a round is running. Stop the older Specfit, then run specfit again.`);
+  }
+}
+
 function designs(home: string): string[] {
   if (!existsSync(home)) return [];
   return readdirSync(home, { withFileTypes: true })
@@ -207,6 +242,7 @@ const opts = exporting ? { ...args([]), ...exportArgs(argv.slice(1)) } : { ...ar
 const home = homeFor(opts.here);
 const flag = opts.here ? ' --here' : '';
 let name = opts.name;
+refuseUnmoved(migrate(home, opts.here), name);
 if (name === undefined && exporting) {
   const all = designs(home);
   if (!all.length) die(`no design in ${tildePath(home)} yet. Start one with: specfit <name>${flag}`);
@@ -250,16 +286,20 @@ if (name !== undefined) {
 async function running(first: number): Promise<string | null> {
   if (first === 0) return null;
   const mine = realPath(home);
-  for (let p = first; p < first + PORT_TRIES && p <= 65535; p++) {
-    try {
-      const r = await fetch(`http://127.0.0.1:${p}/api/ping`, { signal: AbortSignal.timeout(1000) });
-      const j = (await r.json()) as { app?: string; home?: string };
-      if (j.app === 'specfit' && j.home === mine) return `http://127.0.0.1:${p}/`;
-    } catch {
-      // nothing there, or not Specfit
-    }
-  }
-  return null;
+  const ports = Array.from({ length: Math.max(0, Math.min(PORT_TRIES, 65536 - first)) }, (_, i) => first + i);
+  const found = await Promise.all(
+    ports.map(async p => {
+      try {
+        const r = await fetch(`http://127.0.0.1:${p}/api/ping`, { signal: AbortSignal.timeout(1000) });
+        const j = (await r.json()) as { app?: string; home?: string };
+        return j.app === 'specfit' && j.home === mine ? p : null;
+      } catch {
+        return null; // nothing there, or not Specfit
+      }
+    }),
+  );
+  const lowest = found.find(p => p !== null);
+  return lowest === undefined || lowest === null ? null : `http://127.0.0.1:${lowest}/`;
 }
 
 const base = await running(opts.port);
@@ -270,10 +310,6 @@ if (base) {
   process.exit(0);
 }
 
-if (!opts.here) {
-  // Designs an older build kept in <home>/design/<name> come up one level.
-  for (const moved of moveNested(home)) console.log(`Moved design/${moved} to ${tildePath(join(home, moved))}`);
-}
 const server = startServer({ home, name, port: opts.port, here: opts.here });
 console.log(`Specfit: ${name ?? tildePath(home)} at ${server.url}  (Ctrl-C to stop)`);
 if (opts.open) openBrowser(server.url);

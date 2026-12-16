@@ -1,8 +1,8 @@
 // Where designs live (src/home.ts), and the command working there.
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { designHome, tildePath } from '../src/home.ts';
@@ -66,5 +66,98 @@ describe('in a temp folder', () => {
       expect(readFileSync(join(home, 'coffee', 'export', 'handoff.md'), 'utf8')).toContain(`\`${shown}/coffee/design.md\``);
       rmSync(home, { recursive: true });
     }
+  });
+  describe('designs an older build kept in <home>/design/<name>', () => {
+    const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
+    const home = () => join(root, 'h');
+    const oldCoffee = () => {
+      mkdirSync(join(home(), 'design', 'coffee'), { recursive: true });
+      cpSync(fixture, join(home(), 'design', 'coffee', 'design.md'));
+    };
+    const real = () => readFileSync(fixture, 'utf8');
+    const env = { SPECFIT_HOME: '' };
+    const run = (args: string[]) => specfit(args, { ...env, SPECFIT_HOME: home() });
+
+    test('opening it by name moves the real design first; no empty one takes its place', async () => {
+      mkdirSync(join(root, 'cwd'));
+      mkdirSync(join(root, 'me'));
+      oldCoffee();
+      const c = spawn(process.execPath, [bin, 'coffee', '--no-open', '--port', '0'], { cwd: join(root, 'cwd'), env: { ...process.env, HOME: join(root, 'me'), SPECFIT_HOME: home() }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      c.stdout!.on('data', d => (out += d));
+      c.stderr!.on('data', d => (out += d));
+      try {
+        const t0 = performance.now();
+        while (!out.includes('Specfit:') && performance.now() - t0 < 10_000) await Bun.sleep(20);
+      } finally {
+        c.kill('SIGTERM');
+      }
+      expect(out).toContain('Moved design/coffee');
+      expect(out).not.toContain('Created');
+      expect(readFileSync(join(home(), 'coffee', 'design.md'), 'utf8')).toBe(real());
+      expect(existsSync(join(home(), 'design', 'coffee'))).toBe(false);
+    });
+
+    test('exporting it by name finds it', () => {
+      mkdirSync(join(root, 'cwd'));
+      mkdirSync(join(root, 'me'));
+      oldCoffee();
+      const r = run(['export', 'coffee', '--kind', 'handoff']);
+      expect(r.status).toBe(0);
+      expect(r.stdout.trim()).toBe(join(home(), 'coffee', 'export', 'handoff.md'));
+    });
+
+    test('importing into that name sees the real design (it has blocks, so it is refused) and does not make a new one', () => {
+      mkdirSync(join(root, 'cwd'));
+      mkdirSync(join(root, 'me'));
+      oldCoffee();
+      writeFileSync(join(root, 'in.md'), '# Other\n');
+      const r = run(['import', join(root, 'in.md'), '--name', 'coffee']);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('has');
+      expect(readFileSync(join(home(), 'coffee', 'design.md'), 'utf8')).toBe(real());
+    });
+
+    test('a name taken at the top is said, naming both paths', () => {
+      mkdirSync(join(root, 'cwd'));
+      mkdirSync(join(root, 'me'));
+      oldCoffee();
+      mkdirSync(join(home(), 'coffee'));
+      writeFileSync(join(home(), 'coffee', 'design.md'), '# mine\n');
+      const r = run(['export', 'coffee', '--kind', 'handoff']);
+      expect(r.status).toBe(0);
+      expect(r.stderr).toContain(join(home(), 'design', 'coffee'));
+      expect(r.stderr).toContain(join(home(), 'coffee'));
+      expect(r.stderr).toContain('already exists');
+      expect(existsSync(join(home(), 'design', 'coffee', 'design.md'))).toBe(true);
+    });
+
+    test('one with a round running is left, said, and opening it by name is refused, not made empty', () => {
+      mkdirSync(join(root, 'cwd'));
+      mkdirSync(join(root, 'me'));
+      oldCoffee();
+      writeFileSync(join(home(), 'design', 'coffee', '.round.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+      const r = run(['coffee', '--no-open', '--port', '0']);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('round is running');
+      expect(r.stderr).toContain('Stop the older Specfit');
+      expect(existsSync(join(home(), 'coffee'))).toBe(false);
+      expect(existsSync(join(home(), 'design', 'coffee', 'design.md'))).toBe(true);
+    });
+
+    test.skipIf(process.getuid?.() === 0)('an unreadable <home>/design ends in a message, not a stack trace', () => {
+      mkdirSync(join(root, 'cwd'));
+      mkdirSync(join(root, 'me'));
+      mkdirSync(join(home(), 'design'), { recursive: true });
+      chmodSync(join(home(), 'design'), 0o000);
+      try {
+        const r = run(['export', 'x']);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('cannot read');
+        expect(r.stderr).not.toContain('    at ');
+      } finally {
+        chmodSync(join(home(), 'design'), 0o755);
+      }
+    });
   });
 });

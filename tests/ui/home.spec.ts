@@ -1,6 +1,6 @@
 // The home page (spec §5.13): every design, New and Import, and the language and theme
 // that hold from one design to the next. Run: bunx playwright test tests/ui/home.spec.ts
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, useFake } from './app.ts';
 
@@ -50,7 +50,7 @@ test('New: a taken name shows the error beside the field; a free one creates the
   await page.locator('#btnNew').click();
   await page.locator('#newName').fill('tea');
   await page.locator('#newForm [type=submit]').click();
-  await expect(page.locator('#newErr')).toContainText('There is already a design called tea');
+  await expect(page.locator('#newErr')).toContainText('"tea" is taken: a design or a folder is already called that');
   await expect(page.locator('#newName')).toHaveValue('tea');
   await page.locator('#newName').fill('.bad');
   await page.locator('#newForm [type=submit]').click();
@@ -62,6 +62,24 @@ test('New: a taken name shows the error beside the field; a free one creates the
   await expect(page).toHaveURL(/\/d\/milk\/$/);
   await expect(page.locator('#docTitle')).toHaveText('milk');
   expect(existsSync(join(app.dir, '..', 'milk', 'design.md'))).toBe(true);
+});
+
+test('a plain folder holding the name is said as it is, and a failed list shows the server error, not a blank page', async ({ page, app }) => {
+  mkdirSync(join(app.dir, '..', 'plain'));
+  await page.goto(app.url);
+  await page.locator('#btnNew').click();
+  await page.locator('#newName').fill('plain');
+  await page.locator('#newForm [type=submit]').click();
+  await expect(page.locator('#newErr')).toContainText('is taken: a design or a folder');
+  await page.locator('#btnImport').click();
+  await page.locator('#impFile').setInputFiles({ name: 'x.md', mimeType: 'text/markdown', buffer: Buffer.from('# T\n') });
+  await page.locator('#impName').fill('plain');
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page.locator('#impErr')).toContainText('"plain" is taken');
+
+  await page.route('**/api/designs', route => (route.request().method() === 'GET' ? route.fulfill({ status: 500, json: { error: 'EACCES: permission denied, scandir' } }) : route.continue()));
+  await page.goto(app.url);
+  await expect(page.locator('.empty-view')).toContainText('EACCES: permission denied');
 });
 
 test('Import: a refused document leaves nothing behind and the same name works next; a good one opens its import', async ({ page, app }) => {

@@ -6,6 +6,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { join } from 'node:path';
 import { isDesignName } from './home.ts';
 import { parseDoc } from './parse/doc.ts';
+import { liveHolder } from './round-lock.ts';
 
 export interface DesignSummary {
   name: string;
@@ -25,7 +26,10 @@ export class DesignExistsError extends Error {
   }
 }
 
-const present = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+/** Nothing there (or not a folder on the way): the only failure that means "not a design". */
+const gone = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '');
+
+const present = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined; // anything but "not there" throws
 
 function summarize(home: string, name: string): DesignSummary {
   const dir = join(home, name);
@@ -37,9 +41,14 @@ function summarize(home: string, name: string): DesignSummary {
     const doc = parseDoc(readFileSync(md, 'utf8'));
     base.title = doc.title || name;
     base.openComments = doc.comments.filter(c => c.status === 'open').length;
-    const hist = join(dir, 'history.json');
-    if (existsSync(hist)) {
-      const h = JSON.parse(readFileSync(hist, 'utf8')) as { versions: { v: number }[]; cursor: number };
+    let raw: string | null = null;
+    try {
+      raw = readFileSync(join(dir, 'history.json'), 'utf8');
+    } catch (e) {
+      if (!gone(e)) throw e; // no history yet: it will be version 1 once opened
+    }
+    if (raw !== null) {
+      const h = JSON.parse(raw) as { versions: { v: number }[]; cursor: number };
       base.version = h.versions[h.cursor]!.v;
     }
     return base;
@@ -57,15 +66,18 @@ export function listDesigns(home: string): DesignSummary[] {
   let entries: string[];
   try {
     entries = readdirSync(home);
-  } catch {
-    return [];
+  } catch (e) {
+    if (gone(e)) return [];
+    throw e;
   }
   const out: DesignSummary[] = [];
   for (const name of entries) {
     if (!isDesignName(name)) continue;
     try {
       if (!statSync(join(home, name)).isDirectory() || !present(join(home, name, 'design.md'))) continue;
-    } catch {
+    } catch (e) {
+      if (gone(e)) continue;
+      out.push({ name, title: name, version: 1, updated: new Date(0).toISOString(), openComments: 0, error: e instanceof Error ? e.message : String(e) });
       continue;
     }
     out.push(summarize(home, name));
@@ -92,25 +104,56 @@ export function createDesign(home: string, name: string): void {
   }
 }
 
+export interface NestedMove {
+  moved: string[];
+  /** Left where they are: `taken`, the name is already a design (or folder) at the top; `running`, a round is at work in it. */
+  skipped: { name: string; reason: 'taken' | 'running' }[];
+  /** What happened to `<home>/design/specfit.json`: moved up, or kept because `<home>/specfit.json` exists; absent when there was none. */
+  settings?: 'moved' | 'kept';
+}
+
 /**
  * Moves `<home>/design/<name>` to `<home>/<name>` for each design an older build kept there,
- * where that name is free, and returns the names it moved. Nothing is overwritten, a link is
- * never followed, and a design that is itself called "design" is left alone.
+ * where that name is free and no round is running in it, and says what it left and why.
+ * Nothing is overwritten, a link is never followed, and a design that is itself called
+ * "design" is left alone. An older build's `design/specfit.json` goes up too when there is
+ * no `<home>/specfit.json`. Throws when `<home>/design` cannot be read.
  */
-export function moveNested(home: string): string[] {
+export function moveNestedDetailed(home: string): NestedMove {
+  const out: NestedMove = { moved: [], skipped: [] };
   const nest = join(home, 'design');
   const st = lstatSync(nest, { throwIfNoEntry: false });
-  if (!st?.isDirectory() || present(join(nest, 'design.md'))) return [];
-  const moved: string[] = [];
+  if (!st?.isDirectory() || present(join(nest, 'design.md'))) return out;
   for (const e of readdirSync(nest, { withFileTypes: true })) {
     if (!e.isDirectory() || !isDesignName(e.name) || !lstatSync(join(nest, e.name, 'design.md'), { throwIfNoEntry: false })?.isFile()) continue;
-    if (present(join(home, e.name))) continue;
+    if (present(join(home, e.name))) {
+      out.skipped.push({ name: e.name, reason: 'taken' });
+      continue;
+    }
+    if (liveHolder(join(nest, e.name))) {
+      out.skipped.push({ name: e.name, reason: 'running' });
+      continue;
+    }
     try {
       renameSync(join(nest, e.name), join(home, e.name));
-      moved.push(e.name);
+      out.moved.push(e.name);
     } catch (err) {
       console.error(`specfit: could not move ${join(nest, e.name)}:`, err);
     }
   }
-  return moved;
+  if (lstatSync(join(nest, 'specfit.json'), { throwIfNoEntry: false })?.isFile()) {
+    if (present(join(home, 'specfit.json'))) out.settings = 'kept';
+    else {
+      try {
+        renameSync(join(nest, 'specfit.json'), join(home, 'specfit.json'));
+        out.settings = 'moved';
+      } catch (err) {
+        console.error(`specfit: could not move ${join(nest, 'specfit.json')}:`, err);
+      }
+    }
+  }
+  return out;
 }
+
+/** The names `moveNestedDetailed` moved. */
+export const moveNested = (home: string): string[] => moveNestedDetailed(home).moved;

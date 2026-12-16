@@ -69,6 +69,20 @@ export function holderAlive(h: LockHolder): boolean {
   return start === null || !Number.isFinite(at) || start <= at + START_SLACK_MS;
 }
 
+/** The live holder of `dir`'s lock, or null when there is no lock or its holder is gone. A lock that cannot be read counts for its first seconds. */
+export function liveHolder(dir: string): LockHolder | null {
+  const path = join(dir, ROUND_LOCK);
+  const raw = readOrNull(path);
+  if (raw === null) return null;
+  const holder = parseHolder(raw);
+  if (holder) return holderAlive(holder) ? holder : null;
+  try {
+    return Date.now() - statSync(path).mtimeMs > STALE_UNREADABLE_MS ? null : { pid: 0, at: '' };
+  } catch {
+    return null;
+  }
+}
+
 function parseHolder(raw: string): LockHolder | null {
   try {
     const j = JSON.parse(raw) as Partial<LockHolder>;
