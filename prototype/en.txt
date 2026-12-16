@@ -76,9 +76,6 @@ Zoom in (+)
 aria-label="放大"
 aria-label="Zoom in"
 
-對話、評論與改動
-Chat, comments and changes
-
 data-tab="chat">對話<
 data-tab="chat">Chat<
 
@@ -1332,3 +1329,482 @@ Comment #${c.n} updated, applied next round
 
 ### API（openapi id=api · OpenAPI 3.1）
 ### API (openapi id=api · OpenAPI 3.1)
+
+# Discuss
+
+討論、對話、評論與改動
+Discussion, chat, comments and changes
+
+data-tab="discuss">討論<
+data-tab="discuss">Discuss<
+
+討論：agent 反問你，談定了再變成評論
+Discuss: the agent asks you, and what you settle becomes comments
+
+short: '最後一個名額'
+short: 'The last seat'
+
+兩個人同時搶最後一個名額，靠什麼保證不會超收？
+Two people go for the last seat at once. What stops an overbooking?
+
+評論 #1 說滿了回 409，但沒說怎麼擋住「查的時候還有、送出時沒了」。
+Comment #1 says to return 409 when full, but not how to catch a seat that was there at the check and gone at the submit.
+
+寫入時在同一個交易裡再查一次
+Check again in the same transaction as the write
+
+不會超收，改動最少；少數人填完才知道滿了
+No overbooking, smallest change; a few people find out only after filling in the form
+
+建立預約時，在同一個交易裡鎖住並檢查名額再寫入，避免兩人同時搶到最後一位而超收
+When creating a booking, lock and check the seats in the same transaction as the write, so two people cannot both take the last seat
+
+選時段時先保留 10 分鐘
+Hold the seat for 10 minutes when a time is picked
+
+填表時不怕被搶；要多存保留時間，還要處理逾時釋放
+Nobody loses a seat while typing; needs a hold time and a release when it runs out
+
+選時段時先保留名額 10 分鐘，bookings 記錄 held_until，逾時自動釋放
+Hold the seat for 10 minutes when a time is picked; keep held_until in bookings and release it when it runs out
+
+允許少量超收，店家人工處理
+Allow a little overbooking; the shop sorts it out
+
+最簡單；客人可能到現場才發現沒位子
+Simplest; a guest may arrive to find no seat
+
+允許少量超收，由店家人工聯絡處理，在系統行為裡寫明
+Allow a little overbooking that the shop handles by contacting people, and say so under system behaviour
+
+現在的順序是 App 先查名額（m2），再送出預約（m4）。兩個人都在對方送出前查到「剩 1」，就會兩筆都成功。所以檢查一定要和寫入放在一起，或是更早就先佔位。
+Today the app checks the seats (m2) and then books (m4). If two people both see 1 left before either submits, both bookings go through. So the check has to happen together with the write, or the seat has to be held earlier.
+
+short: '重複預約'
+short: 'Booking twice'
+
+同一個 Email 再預約同一堂課，要擋嗎？
+Should the same email be able to book the same class again?
+
+Idempotency-Key 只擋同一次送出的重試，擋不住隔天再填一次。
+Idempotency-Key only catches retries of one submit, not someone filling in the form again the next day.
+
+擋，每堂課每個 Email 限一筆
+No, one booking per email per class
+
+不會誤佔名額；幫朋友報名要用對方的 Email
+No seats taken by mistake; booking for a friend needs their email
+
+同一堂課同一個 Email 只能有一筆預約（class_id + email 唯一），重複時回 409
+One booking per email per class (class_id + email unique); return 409 for a second one
+
+一個 Email 一筆，但可以填人數
+One booking per email, with a number of people
+
+揪團方便；名額要改用人數加總
+Easy for groups; seats are then counted by people
+
+一筆預約可以填人數（party_size），名額用人數加總計算
+Let a booking carry a number of people (party_size) and count seats by the total
+
+'multi', '不擋'
+'multi', 'Yes, let them'
+
+最自由；分不出是手滑還是幫朋友訂
+Most freedom; a slip and a booking for a friend look the same
+
+現在的設計就沒有擋重複
+The design does not block repeats today
+
+bookings 現在沒有任何唯一限制，所以同一個人訂三次會佔三個名額。這堂課如果只有 8 個位子，影響就很明顯。
+bookings has no unique constraint today, so one person booking three times takes three seats. In a class of 8 that is a lot.
+
+short: '預約確認'
+short: 'Confirmation'
+
+關掉畫面之後，使用者要去哪裡找自己的預約？
+Once the screen is closed, where does someone find their booking?
+
+設計收了 Email，但沒寫會不會寄信；現在確認只出現在畫面上。
+The design collects an email but never says whether one is sent; today the confirmation is only on the screen.
+
+寄一封確認信
+Send a confirmation email
+
+最符合預期；要串寄信服務
+What people expect; needs an email service
+
+預約成功後在背景寄確認信給使用者
+After a booking succeeds, send the user a confirmation email in the background
+
+在 App 裡查得到
+Let them look it up in the app
+
+不用寄信；要多一支 API，還要防止別人用 Email 查到個資
+No email needed; one more API, and nobody may look up others by email
+
+新增 GET /bookings/{id}，讓使用者在 App 裡查自己的預約
+Add GET /bookings/{id} so people can look up their own booking in the app
+
+只顯示在畫面上就好
+On the screen is enough
+
+範圍最小；關掉就找不到了
+Smallest scope; gone once it is closed
+
+現在的設計就只顯示在畫面上
+The design already shows it only on the screen
+
+目標寫的是「不必再傳訊息來回確認」。如果關掉畫面就找不到預約資訊，使用者多半還是會傳訊息來問時間和地點。
+The goal says nobody should need to message back and forth to confirm. If the details are gone once the screen closes, people will still message to ask when and where.
+
+short: '候補名單'
+short: 'Waiting list'
+
+/候補|wait/i
+/wait/i
+
+你剛才提到候補，但「範圍外」寫這一版不做候補。以哪個為準？
+You just mentioned a waiting list, but the design puts it out of scope for this version. Which one holds?
+
+兩邊互相矛盾，照著做的人不知道該聽哪一句。
+The two contradict each other, and whoever builds this cannot tell which to follow.
+
+維持不做，滿了就請他改選時段
+Leave it out; when full, ask them to pick another time
+
+範圍不變；我會把你前一題的答案改成這個意思
+Scope stays the same; I will change your earlier answer to match
+
+「範圍外」已經寫明不做候補
+The design already puts a waiting list out of scope
+
+這一版就做候補
+Build the waiting list in this version
+
+要多一張表，還要決定遞補順序和通知方式
+One more table, and you need to decide the order and how people are told
+
+把候補名單納入這一版：新增 waitlist 表，並從「範圍外」移除
+Bring the waiting list into this version: add a waitlist table and take it off the out-of-scope line
+
+候補要成立，得先有人會釋出名額。這一版沒有取消預約，所以候補的人幾乎等不到位子。
+A waiting list only works if seats free up. This version has no cancelling, so people on it would almost never get a seat.
+
+short: '確認信寄失敗'
+short: 'Email fails'
+
+確認信寄失敗的時候，預約還算成立嗎？
+If the confirmation email fails, does the booking still stand?
+
+你剛決定要寄信，寄信服務總有掛掉的時候。
+You just decided to send email, and email services do go down.
+
+算，背景重試 3 次
+Yes, retry 3 times in the background
+
+使用者不受影響；極少數人收不到信
+Users are not affected; a very few get no email
+
+確認信寄送失敗不影響預約，在背景重試 3 次
+A failed confirmation email does not affect the booking; retry 3 times in the background
+
+不算，整筆取消
+No, cancel the whole booking
+
+保證人人有信；寄信服務一掛，就沒人能預約
+Everyone gets an email; when the service is down, nobody can book
+
+確認信寄不出去就取消這筆預約並回 503
+If the confirmation email cannot be sent, cancel the booking and return 503
+
+如果放在同一個流程裡等它寄完，使用者送出後也會多等一兩秒。放到背景就沒有這個問題。
+Waiting for the email in the same request also adds a second or two after the submit. In the background that goes away.
+
+short: 'cancelled 狀態'
+short: 'cancelled status'
+
+評論 #2 要有 cancelled 狀態，但「範圍外」寫不做取消預約。那誰會把它改成 cancelled？
+Comment #2 wants a cancelled status, but cancelling is out of scope. Who sets it to cancelled?
+
+沒有人會寫入的狀態，做的人會以為漏了一支 API。
+With a status nobody writes, whoever builds this will think an API is missing.
+
+只有店家在後台改
+Only the shop, in its back office
+
+留著狀態，App 不提供取消；範圍不變
+Keeps the status, no cancelling in the app; scope stays the same
+
+在「範圍外」寫明：App 內不提供取消，cancelled 只由店家在後台標記
+Say under out of scope: no cancelling in the app; only the shop sets cancelled, in its back office
+
+拿掉，等做取消功能時再加
+Drop it until cancelling is built
+
+設計最乾淨；之後要多一次資料庫變更
+Cleanest design; one more database change later
+
+預約狀態先只留 pending / confirmed，cancelled 等做取消功能時再加
+Keep only pending / confirmed for now, and add cancelled when cancelling is built
+
+這一版就做取消
+Build cancelling in this version
+
+使用者能自己釋出名額；多一支 API 和權限檢查
+People can free up their own seats; one more API and a permission check
+
+把取消預約納入這一版：新增 DELETE /bookings/{id}，並從「範圍外」移除
+Bring cancelling into this version: add DELETE /bookings/{id} and take it off the out-of-scope line
+
+評論 #2 列了 pending / confirmed / cancelled 三個值。前兩個在建立和確認時會寫入，只有 cancelled 找不到任何一步會用到。
+Comment #2 lists pending / confirmed / cancelled. The first two are written when a booking is made and confirmed; no step ever uses cancelled.
+
+`讀取 design.md（v${S.version}）`, `對照你的 ${open} 則評論`
+`Reading design.md (v${S.version})`, `Checking your comments (${open})`
+
+找還沒決定、會影響設計的事
+Looking for open decisions that would change the design
+
+記下你的決定
+Noting your decisions
+
+檢查有沒有互相矛盾
+Checking for contradictions
+
+看看還剩什麼沒決定
+Seeing what is still open
+
+會影響這份設計的事都談完了。可以整理成評論，或翻案重談。
+Everything that would change this design is settled. Turn it into comments, or reopen a decision.
+
+這裡沒有還沒決定的事了。
+Nothing is left to decide here.
+
+我讀完了。設計裡有 ${n} 件事沒寫清楚，彼此不影響，先一起問。
+I have read it. Open points that do not depend on each other: ${n}. Let us take them together.
+
+照你的決定，還有 ${n} 件事要先談清楚。
+Your decisions leave more to settle: ${n}.
+
+agent 在想
+The agent is thinking
+
+先談清楚，再動手改。
+Talk it through before you change it.
+
+agent 會讀過設計，把還沒決定的事一題一題問你。你可以選、自己寫、跳過，或先反問。
+The agent reads the design and asks you about what is still open. Pick an answer, write your own, skip, or ask something back first. 
+
+討論不會改到設計</b>，談定的事最後整理成評論，由你確認。
+Discussing never changes the design</b>; what you settle becomes comments for you to confirm.
+
+談整份設計
+Discuss the whole design
+
+只談我選的地方
+Only what I selected
+
+也可以先在圖上點一個元素，只談那一塊。
+Or click an element in the diagram first to discuss just that.
+
+<span>已決定 <b>
+<span>Decided <b>
+
+<span>這一輪 <b>${DISC.ask.length}</b> 題</span>
+<span>This round <b>${DISC.ask.length}</b></span>
+
+<span>跳過 <b>
+<span>Skipped <b>
+
+>重新開始<
+>Start over<
+
+📍 只談 
+📍 Only 
+
+改談整份設計
+Discuss the whole design instead
+
+設計已經變成 v${S.version}，下一輪我會重新讀過再問。
+The design is now v${S.version}. I will read it again before the next round.
+
+已決定的事 ·
+Decided ·
+
+已變成評論
+Now a comment
+
+>翻案<
+>Reopen<
+
+跳過、還沒決定
+Skipped, still open
+
+>現在談<
+>Discuss now<
+
+在圖上看這個地方
+Show this in the diagram
+
+你問：
+You asked: 
+
+<span class="drec">建議<
+<span class="drec">Suggested<
+
+都不是，我自己寫…
+None of these. My own answer…
+
+自己寫答案
+Write your own answer
+
+想先弄懂什麼？Enter 送出
+What do you want to understand first? Enter to send
+
+aria-label="先問 agent"
+aria-label="Ask the agent first"
+
+我想先問…
+Ask about this first…
+
+還是要談
+Discuss it after all
+
+先跳過
+Skip for now
+
+討論只會讀設計，不會改它
+Discussing only reads the design
+
+回到討論
+Back
+
+加入 ${n} 則評論
+Add comments (${n})
+
+送出這一輪 ${
+Send round ${
+
+整理成評論
+Turn into comments
+
+這是我整理的評論草稿，可以直接改字或刪掉。按下「加入」之前，設計和評論都不會變。
+These are comment drafts. Edit or delete them here. Nothing changes until you add them.
+
+這些決定都和現在的設計一樣，沒有要改的地方。
+These decisions all match the design as it is. Nothing to change.
+
+aria-label="評論草稿"
+aria-label="Comment draft"
+
+來自：
+From: 
+
+data-i="${i}">刪掉<
+data-i="${i}">Delete<
+
+不用改 ·
+No change needed ·
+
+${esc(q.short)}：${esc(ansText(q.id))}
+${esc(q.short)}: ${esc(ansText(q.id))}
+
+好，重談「${dq(id).short}」。「${gone.map(q => q.short).join('、')}」是跟著它決定的，也先收回。
+OK, reopening “${dq(id).short}”. It decided “${gone.map(q => q.short).join(', ')}”, so that is open again too.
+
+好，重談「${dq(id).short}」。
+OK, reopening “${dq(id).short}”.
+
+「最後一個名額」改成：寫入時再查一次，不做候補
+“The last seat” is now: check again at the write, no waiting list
+
+${q.short}：${DISC
+${q.short}: ${DISC
+
+加入 ${list.length} 則評論 · 按 ⇧A 一次套用
+Comments added: ${list.length} · ⇧A applies them together
+
+預覽中不能討論，先回到目前版本
+You are previewing an old version. Go back to the current one to discuss
+
+付款與取消預約不在這一版。
+Payment and cancelling a booking are not in this version.
+
+付款與候補名單不在這一版。
+Payment and waiting lists are not in this version.
+
+付款不在這一版。
+Payment is not in this version.
+
+付款、候補名單與 App 內取消預約不在這一版；cancelled 只由店家在後台標記。
+Payment, waiting lists and cancelling in the app are not in this version; only the shop sets cancelled, in its back office.
+
+付款與 App 內取消預約不在這一版；cancelled 只由店家在後台標記。
+Payment and cancelling in the app are not in this version; only the shop sets cancelled, in its back office.
+
+'；' + desc
+'; ' + desc
+
+'，或' : ''
+', or ' : ''
+
+desc: '預約 id'
+desc: 'booking id'
+
+找不到這筆預約
+no such booking
+
+同一個交易：鎖名額、再查、寫入
+one transaction: lock, check, write
+
+檢查名額和寫入預約在同一個資料庫交易裡完成，兩個人同時搶最後一位時，只有一筆會成功。
+The seat check and the booking happen in one database transaction. When two people go for the last seat, only one booking succeeds.
+
+使用者選好時段後，系統先保留名額 10 分鐘（held_until）；逾時沒有送出就自動釋放。
+Once a time is picked, the seat is held for 10 minutes (held_until). If the form is not submitted by then, it is released.
+
+極少數同時送出的情況允許超收，由店家人工聯絡處理。
+In the rare case of two submits at once, overbooking is allowed and the shop contacts the people involved.
+
+class_id + email 唯一'
+class_id + email unique'
+
+'這個 Email 已經預約過'
+'this email already booked'
+
+這個 Email 已經預約過這堂課
+this email already booked this class
+
+label: '寄確認信', sub: '背景執行'
+label: 'confirmation email', sub: 'in the background'
+
+收到確認與 Email
+Confirmed + email
+
+查自己的預約
+Look up one booking
+
+預約內容
+The booking
+
+背景執行，失敗重試 3 次
+in the background, 3 retries
+
+確認信在背景寄送，失敗最多重試 3 次，不影響預約成立。
+The confirmation email is sent in the background, with up to 3 retries. The booking stands either way.
+
+確認信寄不出去時，取消這筆預約並回 503，請使用者稍後再試。
+If the confirmation email cannot be sent, the booking is cancelled and 503 is returned; the user is asked to try again later.
+
+desc: '確認信寄送失敗，預約未成立', when: '確認信寄送失敗'
+desc: 'Confirmation email failed; no booking made', when: 'the email fails'
+
+暫時無法預約，請稍後再試
+Booking is not available right now, try again later
+
+取消預約，釋出名額
+Cancel a booking and free its seats
+
+desc: '已取消'
+desc: 'Cancelled'

@@ -619,6 +619,52 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes blink{50%{opacity:0}}
 
+/* ---------- discuss: the agent asks, the captain decides, decisions become comments ---------- */
+.tabs{gap:2px;padding-left:10px;padding-right:6px}
+.tab{padding-left:6px;padding-right:6px;gap:5px;font-size:13px}
+.tab .tc{padding:0 5px}
+.tabs{overflow-x:auto;scrollbar-width:none}
+.tab{white-space:nowrap}
+.dfoot{border-top:1px solid var(--line);padding:10px 12px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface)}
+.dfoot[hidden]{display:none}
+.dfoot .sp{flex:1}
+.dstat{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.dstat b{color:var(--fg);font-weight:600}.dstat .sp{flex:1}
+.dsay{font-size:13.5px;line-height:1.7;color:var(--fg-2);margin:0 0 12px;animation:popup .2s both}
+.dq{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px;background:var(--surface);box-shadow:var(--edge);animation:popup .2s both}
+.dq.done{border-color:var(--accent-line)}
+.dq.skip{border-style:dashed}.dq.skip .dopts{display:none}
+.dq-t{display:block;width:100%;text-align:left;border:0;background:none;padding:0;cursor:pointer;color:var(--fg);font:600 14px/1.55 var(--font)}
+.dq-t:hover .dloc{color:var(--fg)}
+.dloc{display:block;font:500 10.5px/1.6 var(--mono);color:var(--muted);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dwhy{font-size:12.5px;line-height:1.6;color:var(--muted);margin:4px 0 0}
+.dopts{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.dopt{display:grid;grid-template-columns:16px 1fr;gap:1px 9px;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:8px 10px;cursor:pointer;color:var(--fg);transition:border-color .15s,background .15s}
+.dopt:hover{border-color:var(--line-strong);background:var(--surface-2)}
+.dopt[aria-checked="true"]{border-color:var(--fg);background:var(--accent-bg)}
+.dopt i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--line-strong);margin-top:3px}
+.dopt[aria-checked="true"] i{border:4.5px solid var(--fg)}
+.dopt b{font-weight:550;font-size:13.5px;line-height:1.5}
+.dopt small{grid-column:2;color:var(--muted);font-size:12px;line-height:1.5}
+.drec{font:500 10.5px/1.6 var(--font);border-radius:999px;padding:0 7px;background:var(--surface-3);color:var(--fg-2);margin-left:6px;white-space:nowrap}
+.dopt input,.dask input,.ddraft textarea{width:100%;border:0;outline:0;background:none;color:var(--fg);font:13.5px/1.5 var(--font);padding:0}
+.dopt.own{cursor:text}.dopt.own:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.dq-f{display:flex;gap:12px;margin-top:9px;align-items:center}
+.dask{display:flex;gap:8px;align-items:center;margin-top:9px;border:1px solid var(--line-strong);border-radius:10px;padding:6px 6px 6px 10px}
+.dans{margin-top:9px;background:var(--surface-2);border-radius:10px;padding:9px 11px;font-size:13px;line-height:1.65;color:var(--fg-2);animation:popup .2s both}
+.dans em{display:block;font-style:normal;font-size:12px;color:var(--muted);margin-bottom:2px}
+.ddec{display:flex;gap:9px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.5}
+.ddec .w{flex:1;min-width:0}.ddec .w button{border:0;background:none;padding:0;text-align:left;cursor:pointer;color:var(--muted);font:12px/1.5 var(--font)}
+.ddec .w b{display:block;font-weight:550;overflow-wrap:anywhere}
+.ddec .lnk{flex:none;margin-top:2px}
+details.ddl{margin-bottom:14px}details.ddl summary{cursor:pointer;color:var(--fg-2);font-size:12.5px;font-weight:550;padding:4px 2px}
+.ddraft{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:var(--surface);animation:popup .2s both}
+.ddraft textarea{resize:none;field-sizing:content;min-height:42px;display:block;margin-top:4px}
+.ddraft:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.ddraft .dfrom{font-size:12px;color:var(--muted);display:flex;gap:8px;margin-top:6px}.ddraft .dfrom span{flex:1}
+.dnone{font-size:12.5px;line-height:1.6;color:var(--fg-2);padding:7px 2px;border-bottom:1px solid var(--line)}
+.dnone small{display:block;color:var(--muted);font-size:12px}
+
 /* ---------- narrow ---------- */
 @media (max-width: 1100px){
   #app{grid-template-columns:150px minmax(0,1fr) 300px}
@@ -753,13 +799,15 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
     <div class="edit-pill" id="editPill" hidden role="status"></div>
   </main>
 
-  <aside class="side" aria-label="Chat, comments and changes">
+  <aside class="side" aria-label="Discussion, chat, comments and changes">
     <div class="tabs">
+      <button class="tab" data-tab="discuss">Discuss</button>
       <button class="tab" data-tab="chat">Chat</button>
       <button class="tab" data-tab="comments">Comments <span class="tc" id="tcComments">0</span></button>
       <button class="tab" data-tab="changes">Changes <span class="tc" id="tcChanges">0</span></button>
     </div>
     <div class="side-body" id="sideBody"></div>
+    <div class="dfoot" id="discFoot" hidden></div>
     <div class="composer" id="composer" hidden>
       <div class="ctxchips" id="ctxChips"></div>
       <div class="cbox"><textarea id="chatIn" rows="1" placeholder="Ask, or tell the agent what to change…" aria-label="Talk to the agent"></textarea><button class="send" id="chatSend" aria-label="Send" title="Send (Enter)">↑</button></div>
@@ -782,6 +830,7 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
   <h4>How it works</h4>
   <p class="how">Just say it: press <kbd>A</kbd>, click an element, and it goes along with your message: “add a retry here”, “what does this API affect?”<br>Or circle first: press <kbd>C</kbd>, leave comments, then <kbd>⇧</kbd><kbd>A</kbd> applies them all.</p>
   <dl>
+    <dt><kbd>D</kbd></dt><dd>Discuss: the agent asks you, and what you settle becomes comments</dd>
     <dt><kbd>C</kbd></dt><dd>Comment mode on / off</dd>
     <dt><kbd>Enter</kbd></dt><dd>Save the comment (<kbd>⇧</kbd><kbd>Enter</kbd> for a new line)</dd>
     <dt><kbd>Esc</kbd></dt><dd>Cancel; again to leave comment mode</dd>
@@ -960,7 +1009,7 @@ let S = {
 };
 let past = [], future = [];
 const UI = {
-  view: 'seq', side: 'chat', sel: null, chatBusy: null, commenting: false, applying: null, preview: null,
+  view: 'seq', side: 'discuss', sel: null, chatBusy: null, commenting: false, applying: null, preview: null,
   pinned: null, hoverEid: null, animRound: 0, animSeen: {}, fx: [], fxSeen: {},
   collapsed: new Set(), focusComment: null, fresh: null, pop: null, exportSel: 'handoff', delta: false,
   zoom: {}, fit: {}, narrow: false, ghosts: [], ghostSeen: {}, hit: null,
@@ -1577,11 +1626,13 @@ function renderSide() {
   $('#tcComments').textContent = S.comments.filter(c => c.status !== 'applied').length;
   $('#tcChanges').textContent = S.changes.filter(c => c.kind !== 'question').length;
   const body = $('#sideBody');
-  const chat = UI.side === 'chat';
-  $('.side').classList.toggle('chat', chat);
+  const chat = UI.side === 'chat', disc = UI.side === 'discuss';
+  $('.side').classList.toggle('chat', chat); $('.side').classList.toggle('disc', disc);
+  $('#discFoot').hidden = !disc;
   $('#composer').hidden = !chat;
   $('#btnAgent').classList.toggle('on', chat);
   if (chat) { body.innerHTML = chatHTML(); renderCtx(); body.scrollTop = body.scrollHeight; return; }
+  if (disc) { body.innerHTML = discussHTML(); $('#discFoot').innerHTML = discFootHTML(); return; }
   body.innerHTML = UI.side === 'comments' ? commentsHTML() : changesHTML();
 }
 function cardHTML(c) {
@@ -2083,7 +2134,7 @@ function scriptB(m, c, ch) {
   if (pd) { pd.text = 'A class has a title, a start time and a number of seats. A booking has its class, a name, an email, the time it was made and a status (pending / confirmed / cancelled, pending when new).'; add('prose:p-data', 'mod', true); }
 }
 const DEL_RE = /\b(delete|remove|drop|take out|get rid of)\b/i;
-const wantsDelete = c => DEL_RE.test(c.text) && !isQuestion(c);
+const wantsDelete = c => !c.decided && DEL_RE.test(c.text) && !isQuestion(c);
 function removeSeq(items, id) {
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
@@ -2186,7 +2237,7 @@ function genericApply(m, c, ch) {
 function commitRound(objs, before, note, mid) {
   const issuesBefore = checkIssues(S.model);
   const m = clone(S.model); const changes = [];
-  objs.forEach(c => { if (c.seed === 'A') scriptA(m, c, changes); else if (c.seed === 'B') scriptB(m, c, changes); else genericApply(m, c, changes); });
+  objs.forEach(c => { if (c.seed === 'A') scriptA(m, c, changes); else if (c.seed === 'B') scriptB(m, c, changes); else if (DAPPLY[c.seed]) DAPPLY[c.seed](m, c, changes); else genericApply(m, c, changes); });
   const gone = new Set(changes.filter(c => c.kind === 'del').map(c => c.eid));
   for (let i = changes.length - 1; i >= 0; i--) { const c = changes[i]; if (c.kind === 'mod' && gone.has(c.eid)) changes.splice(i, 1); else if (changes.findIndex(x => x.eid === c.eid && x.kind === c.kind) < i) changes.splice(i, 1); }
   const diff = {};
@@ -2425,6 +2476,190 @@ $('.side').addEventListener('click', e => {
     sendChat(g.text);
   }
 });
+
+/* ================= discuss (simulated): questions → decisions → comment drafts ================= */
+// Each question: where it points, why it is asked, options [key, label, consequence, comment text or null (= the design
+// already says so, with the reason)], the answer to a counter-question, and `when`: what must be decided before it makes sense.
+const picked = (id, k) => { const a = DISC.a[id]; return a && a.st === 'decided' && (k === undefined || a.pick === k); };
+const ownText = id => { const a = DISC.a[id]; return a && a.st === 'decided' && a.pick === 'own' ? a.own : ''; };
+const DQ = [
+  { id: 'race', eid: 'seq:m4', short: 'The last seat', q: 'Two people go for the last seat at once. What stops an overbooking?',
+    why: 'Comment #1 says to return 409 when full, but not how to catch a seat that was there at the check and gone at the submit.',
+    opts: [['tx', 'Check again in the same transaction as the write', 'No overbooking, smallest change; a few people find out only after filling in the form', 'When creating a booking, lock and check the seats in the same transaction as the write, so two people cannot both take the last seat'],
+      ['hold', 'Hold the seat for 10 minutes when a time is picked', 'Nobody loses a seat while typing; needs a hold time and a release when it runs out', 'Hold the seat for 10 minutes when a time is picked; keep held_until in bookings and release it when it runs out'],
+      ['over', 'Allow a little overbooking; the shop sorts it out', 'Simplest; a guest may arrive to find no seat', 'Allow a little overbooking that the shop handles by contacting people, and say so under system behaviour']],
+    ans: 'Today the app checks the seats (m2) and then books (m4). If two people both see 1 left before either submits, both bookings go through. So the check has to happen together with the write, or the seat has to be held earlier.' },
+  { id: 'dup', eid: 'er:bookings', short: 'Booking twice', q: 'Should the same email be able to book the same class again?',
+    why: 'Idempotency-Key only catches retries of one submit, not someone filling in the form again the next day.',
+    opts: [['uniq', 'No, one booking per email per class', 'No seats taken by mistake; booking for a friend needs their email', 'One booking per email per class (class_id + email unique); return 409 for a second one'],
+      ['party', 'One booking per email, with a number of people', 'Easy for groups; seats are then counted by people', 'Let a booking carry a number of people (party_size) and count seats by the total'],
+      ['multi', 'Yes, let them', 'Most freedom; a slip and a booking for a friend look the same', null, 'The design does not block repeats today']],
+    ans: 'bookings has no unique constraint today, so one person booking three times takes three seats. In a class of 8 that is a lot.' },
+  { id: 'mail', eid: 'flow:done', short: 'Confirmation', q: 'Once the screen is closed, where does someone find their booking?',
+    why: 'The design collects an email but never says whether one is sent; today the confirmation is only on the screen.',
+    opts: [['mail', 'Send a confirmation email', 'What people expect; needs an email service', 'After a booking succeeds, send the user a confirmation email in the background'],
+      ['look', 'Let them look it up in the app', 'No email needed; one more API, and nobody may look up others by email', 'Add GET /bookings/{id} so people can look up their own booking in the app'],
+      ['screen', 'On the screen is enough', 'Smallest scope; gone once it is closed', null, 'The design already shows it only on the screen']],
+    ans: 'The goal says nobody should need to message back and forth to confirm. If the details are gone once the screen closes, people will still message to ask when and where.' },
+  { id: 'wait', eid: 'prose:p-out', short: 'Waiting list', when: () => /wait/i.test(ownText('race')), q: 'You just mentioned a waiting list, but the design puts it out of scope for this version. Which one holds?',
+    why: 'The two contradict each other, and whoever builds this cannot tell which to follow.',
+    opts: [['out', 'Leave it out; when full, ask them to pick another time', 'Scope stays the same; I will change your earlier answer to match', null, 'The design already puts a waiting list out of scope'],
+      ['in', 'Build the waiting list in this version', 'One more table, and you need to decide the order and how people are told', 'Bring the waiting list into this version: add a waitlist table and take it off the out-of-scope line']],
+    ans: 'A waiting list only works if seats free up. This version has no cancelling, so people on it would almost never get a seat.' },
+  { id: 'fail', eid: 'seq:m8', short: 'Email fails', when: () => picked('mail', 'mail'), q: 'If the confirmation email fails, does the booking still stand?',
+    why: 'You just decided to send email, and email services do go down.',
+    opts: [['retry', 'Yes, retry 3 times in the background', 'Users are not affected; a very few get no email', 'A failed confirmation email does not affect the booking; retry 3 times in the background'],
+      ['roll', 'No, cancel the whole booking', 'Everyone gets an email; when the service is down, nobody can book', 'If the confirmation email cannot be sent, cancel the booking and return 503']],
+    ans: 'Waiting for the email in the same request also adds a second or two after the submit. In the background that goes away.' },
+  { id: 'cancel', eid: 'er:bookings', short: 'cancelled status', when: () => picked('race') || picked('dup'), q: 'Comment #2 wants a cancelled status, but cancelling is out of scope. Who sets it to cancelled?',
+    why: 'With a status nobody writes, whoever builds this will think an API is missing.',
+    opts: [['admin', 'Only the shop, in its back office', 'Keeps the status, no cancelling in the app; scope stays the same', 'Say under out of scope: no cancelling in the app; only the shop sets cancelled, in its back office'],
+      ['drop', 'Drop it until cancelling is built', 'Cleanest design; one more database change later', 'Keep only pending / confirmed for now, and add cancelled when cancelling is built'],
+      ['in', 'Build cancelling in this version', 'People can free up their own seats; one more API and a permission check', 'Bring cancelling into this version: add DELETE /bookings/{id} and take it off the out-of-scope line']],
+    ans: 'Comment #2 lists pending / confirmed / cancelled. The first two are written when a booking is made and confirmed; no step ever uses cancelled.' },
+];
+const DISC = { on: false, scope: null, round: 0, ask: [], a: {}, busy: null, said: '', drafts: null, ver: 0 };
+const dq = id => DQ.find(x => x.id === id);
+const optOf = id => { const a = DISC.a[id]; return a && dq(id).opts.find(o => o[0] === a.pick); };
+const decided = () => DQ.filter(q => picked(q.id));
+const skipped = () => DQ.filter(q => DISC.a[q.id] && DISC.a[q.id].st === 'skipped');
+const isNew = q => !DISC.a[q.id].made;
+const inScope = q => !DISC.scope || q.eid === DISC.scope || blockOf(q.eid) === blockOf(DISC.scope) || relatedOf(DISC.scope, S.model).includes(q.eid);
+const nextQs = () => DQ.filter(q => inScope(q) && (!q.when || q.when()) && !(DISC.a[q.id] && ['decided', 'skipped'].includes(DISC.a[q.id].st))).slice(0, 3);
+const ansText = id => DISC.a[id].pick === 'own' ? DISC.a[id].own : optOf(id)[1];
+
+function discThink(lines, done) {
+  DISC.busy = lines[0]; renderSide();
+  const step = reduced() ? 150 : 520;
+  lines.forEach((l, i) => setTimeout(() => { DISC.busy = l; const el = $('#discLive'); if (el) el.textContent = l; }, i * step));
+  setTimeout(() => { DISC.busy = null; done(); renderSide(); $('#sideBody').scrollTop = 0; }, lines.length * step + 200);
+}
+function discRound(first) {
+  const open = S.comments.filter(c => c.status !== 'applied').length;
+  discThink(first ? [`Reading design.md (v${S.version})`, `Checking your comments (${open})`, 'Looking for open decisions that would change the design'] : ['Noting your decisions', 'Checking for contradictions', 'Seeing what is still open'], () => {
+    DISC.ver = S.version; DISC.ask = nextQs().map(q => q.id); DISC.round++;
+    const n = DISC.ask.length;
+    DISC.said = !n ? (decided().length ? 'Everything that would change this design is settled. Turn it into comments, or reopen a decision.' : 'Nothing is left to decide here.')
+      : first ? `I have read it. Open points that do not depend on each other: ${n}. Let us take them together.` : `Your decisions leave more to settle: ${n}.`;
+    if (n) jumpTo(dq(DISC.ask[0]).eid);
+  });
+}
+function discussHTML() {
+  if (DISC.busy) return `<div class="msg-a"><div class="working">The agent is thinking</div><div class="live" id="discLive">${esc(DISC.busy)}</div></div>`;
+  if (!DISC.on) return `<div class="chat-empty"><b>Talk it through before you change it.</b><br>The agent reads the design and asks you about what is still open. Pick an answer, write your own, skip, or ask something back first. <b>Discussing never changes the design</b>; what you settle becomes comments for you to confirm.
+    <div class="sugs"><button class="sug" data-disc="start">Discuss the whole design<small>Pour-over class booking · v${S.version}</small></button>${UI.sel ? `<button class="sug" data-disc="startsel">Only what I selected<small>📍 ${esc(fullLabel(UI.sel))}</small></button>` : ''}</div>${UI.sel ? '' : '<br>Or click an element in the diagram first to discuss just that.'}</div>`;
+  if (DISC.drafts) return draftsHTML();
+  const dec = decided(), sk = skipped();
+  let s = `<div class="dstat"><span>Decided <b>${dec.length}</b></span><span>This round <b>${DISC.ask.length}</b></span>${sk.length ? `<span>Skipped <b>${sk.length}</b></span>` : ''}<span class="sp"></span><button class="lnk2" data-disc="restart">Start over</button></div>`;
+  if (DISC.scope) s += `<div class="ctxchips" style="margin-bottom:10px"><span class="cchip"><span>📍 Only ${esc(trunc(fullLabel(DISC.scope), 26))}</span><button data-disc="unscope" aria-label="Discuss the whole design instead">×</button></span></div>`;
+  if (DISC.ver !== S.version) s += `<p class="dsay">The design is now v${S.version}. I will read it again before the next round.</p>`;
+  if (dec.length) s += `<details class="ddl"${DISC.ask.length ? '' : ' open'}><summary>Decided · ${dec.length}</summary>${dec.map(q => `<div class="ddec"><div class="w"><button data-disc="loc" data-q="${q.id}">${esc(q.short)}</button><b>${esc(ansText(q.id))}</b></div>${DISC.a[q.id].made ? '<span class="pill">Now a comment</span>' : `<button class="lnk" data-disc="reopen" data-q="${q.id}">Reopen</button>`}</div>`).join('')}</details>`;
+  if (DISC.said) s += `<p class="dsay">${esc(DISC.said)}</p>`;
+  s += DISC.ask.map(qHTML).join('');
+  const later = sk.filter(q => !DISC.ask.includes(q.id));
+  if (later.length) s += `<div class="sec-h">Skipped, still open</div>${later.map(q => `<div class="ddec"><div class="w"><button data-disc="loc" data-q="${q.id}">${esc(q.short)}</button><b>${esc(q.q)}</b></div><button class="lnk" data-disc="reopen" data-q="${q.id}">Discuss now</button></div>`).join('')}`;
+  return s;
+}
+function qHTML(id) {
+  const q = dq(id), a = DISC.a[id] || {}, sk = a.st === 'skip';
+  return `<div class="dq${a.pick ? ' done' : ''}${sk ? ' skip' : ''}" data-q="${id}"><button class="dq-t" data-disc="loc" data-q="${id}" title="Show this in the diagram"><span class="dloc">📍 ${esc(fullLabel(q.eid))}</span>${esc(q.q)}</button><p class="dwhy">${esc(q.why)}</p>
+    ${(a.talk || []).map(t => `<div class="dans"><em>You asked: ${esc(t)}</em>${esc(q.ans)}</div>`).join('')}
+    <div class="dopts" role="radiogroup" aria-label="${esc(q.q)}">${q.opts.map((o, i) => `<button class="dopt" role="radio" aria-checked="${a.pick === o[0]}" data-disc="pick" data-q="${id}" data-o="${o[0]}"><i></i><b>${esc(o[1])}${i ? '' : '<span class="drec">Suggested</span>'}</b><small>${esc(o[2])}</small></button>`).join('')}
+      <label class="dopt own" aria-checked="${a.pick === 'own'}"><i></i><input data-own="${id}" value="${esc(a.own || '')}" placeholder="None of these. My own answer…" aria-label="Write your own answer"></label></div>
+    ${a.asking ? `<div class="dask"><input data-askq="${id}" placeholder="What do you want to understand first? Enter to send" aria-label="Ask the agent first"></div>` : ''}
+    <div class="dq-f"><button class="lnk" data-disc="ask" data-q="${id}">Ask about this first…</button><button class="lnk" data-disc="skip" data-q="${id}">${sk ? 'Discuss it after all' : 'Skip for now'}</button></div></div>`;
+}
+const handled = () => DISC.ask.filter(id => { const a = DISC.a[id]; return a && (a.st === 'skip' || (a.pick && (a.pick !== 'own' || (a.own || '').trim()))); });
+function discFootHTML() {
+  if (DISC.busy || !DISC.on) return '<span class="dstat" style="border:0;margin:0;padding:0">Discussing only reads the design</span>';
+  if (DISC.drafts) { const n = DISC.drafts.filter(d => d.text.trim()).length; return `<button class="btn" data-disc="back">Back</button><span class="sp"></span><button class="btn primary" data-disc="confirm"${n ? '' : ' disabled'}>Add comments (${n})</button>`; }
+  const n = decided().filter(isNew).length;
+  return (DISC.ask.length ? `<button class="btn primary" data-disc="send"${handled().length ? '' : ' disabled'}>Send round ${handled().length}/${DISC.ask.length}</button>` : '') + `<span class="sp"></span>` + `<button class="btn${DISC.ask.length ? '' : ' primary'}" data-disc="draft"${n ? '' : ' disabled'}>Turn into comments${n ? ` (${n})` : ''}</button>`;
+}
+function draftsHTML() {
+  const none = decided().filter(q => isNew(q) && DISC.a[q.id].pick !== 'own' && !optOf(q.id)[3]);
+  const sk = skipped();
+  return `<p class="dsay">${DISC.drafts.length ? 'These are comment drafts. Edit or delete them here. Nothing changes until you add them.' : 'These decisions all match the design as it is. Nothing to change.'}</p>`
+    + DISC.drafts.map((d, i) => `<div class="ddraft"><button class="dq-t" data-disc="loc" data-q="${d.q}"><span class="dloc">📍 ${esc(fullLabel(dq(d.q).eid))}</span></button><textarea data-draft="${i}" rows="2" aria-label="Comment draft">${esc(d.text)}</textarea><div class="dfrom"><span>From: ${esc(dq(d.q).short)}</span><button class="lnk" data-disc="rmdraft" data-i="${i}">Delete</button></div></div>`).join('')
+    + (none.length ? `<div class="sec-h" style="margin-top:16px">No change needed · ${none.length}</div>${none.map(q => `<div class="dnone">${esc(q.short)}: ${esc(ansText(q.id))}<small>${esc(optOf(q.id)[4])}</small></div>`).join('')}` : '')
+    + (sk.length ? `<div class="sec-h" style="margin-top:16px">Skipped, still open · ${sk.length}</div>${sk.map(q => `<div class="dnone">${esc(q.q)}</div>`).join('')}` : '');
+}
+function discAct(a, b) {
+  const id = b.dataset.q, A = id && (DISC.a[id] = DISC.a[id] || {});
+  if (a === 'start' || a === 'startsel') { Object.assign(DISC, { on: true, scope: a === 'startsel' ? UI.sel : null, round: 0, a: {}, drafts: null }); return discRound(true); }
+  if (a === 'restart') { Object.assign(DISC, { on: false, scope: null, ask: [], a: {}, drafts: null, said: '' }); return renderSide(); }
+  if (a === 'unscope') { DISC.scope = null; return discRound(true); }
+  if (a === 'loc') return jumpTo(dq(id).eid);
+  if (a === 'pick') { A.pick = b.dataset.o; A.st = 'open'; }
+  if (a === 'skip') { A.st = A.st === 'skip' ? 'open' : 'skip'; if (A.st === 'skip') A.pick = null; }
+  if (a === 'ask') { A.asking = !A.asking; renderSide(); const i = $(`[data-askq="${id}"]`); if (i) i.focus(); return; }
+  if (a === 'reopen') {
+    const held = DQ.filter(q => q.when && q.when()); // questions that make sense now; the ones that stop making sense depended on this one
+    A.st = 'open'; DISC.ask = [id, ...DISC.ask.filter(x => x !== id)]; DISC.drafts = null;
+    const gone = held.filter(q => q.id !== id && DISC.a[q.id] && !DISC.a[q.id].made && !q.when());
+    gone.forEach(q => { delete DISC.a[q.id]; }); DISC.ask = DISC.ask.filter(x => !gone.some(q => q.id === x));
+    DISC.said = gone.length ? `OK, reopening “${dq(id).short}”. It decided “${gone.map(q => q.short).join(', ')}”, so that is open again too.` : `OK, reopening “${dq(id).short}”.`;
+    renderSide(); $('#sideBody').scrollTop = 0; return jumpTo(dq(id).eid);
+  }
+  if (a === 'send') {
+    handled().forEach(x => { const q = DISC.a[x]; q.st = q.st === 'skip' ? 'skipped' : 'decided'; q.asking = false; });
+    if (picked('wait', 'out') && ownText('race')) { Object.assign(DISC.a.race, { pick: 'tx', own: '' }); toast('“The last seat” is now: check again at the write, no waiting list'); }
+    return discRound(false);
+  }
+  if (a === 'draft') DISC.drafts = decided().filter(isNew).flatMap(q => { const o = optOf(q.id), own = DISC.a[q.id].pick === 'own';
+    return own ? [{ q: q.id, text: `${q.short}: ${DISC.a[q.id].own.trim()}`, seed: null }] : o[3] ? [{ q: q.id, text: o[3], was: o[3], seed: `${q.id}.${o[0]}` }] : []; });
+  if (a === 'back') DISC.drafts = null;
+  if (a === 'rmdraft') DISC.drafts.splice(Number(b.dataset.i), 1);
+  if (a === 'confirm') {
+    const list = DISC.drafts.filter(d => d.text.trim());
+    list.forEach(d => { const t = [dq(d.q).eid];
+      S.comments.push({ id: 'd' + Date.now() + d.q, n: S.nextN++, targets: t, label: targetLabel(t), text: d.text.trim(), status: UI.applying ? 'queued' : 'open', at: nowHM(), seed: d.text === d.was ? d.seed : null, decided: true });
+      DISC.a[d.q].made = true; });
+    DISC.drafts = null; UI.side = 'comments'; renderTop(); renderSide(); renderOverlay();
+    return toast(`Comments added: ${list.length} · ⇧A applies them together`);
+  }
+  renderSide();
+}
+$('.side').addEventListener('click', e => { const b = e.target.closest('[data-disc]'); if (b && !b.disabled) { if (UI.preview && b.dataset.disc !== 'loc') return toast('You are previewing an old version. Go back to the current one to discuss'); discAct(b.dataset.disc, b); } });
+$('#sideBody').addEventListener('input', e => {
+  const o = e.target.dataset.own, d = e.target.dataset.draft;
+  if (o) { const a = DISC.a[o] = DISC.a[o] || {}; a.own = e.target.value; a.pick = a.own.trim() ? 'own' : null; a.st = 'open';
+    const box = e.target.closest('.dq'); $$('.dopt', box).forEach(x => x.setAttribute('aria-checked', String(x.classList.contains('own') && !!a.pick))); box.classList.toggle('done', !!a.pick); box.classList.remove('skip'); $('#discFoot').innerHTML = discFootHTML(); }
+  if (d !== undefined) { DISC.drafts[d].text = e.target.value; $('#discFoot').innerHTML = discFootHTML(); }
+});
+$('#sideBody').addEventListener('keydown', e => {
+  const id = e.target.dataset && e.target.dataset.askq;
+  if (id && e.key === 'Enter' && !e.isComposing && e.target.value.trim()) { const a = DISC.a[id]; (a.talk = a.talk || []).push(e.target.value.trim()); a.asking = false; renderSide(); }
+});
+$('#sideBody').addEventListener('mouseover', e => { const b = e.target.closest('.dq,.ddec [data-q]'); if (!b) return; const el = findEl(curPane(), dq(b.dataset.q).eid); if (el) showHoverOn(el, true); });
+
+// what each decision changes when its comment is applied
+const DAPPLY = (() => {
+  const w = f => (m, c, ch) => f(m, (eid, kind, co) => ch.push({ eid, kind, src: c.id, collateral: !!co }));
+  const para = (m, add, after, id, text, co) => { if (m.prose.some(p => p.id === id)) return; m.prose.splice(m.prose.findIndex(p => p.id === after) + 1, 0, { id, kind: 'p', text }); add('prose:' + id, 'new', co); };
+  // the "out of scope" line, by what was taken in (wait, cancel) or spelled out (admin)
+  const OUT = { wait: 'Payment and cancelling a booking are not in this version.', cancel: 'Payment and waiting lists are not in this version.', 'cancel,wait': 'Payment is not in this version.', admin: 'Payment, waiting lists and cancelling in the app are not in this version; only the shop sets cancelled, in its back office.', 'admin,wait': 'Payment and cancelling in the app are not in this version; only the shop sets cancelled, in its back office.' };
+  const out = (m, add, what) => { const p = m.prose.find(x => x.id === 'p-out'); if (p) { p.in = [...(p.in || []), what].sort(); p.text = OUT[p.in.join()] || p.text; add('prose:p-out', 'mod'); } };
+  const field = (m, add, f, schema) => { const t = m.er.tables.find(x => x.id === 'bookings'); if (t.fields.some(x => x.name === f.name)) return; t.fields.push(f); add('er:bookings', 'mod'); add('er:bookings.' + f.name, 'new'); if (schema) { m.api.schemas.Booking.fields.push(schema); add('api:postBookings@201', 'mod', true); } };
+  const after = (m, id, it) => { const go = L => { const i = L.findIndex(x => x.id === id); if (i >= 0) { L.splice(i + 1, 0, it); return true; } return L.some(x => x.type === 'alt' && x.branches.some(b => go(b.items))); }; return go(m.seq.items); };
+  const c409 = (m, add, desc, err) => { const o = m.api.ops.find(x => x.id === 'postBookings'), r = o.responses.find(x => x.code === 409); if (r) { r.desc += '; ' + desc; r.when = (r.when ? r.when + ', or ' : '') + desc; add('api:postBookings@409', 'mod', true); } else { o.responses.push({ code: 409, desc, when: desc, schema: 'Error', err }); add('api:postBookings@409', 'new', true); } };
+  const bookingOp = (method, id, summary, responses) => ({ id, method, path: '/bookings/{id}', summary, tables: ['bookings'], params: [{ name: 'id', in: 'path', type: 'integer', example: 101, required: true, desc: 'booking id' }], body: null, responses: [...responses, { code: 404, desc: 'no such booking', when: 'no such booking', schema: 'Error', err: ['booking_not_found', 'no such booking'] }] });
+  return {
+    'race.tx': w((m, add) => { findSeq(m, 'm5').sub = 'one transaction: lock, check, write'; add('seq:m5', 'mod'); para(m, add, 'p-sys', 'p-tx', 'The seat check and the booking happen in one database transaction. When two people go for the last seat, only one booking succeeds.', true); }),
+    'race.hold': w((m, add) => { field(m, add, { name: 'held_until', type: 'timestamp' }); para(m, add, 'p-sys', 'p-hold', 'Once a time is picked, the seat is held for 10 minutes (held_until). If the form is not submitted by then, it is released.'); }),
+    'race.over': w((m, add) => para(m, add, 'p-sys', 'p-over', 'In the rare case of two submits at once, overbooking is allowed and the shop contacts the people involved.')),
+    'dup.uniq': w((m, add) => { m.er.tables.find(x => x.id === 'bookings').note = 'class_id + email unique'; add('er:bookings', 'mod'); c409(m, add, 'this email already booked', ['already_booked', 'this email already booked this class']); }),
+    'dup.party': w((m, add) => { field(m, add, { name: 'party_size', type: 'int' }, { name: 'party_size', type: 'integer', example: 2 }); m.api.ops.find(x => x.id === 'postBookings').body.push({ name: 'party_size', type: 'integer', example: 2 }); add('api:postBookings', 'mod', true); }),
+    'mail.mail': w((m, add) => { after(m, 'm8', { id: 'm-mail', from: 'api', to: 'user', label: 'confirmation email', sub: 'in the background', ret: true }); add('seq:m-mail', 'new'); m.flow.nodes.find(n => n.id === 'done').label = 'Confirmed + email'; add('flow:done', 'mod'); }),
+    'mail.look': w((m, add) => { m.api.ops.push(bookingOp('GET', 'getBooking', 'Look up one booking', [{ code: 200, desc: 'The booking', schema: 'Booking' }])); add('api:getBooking', 'new'); }),
+    'wait.in': w((m, add) => { m.er.tables.push({ id: 'waitlist', x: 40, y: 290, w: 236, fields: [{ name: 'id', type: 'int', pk: true }, { name: 'class_id', type: 'int', fk: 'classes.id' }, { name: 'email', type: 'varchar' }, { name: 'created_at', type: 'timestamp' }] }); add('er:waitlist', 'new'); out(m, add, 'wait'); }),
+    'fail.retry': w((m, add) => { const x = findSeq(m, 'm-mail'); if (x) { x.sub = 'in the background, 3 retries'; add('seq:m-mail', 'mod'); } para(m, add, 'p-sys', 'p-mail', 'The confirmation email is sent in the background, with up to 3 retries. The booking stands either way.'); }),
+    'fail.roll': w((m, add) => { para(m, add, 'p-sys', 'p-mail', 'If the confirmation email cannot be sent, the booking is cancelled and 503 is returned; the user is asked to try again later.'); const o = m.api.ops.find(x => x.id === 'postBookings'); o.responses.push({ code: 503, desc: 'Confirmation email failed; no booking made', when: 'the email fails', schema: 'Error', err: ['mail_unavailable', 'Booking is not available right now, try again later'] }); add('api:postBookings@503', 'new', true); }),
+    'cancel.admin': w((m, add) => out(m, add, 'admin')),
+    'cancel.drop': w((m, add) => { const t = m.er.tables.find(x => x.id === 'bookings').fields.find(f => f.name === 'status'); if (t) { t.values = ['pending', 'confirmed']; add('er:bookings.status', 'mod'); } const f = m.api.schemas.Booking.fields.find(x => x.name === 'status'); if (f) { f.enum = ['pending', 'confirmed']; add('api:postBookings@201', 'mod', true); } const p = m.prose.find(x => x.id === 'p-data'); p.text = p.text.replace(' / cancelled', ''); add('prose:p-data', 'mod', true); }),
+    'cancel.in': w((m, add) => { m.api.ops.push(bookingOp('DELETE', 'cancelBooking', 'Cancel a booking and free its seats', [{ code: 204, desc: 'Cancelled' }])); add('api:cancelBooking', 'new'); out(m, add, 'cancel'); }),
+  };
+})();
 
 /* ================= undo / redo ================= */
 function extraComments(ref) { return S.comments.filter(c => !ref.comments.some(o => o.id === c.id)); }
@@ -2795,7 +3030,7 @@ panesEl.addEventListener('click', e => {
   if (tg) { const id = tg.dataset.toggle; UI.collapsed.has(id) ? UI.collapsed.delete(id) : UI.collapsed.add(id); tg.parentElement.classList.toggle('collapsed'); renderOverlay(); }
   const chip = e.target.closest('[data-goto]'); if (chip) { switchView(chip.dataset.goto); return; }
   const el = e.target.closest('[data-eid]');
-  if (el && !UI.preview) { UI.sel = el.dataset.eid; markSel(); if (UI.side === 'chat') renderCtx(); }
+  if (el && !UI.preview) { UI.sel = el.dataset.eid; markSel(); if (UI.side === 'chat') renderCtx(); if (UI.side === 'discuss' && !DISC.on) renderSide(); }
   if (el && relatedOf(el.dataset.eid, S.model).length && !UI.preview) { clearTimeout(relT); UI.pinned = UI.pinned === el.dataset.eid ? null : el.dataset.eid; applyRel(UI.pinned || el.dataset.eid); }
   else if (!el && UI.pinned) clearRel();
 });
@@ -2857,6 +3092,7 @@ document.addEventListener('keydown', e => {
   if ($('#scrim')) return;
   const v = VIEWS.find(x => x.key === k); if (v) { switchView(v.id); return; }
   if (k === 'c' || k === 'C') { setCommenting(!UI.commenting); e.preventDefault(); return; }
+  if (k === 'd' || k === 'D') { setSide('discuss'); if (isNarrowScreen()) $('.side').scrollIntoView({ block: 'start' }); e.preventDefault(); return; }
   if (k === 'a') { openChat(); e.preventDefault(); return; }
   if (k === 'A') { startApply(); return; }
   if (k === 'e' || k === 'E') { openExport(); e.preventDefault(); return; }

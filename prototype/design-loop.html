@@ -619,6 +619,52 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes blink{50%{opacity:0}}
 
+/* ---------- discuss: the agent asks, the captain decides, decisions become comments ---------- */
+.tabs{gap:2px;padding-left:10px;padding-right:6px}
+.tab{padding-left:6px;padding-right:6px;gap:5px;font-size:13px}
+.tab .tc{padding:0 5px}
+.tabs{overflow-x:auto;scrollbar-width:none}
+.tab{white-space:nowrap}
+.dfoot{border-top:1px solid var(--line);padding:10px 12px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface)}
+.dfoot[hidden]{display:none}
+.dfoot .sp{flex:1}
+.dstat{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.dstat b{color:var(--fg);font-weight:600}.dstat .sp{flex:1}
+.dsay{font-size:13.5px;line-height:1.7;color:var(--fg-2);margin:0 0 12px;animation:popup .2s both}
+.dq{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px;background:var(--surface);box-shadow:var(--edge);animation:popup .2s both}
+.dq.done{border-color:var(--accent-line)}
+.dq.skip{border-style:dashed}.dq.skip .dopts{display:none}
+.dq-t{display:block;width:100%;text-align:left;border:0;background:none;padding:0;cursor:pointer;color:var(--fg);font:600 14px/1.55 var(--font)}
+.dq-t:hover .dloc{color:var(--fg)}
+.dloc{display:block;font:500 10.5px/1.6 var(--mono);color:var(--muted);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dwhy{font-size:12.5px;line-height:1.6;color:var(--muted);margin:4px 0 0}
+.dopts{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.dopt{display:grid;grid-template-columns:16px 1fr;gap:1px 9px;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:8px 10px;cursor:pointer;color:var(--fg);transition:border-color .15s,background .15s}
+.dopt:hover{border-color:var(--line-strong);background:var(--surface-2)}
+.dopt[aria-checked="true"]{border-color:var(--fg);background:var(--accent-bg)}
+.dopt i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--line-strong);margin-top:3px}
+.dopt[aria-checked="true"] i{border:4.5px solid var(--fg)}
+.dopt b{font-weight:550;font-size:13.5px;line-height:1.5}
+.dopt small{grid-column:2;color:var(--muted);font-size:12px;line-height:1.5}
+.drec{font:500 10.5px/1.6 var(--font);border-radius:999px;padding:0 7px;background:var(--surface-3);color:var(--fg-2);margin-left:6px;white-space:nowrap}
+.dopt input,.dask input,.ddraft textarea{width:100%;border:0;outline:0;background:none;color:var(--fg);font:13.5px/1.5 var(--font);padding:0}
+.dopt.own{cursor:text}.dopt.own:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.dq-f{display:flex;gap:12px;margin-top:9px;align-items:center}
+.dask{display:flex;gap:8px;align-items:center;margin-top:9px;border:1px solid var(--line-strong);border-radius:10px;padding:6px 6px 6px 10px}
+.dans{margin-top:9px;background:var(--surface-2);border-radius:10px;padding:9px 11px;font-size:13px;line-height:1.65;color:var(--fg-2);animation:popup .2s both}
+.dans em{display:block;font-style:normal;font-size:12px;color:var(--muted);margin-bottom:2px}
+.ddec{display:flex;gap:9px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.5}
+.ddec .w{flex:1;min-width:0}.ddec .w button{border:0;background:none;padding:0;text-align:left;cursor:pointer;color:var(--muted);font:12px/1.5 var(--font)}
+.ddec .w b{display:block;font-weight:550;overflow-wrap:anywhere}
+.ddec .lnk{flex:none;margin-top:2px}
+details.ddl{margin-bottom:14px}details.ddl summary{cursor:pointer;color:var(--fg-2);font-size:12.5px;font-weight:550;padding:4px 2px}
+.ddraft{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:var(--surface);animation:popup .2s both}
+.ddraft textarea{resize:none;field-sizing:content;min-height:42px;display:block;margin-top:4px}
+.ddraft:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.ddraft .dfrom{font-size:12px;color:var(--muted);display:flex;gap:8px;margin-top:6px}.ddraft .dfrom span{flex:1}
+.dnone{font-size:12.5px;line-height:1.6;color:var(--fg-2);padding:7px 2px;border-bottom:1px solid var(--line)}
+.dnone small{display:block;color:var(--muted);font-size:12px}
+
 /* ---------- narrow ---------- */
 @media (max-width: 1100px){
   #app{grid-template-columns:150px minmax(0,1fr) 300px}
@@ -753,13 +799,15 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
     <div class="edit-pill" id="editPill" hidden role="status"></div>
   </main>
 
-  <aside class="side" aria-label="對話、評論與改動">
+  <aside class="side" aria-label="討論、對話、評論與改動">
     <div class="tabs">
+      <button class="tab" data-tab="discuss">討論</button>
       <button class="tab" data-tab="chat">對話</button>
       <button class="tab" data-tab="comments">評論 <span class="tc" id="tcComments">0</span></button>
       <button class="tab" data-tab="changes">本輪改動 <span class="tc" id="tcChanges">0</span></button>
     </div>
     <div class="side-body" id="sideBody"></div>
+    <div class="dfoot" id="discFoot" hidden></div>
     <div class="composer" id="composer" hidden>
       <div class="ctxchips" id="ctxChips"></div>
       <div class="cbox"><textarea id="chatIn" rows="1" placeholder="問 agent，或叫它改設計…" aria-label="和 agent 對話"></textarea><button class="send" id="chatSend" aria-label="送出" title="送出（Enter）">↑</button></div>
@@ -782,6 +830,7 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
   <h4>怎麼用</h4>
   <p class="how">直接說：按 <kbd>A</kbd> 打開對話，點一下圖上的元素，它會跟著訊息一起送出——「這裡加逾時重試」「這支 API 牽動哪些地方？」。<br>先圈再一次改：按 <kbd>C</kbd> 圈元素留言，圈完按 <kbd>⇧</kbd><kbd>A</kbd> 一次套用。</p>
   <dl>
+    <dt><kbd>D</kbd></dt><dd>討論：agent 反問你，談定了再變成評論</dd>
     <dt><kbd>C</kbd></dt><dd>進入 / 離開評論模式</dd>
     <dt><kbd>Enter</kbd></dt><dd>儲存評論（<kbd>⇧</kbd><kbd>Enter</kbd> 換行）</dd>
     <dt><kbd>Esc</kbd></dt><dd>取消輸入；再按一次離開評論模式</dd>
@@ -960,7 +1009,7 @@ let S = {
 };
 let past = [], future = [];
 const UI = {
-  view: 'seq', side: 'chat', sel: null, chatBusy: null, commenting: false, applying: null, preview: null,
+  view: 'seq', side: 'discuss', sel: null, chatBusy: null, commenting: false, applying: null, preview: null,
   pinned: null, hoverEid: null, animRound: 0, animSeen: {}, fx: [], fxSeen: {},
   collapsed: new Set(), focusComment: null, fresh: null, pop: null, exportSel: 'handoff', delta: false,
   zoom: {}, fit: {}, narrow: false, ghosts: [], ghostSeen: {}, hit: null,
@@ -1577,11 +1626,13 @@ function renderSide() {
   $('#tcComments').textContent = S.comments.filter(c => c.status !== 'applied').length;
   $('#tcChanges').textContent = S.changes.filter(c => c.kind !== 'question').length;
   const body = $('#sideBody');
-  const chat = UI.side === 'chat';
-  $('.side').classList.toggle('chat', chat);
+  const chat = UI.side === 'chat', disc = UI.side === 'discuss';
+  $('.side').classList.toggle('chat', chat); $('.side').classList.toggle('disc', disc);
+  $('#discFoot').hidden = !disc;
   $('#composer').hidden = !chat;
   $('#btnAgent').classList.toggle('on', chat);
   if (chat) { body.innerHTML = chatHTML(); renderCtx(); body.scrollTop = body.scrollHeight; return; }
+  if (disc) { body.innerHTML = discussHTML(); $('#discFoot').innerHTML = discFootHTML(); return; }
   body.innerHTML = UI.side === 'comments' ? commentsHTML() : changesHTML();
 }
 function cardHTML(c) {
@@ -2083,7 +2134,7 @@ function scriptB(m, c, ch) {
   if (pd) { pd.text = '每堂課記錄標題、開課時間與名額；每筆預約記錄對應的課程、姓名、Email、建立時間，以及預約狀態（pending / confirmed / cancelled，新建時為 pending）。'; add('prose:p-data', 'mod', true); }
 }
 const DEL_RE = /刪掉|刪除|不要|移除|拿掉/;
-const wantsDelete = c => DEL_RE.test(c.text) && !isQuestion(c);
+const wantsDelete = c => !c.decided && DEL_RE.test(c.text) && !isQuestion(c);
 function removeSeq(items, id) {
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
@@ -2186,7 +2237,7 @@ function genericApply(m, c, ch) {
 function commitRound(objs, before, note, mid) {
   const issuesBefore = checkIssues(S.model);
   const m = clone(S.model); const changes = [];
-  objs.forEach(c => { if (c.seed === 'A') scriptA(m, c, changes); else if (c.seed === 'B') scriptB(m, c, changes); else genericApply(m, c, changes); });
+  objs.forEach(c => { if (c.seed === 'A') scriptA(m, c, changes); else if (c.seed === 'B') scriptB(m, c, changes); else if (DAPPLY[c.seed]) DAPPLY[c.seed](m, c, changes); else genericApply(m, c, changes); });
   const gone = new Set(changes.filter(c => c.kind === 'del').map(c => c.eid));
   for (let i = changes.length - 1; i >= 0; i--) { const c = changes[i]; if (c.kind === 'mod' && gone.has(c.eid)) changes.splice(i, 1); else if (changes.findIndex(x => x.eid === c.eid && x.kind === c.kind) < i) changes.splice(i, 1); }
   const diff = {};
@@ -2425,6 +2476,190 @@ $('.side').addEventListener('click', e => {
     sendChat(g.text);
   }
 });
+
+/* ================= discuss (simulated): questions → decisions → comment drafts ================= */
+// Each question: where it points, why it is asked, options [key, label, consequence, comment text or null (= the design
+// already says so, with the reason)], the answer to a counter-question, and `when`: what must be decided before it makes sense.
+const picked = (id, k) => { const a = DISC.a[id]; return a && a.st === 'decided' && (k === undefined || a.pick === k); };
+const ownText = id => { const a = DISC.a[id]; return a && a.st === 'decided' && a.pick === 'own' ? a.own : ''; };
+const DQ = [
+  { id: 'race', eid: 'seq:m4', short: '最後一個名額', q: '兩個人同時搶最後一個名額，靠什麼保證不會超收？',
+    why: '評論 #1 說滿了回 409，但沒說怎麼擋住「查的時候還有、送出時沒了」。',
+    opts: [['tx', '寫入時在同一個交易裡再查一次', '不會超收，改動最少；少數人填完才知道滿了', '建立預約時，在同一個交易裡鎖住並檢查名額再寫入，避免兩人同時搶到最後一位而超收'],
+      ['hold', '選時段時先保留 10 分鐘', '填表時不怕被搶；要多存保留時間，還要處理逾時釋放', '選時段時先保留名額 10 分鐘，bookings 記錄 held_until，逾時自動釋放'],
+      ['over', '允許少量超收，店家人工處理', '最簡單；客人可能到現場才發現沒位子', '允許少量超收，由店家人工聯絡處理，在系統行為裡寫明']],
+    ans: '現在的順序是 App 先查名額（m2），再送出預約（m4）。兩個人都在對方送出前查到「剩 1」，就會兩筆都成功。所以檢查一定要和寫入放在一起，或是更早就先佔位。' },
+  { id: 'dup', eid: 'er:bookings', short: '重複預約', q: '同一個 Email 再預約同一堂課，要擋嗎？',
+    why: 'Idempotency-Key 只擋同一次送出的重試，擋不住隔天再填一次。',
+    opts: [['uniq', '擋，每堂課每個 Email 限一筆', '不會誤佔名額；幫朋友報名要用對方的 Email', '同一堂課同一個 Email 只能有一筆預約（class_id + email 唯一），重複時回 409'],
+      ['party', '一個 Email 一筆，但可以填人數', '揪團方便；名額要改用人數加總', '一筆預約可以填人數（party_size），名額用人數加總計算'],
+      ['multi', '不擋', '最自由；分不出是手滑還是幫朋友訂', null, '現在的設計就沒有擋重複']],
+    ans: 'bookings 現在沒有任何唯一限制，所以同一個人訂三次會佔三個名額。這堂課如果只有 8 個位子，影響就很明顯。' },
+  { id: 'mail', eid: 'flow:done', short: '預約確認', q: '關掉畫面之後，使用者要去哪裡找自己的預約？',
+    why: '設計收了 Email，但沒寫會不會寄信；現在確認只出現在畫面上。',
+    opts: [['mail', '寄一封確認信', '最符合預期；要串寄信服務', '預約成功後在背景寄確認信給使用者'],
+      ['look', '在 App 裡查得到', '不用寄信；要多一支 API，還要防止別人用 Email 查到個資', '新增 GET /bookings/{id}，讓使用者在 App 裡查自己的預約'],
+      ['screen', '只顯示在畫面上就好', '範圍最小；關掉就找不到了', null, '現在的設計就只顯示在畫面上']],
+    ans: '目標寫的是「不必再傳訊息來回確認」。如果關掉畫面就找不到預約資訊，使用者多半還是會傳訊息來問時間和地點。' },
+  { id: 'wait', eid: 'prose:p-out', short: '候補名單', when: () => /候補|wait/i.test(ownText('race')), q: '你剛才提到候補，但「範圍外」寫這一版不做候補。以哪個為準？',
+    why: '兩邊互相矛盾，照著做的人不知道該聽哪一句。',
+    opts: [['out', '維持不做，滿了就請他改選時段', '範圍不變；我會把你前一題的答案改成這個意思', null, '「範圍外」已經寫明不做候補'],
+      ['in', '這一版就做候補', '要多一張表，還要決定遞補順序和通知方式', '把候補名單納入這一版：新增 waitlist 表，並從「範圍外」移除']],
+    ans: '候補要成立，得先有人會釋出名額。這一版沒有取消預約，所以候補的人幾乎等不到位子。' },
+  { id: 'fail', eid: 'seq:m8', short: '確認信寄失敗', when: () => picked('mail', 'mail'), q: '確認信寄失敗的時候，預約還算成立嗎？',
+    why: '你剛決定要寄信，寄信服務總有掛掉的時候。',
+    opts: [['retry', '算，背景重試 3 次', '使用者不受影響；極少數人收不到信', '確認信寄送失敗不影響預約，在背景重試 3 次'],
+      ['roll', '不算，整筆取消', '保證人人有信；寄信服務一掛，就沒人能預約', '確認信寄不出去就取消這筆預約並回 503']],
+    ans: '如果放在同一個流程裡等它寄完，使用者送出後也會多等一兩秒。放到背景就沒有這個問題。' },
+  { id: 'cancel', eid: 'er:bookings', short: 'cancelled 狀態', when: () => picked('race') || picked('dup'), q: '評論 #2 要有 cancelled 狀態，但「範圍外」寫不做取消預約。那誰會把它改成 cancelled？',
+    why: '沒有人會寫入的狀態，做的人會以為漏了一支 API。',
+    opts: [['admin', '只有店家在後台改', '留著狀態，App 不提供取消；範圍不變', '在「範圍外」寫明：App 內不提供取消，cancelled 只由店家在後台標記'],
+      ['drop', '拿掉，等做取消功能時再加', '設計最乾淨；之後要多一次資料庫變更', '預約狀態先只留 pending / confirmed，cancelled 等做取消功能時再加'],
+      ['in', '這一版就做取消', '使用者能自己釋出名額；多一支 API 和權限檢查', '把取消預約納入這一版：新增 DELETE /bookings/{id}，並從「範圍外」移除']],
+    ans: '評論 #2 列了 pending / confirmed / cancelled 三個值。前兩個在建立和確認時會寫入，只有 cancelled 找不到任何一步會用到。' },
+];
+const DISC = { on: false, scope: null, round: 0, ask: [], a: {}, busy: null, said: '', drafts: null, ver: 0 };
+const dq = id => DQ.find(x => x.id === id);
+const optOf = id => { const a = DISC.a[id]; return a && dq(id).opts.find(o => o[0] === a.pick); };
+const decided = () => DQ.filter(q => picked(q.id));
+const skipped = () => DQ.filter(q => DISC.a[q.id] && DISC.a[q.id].st === 'skipped');
+const isNew = q => !DISC.a[q.id].made;
+const inScope = q => !DISC.scope || q.eid === DISC.scope || blockOf(q.eid) === blockOf(DISC.scope) || relatedOf(DISC.scope, S.model).includes(q.eid);
+const nextQs = () => DQ.filter(q => inScope(q) && (!q.when || q.when()) && !(DISC.a[q.id] && ['decided', 'skipped'].includes(DISC.a[q.id].st))).slice(0, 3);
+const ansText = id => DISC.a[id].pick === 'own' ? DISC.a[id].own : optOf(id)[1];
+
+function discThink(lines, done) {
+  DISC.busy = lines[0]; renderSide();
+  const step = reduced() ? 150 : 520;
+  lines.forEach((l, i) => setTimeout(() => { DISC.busy = l; const el = $('#discLive'); if (el) el.textContent = l; }, i * step));
+  setTimeout(() => { DISC.busy = null; done(); renderSide(); $('#sideBody').scrollTop = 0; }, lines.length * step + 200);
+}
+function discRound(first) {
+  const open = S.comments.filter(c => c.status !== 'applied').length;
+  discThink(first ? [`讀取 design.md（v${S.version}）`, `對照你的 ${open} 則評論`, '找還沒決定、會影響設計的事'] : ['記下你的決定', '檢查有沒有互相矛盾', '看看還剩什麼沒決定'], () => {
+    DISC.ver = S.version; DISC.ask = nextQs().map(q => q.id); DISC.round++;
+    const n = DISC.ask.length;
+    DISC.said = !n ? (decided().length ? '會影響這份設計的事都談完了。可以整理成評論，或翻案重談。' : '這裡沒有還沒決定的事了。')
+      : first ? `我讀完了。設計裡有 ${n} 件事沒寫清楚，彼此不影響，先一起問。` : `照你的決定，還有 ${n} 件事要先談清楚。`;
+    if (n) jumpTo(dq(DISC.ask[0]).eid);
+  });
+}
+function discussHTML() {
+  if (DISC.busy) return `<div class="msg-a"><div class="working">agent 在想</div><div class="live" id="discLive">${esc(DISC.busy)}</div></div>`;
+  if (!DISC.on) return `<div class="chat-empty"><b>先談清楚，再動手改。</b><br>agent 會讀過設計，把還沒決定的事一題一題問你。你可以選、自己寫、跳過，或先反問。<b>討論不會改到設計</b>，談定的事最後整理成評論，由你確認。
+    <div class="sugs"><button class="sug" data-disc="start">談整份設計<small>咖啡手沖課程預約 · v${S.version}</small></button>${UI.sel ? `<button class="sug" data-disc="startsel">只談我選的地方<small>📍 ${esc(fullLabel(UI.sel))}</small></button>` : ''}</div>${UI.sel ? '' : '<br>也可以先在圖上點一個元素，只談那一塊。'}</div>`;
+  if (DISC.drafts) return draftsHTML();
+  const dec = decided(), sk = skipped();
+  let s = `<div class="dstat"><span>已決定 <b>${dec.length}</b></span><span>這一輪 <b>${DISC.ask.length}</b> 題</span>${sk.length ? `<span>跳過 <b>${sk.length}</b></span>` : ''}<span class="sp"></span><button class="lnk2" data-disc="restart">重新開始</button></div>`;
+  if (DISC.scope) s += `<div class="ctxchips" style="margin-bottom:10px"><span class="cchip"><span>📍 只談 ${esc(trunc(fullLabel(DISC.scope), 26))}</span><button data-disc="unscope" aria-label="改談整份設計">×</button></span></div>`;
+  if (DISC.ver !== S.version) s += `<p class="dsay">設計已經變成 v${S.version}，下一輪我會重新讀過再問。</p>`;
+  if (dec.length) s += `<details class="ddl"${DISC.ask.length ? '' : ' open'}><summary>已決定的事 · ${dec.length}</summary>${dec.map(q => `<div class="ddec"><div class="w"><button data-disc="loc" data-q="${q.id}">${esc(q.short)}</button><b>${esc(ansText(q.id))}</b></div>${DISC.a[q.id].made ? '<span class="pill">已變成評論</span>' : `<button class="lnk" data-disc="reopen" data-q="${q.id}">翻案</button>`}</div>`).join('')}</details>`;
+  if (DISC.said) s += `<p class="dsay">${esc(DISC.said)}</p>`;
+  s += DISC.ask.map(qHTML).join('');
+  const later = sk.filter(q => !DISC.ask.includes(q.id));
+  if (later.length) s += `<div class="sec-h">跳過、還沒決定</div>${later.map(q => `<div class="ddec"><div class="w"><button data-disc="loc" data-q="${q.id}">${esc(q.short)}</button><b>${esc(q.q)}</b></div><button class="lnk" data-disc="reopen" data-q="${q.id}">現在談</button></div>`).join('')}`;
+  return s;
+}
+function qHTML(id) {
+  const q = dq(id), a = DISC.a[id] || {}, sk = a.st === 'skip';
+  return `<div class="dq${a.pick ? ' done' : ''}${sk ? ' skip' : ''}" data-q="${id}"><button class="dq-t" data-disc="loc" data-q="${id}" title="在圖上看這個地方"><span class="dloc">📍 ${esc(fullLabel(q.eid))}</span>${esc(q.q)}</button><p class="dwhy">${esc(q.why)}</p>
+    ${(a.talk || []).map(t => `<div class="dans"><em>你問：${esc(t)}</em>${esc(q.ans)}</div>`).join('')}
+    <div class="dopts" role="radiogroup" aria-label="${esc(q.q)}">${q.opts.map((o, i) => `<button class="dopt" role="radio" aria-checked="${a.pick === o[0]}" data-disc="pick" data-q="${id}" data-o="${o[0]}"><i></i><b>${esc(o[1])}${i ? '' : '<span class="drec">建議</span>'}</b><small>${esc(o[2])}</small></button>`).join('')}
+      <label class="dopt own" aria-checked="${a.pick === 'own'}"><i></i><input data-own="${id}" value="${esc(a.own || '')}" placeholder="都不是，我自己寫…" aria-label="自己寫答案"></label></div>
+    ${a.asking ? `<div class="dask"><input data-askq="${id}" placeholder="想先弄懂什麼？Enter 送出" aria-label="先問 agent"></div>` : ''}
+    <div class="dq-f"><button class="lnk" data-disc="ask" data-q="${id}">我想先問…</button><button class="lnk" data-disc="skip" data-q="${id}">${sk ? '還是要談' : '先跳過'}</button></div></div>`;
+}
+const handled = () => DISC.ask.filter(id => { const a = DISC.a[id]; return a && (a.st === 'skip' || (a.pick && (a.pick !== 'own' || (a.own || '').trim()))); });
+function discFootHTML() {
+  if (DISC.busy || !DISC.on) return '<span class="dstat" style="border:0;margin:0;padding:0">討論只會讀設計，不會改它</span>';
+  if (DISC.drafts) { const n = DISC.drafts.filter(d => d.text.trim()).length; return `<button class="btn" data-disc="back">回到討論</button><span class="sp"></span><button class="btn primary" data-disc="confirm"${n ? '' : ' disabled'}>加入 ${n} 則評論</button>`; }
+  const n = decided().filter(isNew).length;
+  return (DISC.ask.length ? `<button class="btn primary" data-disc="send"${handled().length ? '' : ' disabled'}>送出這一輪 ${handled().length}/${DISC.ask.length}</button>` : '') + `<span class="sp"></span>` + `<button class="btn${DISC.ask.length ? '' : ' primary'}" data-disc="draft"${n ? '' : ' disabled'}>整理成評論${n ? ` (${n})` : ''}</button>`;
+}
+function draftsHTML() {
+  const none = decided().filter(q => isNew(q) && DISC.a[q.id].pick !== 'own' && !optOf(q.id)[3]);
+  const sk = skipped();
+  return `<p class="dsay">${DISC.drafts.length ? '這是我整理的評論草稿，可以直接改字或刪掉。按下「加入」之前，設計和評論都不會變。' : '這些決定都和現在的設計一樣，沒有要改的地方。'}</p>`
+    + DISC.drafts.map((d, i) => `<div class="ddraft"><button class="dq-t" data-disc="loc" data-q="${d.q}"><span class="dloc">📍 ${esc(fullLabel(dq(d.q).eid))}</span></button><textarea data-draft="${i}" rows="2" aria-label="評論草稿">${esc(d.text)}</textarea><div class="dfrom"><span>來自：${esc(dq(d.q).short)}</span><button class="lnk" data-disc="rmdraft" data-i="${i}">刪掉</button></div></div>`).join('')
+    + (none.length ? `<div class="sec-h" style="margin-top:16px">不用改 · ${none.length}</div>${none.map(q => `<div class="dnone">${esc(q.short)}：${esc(ansText(q.id))}<small>${esc(optOf(q.id)[4])}</small></div>`).join('')}` : '')
+    + (sk.length ? `<div class="sec-h" style="margin-top:16px">跳過、還沒決定 · ${sk.length}</div>${sk.map(q => `<div class="dnone">${esc(q.q)}</div>`).join('')}` : '');
+}
+function discAct(a, b) {
+  const id = b.dataset.q, A = id && (DISC.a[id] = DISC.a[id] || {});
+  if (a === 'start' || a === 'startsel') { Object.assign(DISC, { on: true, scope: a === 'startsel' ? UI.sel : null, round: 0, a: {}, drafts: null }); return discRound(true); }
+  if (a === 'restart') { Object.assign(DISC, { on: false, scope: null, ask: [], a: {}, drafts: null, said: '' }); return renderSide(); }
+  if (a === 'unscope') { DISC.scope = null; return discRound(true); }
+  if (a === 'loc') return jumpTo(dq(id).eid);
+  if (a === 'pick') { A.pick = b.dataset.o; A.st = 'open'; }
+  if (a === 'skip') { A.st = A.st === 'skip' ? 'open' : 'skip'; if (A.st === 'skip') A.pick = null; }
+  if (a === 'ask') { A.asking = !A.asking; renderSide(); const i = $(`[data-askq="${id}"]`); if (i) i.focus(); return; }
+  if (a === 'reopen') {
+    const held = DQ.filter(q => q.when && q.when()); // questions that make sense now; the ones that stop making sense depended on this one
+    A.st = 'open'; DISC.ask = [id, ...DISC.ask.filter(x => x !== id)]; DISC.drafts = null;
+    const gone = held.filter(q => q.id !== id && DISC.a[q.id] && !DISC.a[q.id].made && !q.when());
+    gone.forEach(q => { delete DISC.a[q.id]; }); DISC.ask = DISC.ask.filter(x => !gone.some(q => q.id === x));
+    DISC.said = gone.length ? `好，重談「${dq(id).short}」。「${gone.map(q => q.short).join('、')}」是跟著它決定的，也先收回。` : `好，重談「${dq(id).short}」。`;
+    renderSide(); $('#sideBody').scrollTop = 0; return jumpTo(dq(id).eid);
+  }
+  if (a === 'send') {
+    handled().forEach(x => { const q = DISC.a[x]; q.st = q.st === 'skip' ? 'skipped' : 'decided'; q.asking = false; });
+    if (picked('wait', 'out') && ownText('race')) { Object.assign(DISC.a.race, { pick: 'tx', own: '' }); toast('「最後一個名額」改成：寫入時再查一次，不做候補'); }
+    return discRound(false);
+  }
+  if (a === 'draft') DISC.drafts = decided().filter(isNew).flatMap(q => { const o = optOf(q.id), own = DISC.a[q.id].pick === 'own';
+    return own ? [{ q: q.id, text: `${q.short}：${DISC.a[q.id].own.trim()}`, seed: null }] : o[3] ? [{ q: q.id, text: o[3], was: o[3], seed: `${q.id}.${o[0]}` }] : []; });
+  if (a === 'back') DISC.drafts = null;
+  if (a === 'rmdraft') DISC.drafts.splice(Number(b.dataset.i), 1);
+  if (a === 'confirm') {
+    const list = DISC.drafts.filter(d => d.text.trim());
+    list.forEach(d => { const t = [dq(d.q).eid];
+      S.comments.push({ id: 'd' + Date.now() + d.q, n: S.nextN++, targets: t, label: targetLabel(t), text: d.text.trim(), status: UI.applying ? 'queued' : 'open', at: nowHM(), seed: d.text === d.was ? d.seed : null, decided: true });
+      DISC.a[d.q].made = true; });
+    DISC.drafts = null; UI.side = 'comments'; renderTop(); renderSide(); renderOverlay();
+    return toast(`加入 ${list.length} 則評論 · 按 ⇧A 一次套用`);
+  }
+  renderSide();
+}
+$('.side').addEventListener('click', e => { const b = e.target.closest('[data-disc]'); if (b && !b.disabled) { if (UI.preview && b.dataset.disc !== 'loc') return toast('預覽中不能討論，先回到目前版本'); discAct(b.dataset.disc, b); } });
+$('#sideBody').addEventListener('input', e => {
+  const o = e.target.dataset.own, d = e.target.dataset.draft;
+  if (o) { const a = DISC.a[o] = DISC.a[o] || {}; a.own = e.target.value; a.pick = a.own.trim() ? 'own' : null; a.st = 'open';
+    const box = e.target.closest('.dq'); $$('.dopt', box).forEach(x => x.setAttribute('aria-checked', String(x.classList.contains('own') && !!a.pick))); box.classList.toggle('done', !!a.pick); box.classList.remove('skip'); $('#discFoot').innerHTML = discFootHTML(); }
+  if (d !== undefined) { DISC.drafts[d].text = e.target.value; $('#discFoot').innerHTML = discFootHTML(); }
+});
+$('#sideBody').addEventListener('keydown', e => {
+  const id = e.target.dataset && e.target.dataset.askq;
+  if (id && e.key === 'Enter' && !e.isComposing && e.target.value.trim()) { const a = DISC.a[id]; (a.talk = a.talk || []).push(e.target.value.trim()); a.asking = false; renderSide(); }
+});
+$('#sideBody').addEventListener('mouseover', e => { const b = e.target.closest('.dq,.ddec [data-q]'); if (!b) return; const el = findEl(curPane(), dq(b.dataset.q).eid); if (el) showHoverOn(el, true); });
+
+// what each decision changes when its comment is applied
+const DAPPLY = (() => {
+  const w = f => (m, c, ch) => f(m, (eid, kind, co) => ch.push({ eid, kind, src: c.id, collateral: !!co }));
+  const para = (m, add, after, id, text, co) => { if (m.prose.some(p => p.id === id)) return; m.prose.splice(m.prose.findIndex(p => p.id === after) + 1, 0, { id, kind: 'p', text }); add('prose:' + id, 'new', co); };
+  // the "out of scope" line, by what was taken in (wait, cancel) or spelled out (admin)
+  const OUT = { wait: '付款與取消預約不在這一版。', cancel: '付款與候補名單不在這一版。', 'cancel,wait': '付款不在這一版。', admin: '付款、候補名單與 App 內取消預約不在這一版；cancelled 只由店家在後台標記。', 'admin,wait': '付款與 App 內取消預約不在這一版；cancelled 只由店家在後台標記。' };
+  const out = (m, add, what) => { const p = m.prose.find(x => x.id === 'p-out'); if (p) { p.in = [...(p.in || []), what].sort(); p.text = OUT[p.in.join()] || p.text; add('prose:p-out', 'mod'); } };
+  const field = (m, add, f, schema) => { const t = m.er.tables.find(x => x.id === 'bookings'); if (t.fields.some(x => x.name === f.name)) return; t.fields.push(f); add('er:bookings', 'mod'); add('er:bookings.' + f.name, 'new'); if (schema) { m.api.schemas.Booking.fields.push(schema); add('api:postBookings@201', 'mod', true); } };
+  const after = (m, id, it) => { const go = L => { const i = L.findIndex(x => x.id === id); if (i >= 0) { L.splice(i + 1, 0, it); return true; } return L.some(x => x.type === 'alt' && x.branches.some(b => go(b.items))); }; return go(m.seq.items); };
+  const c409 = (m, add, desc, err) => { const o = m.api.ops.find(x => x.id === 'postBookings'), r = o.responses.find(x => x.code === 409); if (r) { r.desc += '；' + desc; r.when = (r.when ? r.when + '，或' : '') + desc; add('api:postBookings@409', 'mod', true); } else { o.responses.push({ code: 409, desc, when: desc, schema: 'Error', err }); add('api:postBookings@409', 'new', true); } };
+  const bookingOp = (method, id, summary, responses) => ({ id, method, path: '/bookings/{id}', summary, tables: ['bookings'], params: [{ name: 'id', in: 'path', type: 'integer', example: 101, required: true, desc: '預約 id' }], body: null, responses: [...responses, { code: 404, desc: '找不到這筆預約', when: '找不到這筆預約', schema: 'Error', err: ['booking_not_found', '找不到這筆預約'] }] });
+  return {
+    'race.tx': w((m, add) => { findSeq(m, 'm5').sub = '同一個交易：鎖名額、再查、寫入'; add('seq:m5', 'mod'); para(m, add, 'p-sys', 'p-tx', '檢查名額和寫入預約在同一個資料庫交易裡完成，兩個人同時搶最後一位時，只有一筆會成功。', true); }),
+    'race.hold': w((m, add) => { field(m, add, { name: 'held_until', type: 'timestamp' }); para(m, add, 'p-sys', 'p-hold', '使用者選好時段後，系統先保留名額 10 分鐘（held_until）；逾時沒有送出就自動釋放。'); }),
+    'race.over': w((m, add) => para(m, add, 'p-sys', 'p-over', '極少數同時送出的情況允許超收，由店家人工聯絡處理。')),
+    'dup.uniq': w((m, add) => { m.er.tables.find(x => x.id === 'bookings').note = 'class_id + email 唯一'; add('er:bookings', 'mod'); c409(m, add, '這個 Email 已經預約過', ['already_booked', '這個 Email 已經預約過這堂課']); }),
+    'dup.party': w((m, add) => { field(m, add, { name: 'party_size', type: 'int' }, { name: 'party_size', type: 'integer', example: 2 }); m.api.ops.find(x => x.id === 'postBookings').body.push({ name: 'party_size', type: 'integer', example: 2 }); add('api:postBookings', 'mod', true); }),
+    'mail.mail': w((m, add) => { after(m, 'm8', { id: 'm-mail', from: 'api', to: 'user', label: '寄確認信', sub: '背景執行', ret: true }); add('seq:m-mail', 'new'); m.flow.nodes.find(n => n.id === 'done').label = '收到確認與 Email'; add('flow:done', 'mod'); }),
+    'mail.look': w((m, add) => { m.api.ops.push(bookingOp('GET', 'getBooking', '查自己的預約', [{ code: 200, desc: '預約內容', schema: 'Booking' }])); add('api:getBooking', 'new'); }),
+    'wait.in': w((m, add) => { m.er.tables.push({ id: 'waitlist', x: 40, y: 290, w: 236, fields: [{ name: 'id', type: 'int', pk: true }, { name: 'class_id', type: 'int', fk: 'classes.id' }, { name: 'email', type: 'varchar' }, { name: 'created_at', type: 'timestamp' }] }); add('er:waitlist', 'new'); out(m, add, 'wait'); }),
+    'fail.retry': w((m, add) => { const x = findSeq(m, 'm-mail'); if (x) { x.sub = '背景執行，失敗重試 3 次'; add('seq:m-mail', 'mod'); } para(m, add, 'p-sys', 'p-mail', '確認信在背景寄送，失敗最多重試 3 次，不影響預約成立。'); }),
+    'fail.roll': w((m, add) => { para(m, add, 'p-sys', 'p-mail', '確認信寄不出去時，取消這筆預約並回 503，請使用者稍後再試。'); const o = m.api.ops.find(x => x.id === 'postBookings'); o.responses.push({ code: 503, desc: '確認信寄送失敗，預約未成立', when: '確認信寄送失敗', schema: 'Error', err: ['mail_unavailable', '暫時無法預約，請稍後再試'] }); add('api:postBookings@503', 'new', true); }),
+    'cancel.admin': w((m, add) => out(m, add, 'admin')),
+    'cancel.drop': w((m, add) => { const t = m.er.tables.find(x => x.id === 'bookings').fields.find(f => f.name === 'status'); if (t) { t.values = ['pending', 'confirmed']; add('er:bookings.status', 'mod'); } const f = m.api.schemas.Booking.fields.find(x => x.name === 'status'); if (f) { f.enum = ['pending', 'confirmed']; add('api:postBookings@201', 'mod', true); } const p = m.prose.find(x => x.id === 'p-data'); p.text = p.text.replace(' / cancelled', ''); add('prose:p-data', 'mod', true); }),
+    'cancel.in': w((m, add) => { m.api.ops.push(bookingOp('DELETE', 'cancelBooking', '取消預約，釋出名額', [{ code: 204, desc: '已取消' }])); add('api:cancelBooking', 'new'); out(m, add, 'cancel'); }),
+  };
+})();
 
 /* ================= undo / redo ================= */
 function extraComments(ref) { return S.comments.filter(c => !ref.comments.some(o => o.id === c.id)); }
@@ -2795,7 +3030,7 @@ panesEl.addEventListener('click', e => {
   if (tg) { const id = tg.dataset.toggle; UI.collapsed.has(id) ? UI.collapsed.delete(id) : UI.collapsed.add(id); tg.parentElement.classList.toggle('collapsed'); renderOverlay(); }
   const chip = e.target.closest('[data-goto]'); if (chip) { switchView(chip.dataset.goto); return; }
   const el = e.target.closest('[data-eid]');
-  if (el && !UI.preview) { UI.sel = el.dataset.eid; markSel(); if (UI.side === 'chat') renderCtx(); }
+  if (el && !UI.preview) { UI.sel = el.dataset.eid; markSel(); if (UI.side === 'chat') renderCtx(); if (UI.side === 'discuss' && !DISC.on) renderSide(); }
   if (el && relatedOf(el.dataset.eid, S.model).length && !UI.preview) { clearTimeout(relT); UI.pinned = UI.pinned === el.dataset.eid ? null : el.dataset.eid; applyRel(UI.pinned || el.dataset.eid); }
   else if (!el && UI.pinned) clearRel();
 });
@@ -2857,6 +3092,7 @@ document.addEventListener('keydown', e => {
   if ($('#scrim')) return;
   const v = VIEWS.find(x => x.key === k); if (v) { switchView(v.id); return; }
   if (k === 'c' || k === 'C') { setCommenting(!UI.commenting); e.preventDefault(); return; }
+  if (k === 'd' || k === 'D') { setSide('discuss'); if (isNarrowScreen()) $('.side').scrollIntoView({ block: 'start' }); e.preventDefault(); return; }
   if (k === 'a') { openChat(); e.preventDefault(); return; }
   if (k === 'A') { startApply(); return; }
   if (k === 'e' || k === 'E') { openExport(); e.preventDefault(); return; }
