@@ -3,8 +3,11 @@
 // `rel:bookings.class_id>classes.id`. A table or field whose note starts with
 // `from:` was derived from existing code.
 
+import { releaseHeld } from './dbml-hold.ts';
 import { Parser } from '@dbml/core';
 import type { BlockError, ErdBlock, ErdField, ErdRel, ErdTable } from '../model.ts';
+
+releaseHeld();
 
 type ErdFields = Pick<ErdBlock, 'tables' | 'rels' | 'error' | 'fromCode'>;
 
