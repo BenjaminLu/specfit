@@ -47,7 +47,8 @@ const lastWrite = new Map<string, string>();
 /** True when `hash` is what a DesignStore in this process last wrote to `path`. */
 export const storeWrote = (path: string, hash: string) => lastWrite.get(resolve(path)) === hash;
 
-function atomicWrite(path: string, text: string): void {
+/** Writes through a temp file and records the write, so an agent round does not take it for the agent's. */
+export function atomicWrite(path: string, text: string): void {
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
   lastWrite.set(resolve(path), sha(text));
@@ -111,10 +112,12 @@ export class DesignStore {
     const md = readFileSync(this.mdPath, 'utf8');
     const cur = h.versions[h.cursor]!;
     if (sha(md) === sha(readFileSync(this.snap(cur.v), 'utf8'))) return h;
-    return this.commit(h, md, 'manual edit');
+    // The content is already on disk. Writing it back would replace the file under
+    // an editor that is still writing it, and lose the rest of that write.
+    return this.commit(h, md, 'manual edit', { onDisk: true });
   }
 
-  private commit(h: HistoryFile, md: string, note: string): HistoryFile {
+  private commit(h: HistoryFile, md: string, note: string, opts: { onDisk?: boolean } = {}): HistoryFile {
     // Crash order: snapshot first, then history.json, then design.md. history.json
     // never lists a missing snapshot, and a crash before design.md is written is
     // healed by the next sync() as a manual edit. Dropped redo entries leave the
@@ -125,7 +128,7 @@ export class DesignStore {
     versions.push({ v, at: this.now().toISOString(), note });
     const next = { ...h, versions, cursor: versions.length - 1, nextV: v + 1, nextCommentN: Math.max(h.nextCommentN ?? 1, maxCommentN(md) + 1) };
     this.saveHist(next);
-    atomicWrite(this.mdPath, md);
+    if (!opts.onDisk) atomicWrite(this.mdPath, md);
     return next;
   }
 

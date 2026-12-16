@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { cpSync, existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DesignStore, StaleError } from '../src/store.ts';
@@ -54,6 +54,14 @@ describe('DesignStore', () => {
     expect(s.redo()).toBeNull();
     expect(s.history().map(h => h.v)).toEqual([1, 3]);
     expect(file()).toBe(orig + 'C\n');
+  });
+
+  test('recording a hand edit leaves design.md alone, so an editor still writing it keeps its file', () => {
+    const s = mk();
+    writeFileSync(join(dir, 'design.md'), file() + '\nhand\n');
+    const ino = statSync(join(dir, 'design.md')).ino;
+    expect(s.read().version).toBe(2);
+    expect(statSync(join(dir, 'design.md')).ino).toBe(ino);
   });
 
   test('undo after a manual edit keeps the edit as its own version', () => {
