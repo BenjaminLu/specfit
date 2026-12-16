@@ -11,7 +11,7 @@ import { popOpen } from './comment-mode.ts';
 import { T, Tf } from './i18n.ts';
 import { renderSide } from './side.ts';
 import { api, fullLabel, hooks, REG, S, SEEN, UI } from './state.ts';
-import { $, $$, esc, toast } from './util.ts';
+import { $, $$, esc, isEnter, toast } from './util.ts';
 
 /* ---------- what is not sent yet ---------- */
 
@@ -33,6 +33,34 @@ const my = (id: string): Mine => {
 /** The drafts' edited texts, and the ones deleted. */
 const edits = new Map<string, string>();
 const removed = new Set<string>();
+/**
+ * A reload (a change of language is one) keeps all of it, for this tab only: written when the
+ * page goes, taken back when the discussion is first read.
+ */
+const keptAs = (d: Discussion) => `sf-discuss:${S.data!.name}:${d.id}`;
+function keep(): void {
+  const d = disc();
+  if (!d || !(mine.size || edits.size || removed.size)) return;
+  try {
+    sessionStorage.setItem(keptAs(d), JSON.stringify({ mine: [...mine], edits: [...edits], removed: [...removed], drafts: d.drafts }));
+  } catch {
+    // blocked storage: a reload starts clean
+  }
+}
+function restore(d: Discussion): void {
+  try {
+    const was = JSON.parse(sessionStorage.getItem(keptAs(d)) ?? 'null') as { mine: [string, Mine][]; edits: [string, string][]; removed: string[]; drafts: Discussion['drafts'] } | null;
+    sessionStorage.removeItem(keptAs(d));
+    if (!was) return;
+    for (const [k, v] of was.mine) mine.set(k, v);
+    // Drafts made again meanwhile may use the same ids for something else.
+    if (JSON.stringify(was.drafts) !== JSON.stringify(d.drafts)) return;
+    for (const [k, v] of was.edits) edits.set(k, v);
+    for (const k of was.removed) removed.add(k);
+  } catch {
+    // blocked storage
+  }
+}
 /** The person went back to the discussion from the drafts, or to the start screen from a discussion. */
 let back = false;
 let restart = false;
@@ -52,6 +80,10 @@ let seat = '';
 /** What the person opened: a question, a decision or a draft. */
 let opened: { q?: string; targets: string[] } | null = null;
 let hover: string[] | null = null;
+/** The round was sent from the keyboard: the focus goes to the next one when it comes. */
+let follow = false;
+/** The tab is being redrawn: a focus put back is not the person's. */
+let drawing = false;
 let composing = false;
 let events = 0;
 
@@ -93,6 +125,7 @@ export function takeDiscuss(next: DiscussState): void {
     back = restart = false;
     listOpen = null;
     opened = null;
+    if (!prev && d) restore(d);
   } else if (next.busy && !prev?.busy) from = p?.round ?? null;
   S.disc = next;
   if (same && JSON.stringify(d?.drafts) !== JSON.stringify(p?.drafts)) {
@@ -106,10 +139,18 @@ export function takeDiscuss(next: DiscussState): void {
   const open = openOf(d);
   if (opened?.q && !open.some(x => x.question.id === opened!.q)) opened = null;
   const first = open.find(x => !were.has(x.question.id));
-  if (first && prev) opened = { q: first.question.id, targets: first.question.targets };
+  if (first && prev) {
+    opened = { q: first.question.id, targets: first.question.targets };
+    const n = open.filter(x => !were.has(x.question.id)).length;
+    $('#discSay').textContent = `${T(`New questions: ${n}`, `新的問題 ${n} 題`)}${T(': ', '：')}${first.question.title}`;
+  }
   if (UI.side !== 'discuss') return;
   renderSide();
-  if (!first || !prev || typing()) return;
+  if (!first || !prev) return;
+  const focus = follow;
+  follow = false;
+  if (typing()) return;
+  if (focus && document.activeElement === document.body) $(`.dq-t[data-q="${CSS.escape(first.question.id)}"]`)?.focus({ preventScroll: true });
   const card = $(`.dq[data-q="${CSS.escape(first.question.id)}"]`);
   if (first === open[0]) $('#sideBody').scrollTop = 0;
   else if (!phone()) card?.scrollIntoView({ block: 'nearest' });
@@ -138,6 +179,15 @@ function look(targets: string[]): void {
   if (!t) return;
   hooks.clearRel();
   hooks.jumpTo(t);
+}
+
+/** The person acts on a question: the middle goes to what it is about, unless it was this one already. */
+function turnTo(id: string): void {
+  const q = disc()?.decisions.find(x => x.question.id === id)?.question;
+  if (!q || opened?.q === id) return;
+  opened = { q: id, targets: q.targets };
+  if (!phone() && !S.preview) look(q.targets);
+  lightDiscuss();
 }
 
 /** Lights up what the person points at, else what they opened, else what the first open question is about. */
@@ -203,7 +253,7 @@ async function send(): Promise<void> {
   const d = disc();
   if (!d || !usable()) return;
   const answers = Object.fromEntries(openOf(d).flatMap(x => { const a = answerOf(x); return a ? [[x.question.id, a]] : []; }));
-  if (Object.keys(answers).length) await act('answers', { round: d.round, answers });
+  if (Object.keys(answers).length && !(await act('answers', { round: d.round, answers }))) follow = false;
 }
 
 async function ask(id: string): Promise<void> {
@@ -243,7 +293,7 @@ async function confirm(): Promise<void> {
   }
 }
 
-function click(b: HTMLElement): void {
+function click(b: HTMLElement, byKey = false): void {
   const a = b.dataset.disc!;
   const id = b.dataset.q ?? '';
   const d = disc();
@@ -281,7 +331,7 @@ function click(b: HTMLElement): void {
     case 'pick': {
       const o = d?.decisions.find(x => x.question.id === id)?.question.options.find(y => y.key === b.dataset.o);
       if (!o) return;
-      opened = { q: id, targets: [] };
+      turnTo(id);
       Object.assign(my(id), { pick: { key: o.key, label: o.label }, byHand: false, skip: false });
       break;
     }
@@ -290,11 +340,13 @@ function click(b: HTMLElement): void {
       break;
     case 'ask':
       my(id).asking = !my(id).asking;
+      turnTo(id);
       renderSide();
       return $<HTMLInputElement>(`[data-ask-about="${CSS.escape(id)}"]`)?.focus();
     case 'reopen':
       return void act('reopen', { id });
     case 'send':
+      follow = byKey;
       return void send();
     case 'draft':
       if (!d?.drafts) return void act('drafts');
@@ -395,7 +447,7 @@ function talkHTML(d: Discussion, id: string): string {
       if (l.role !== 'captain') return lines[i - 1]?.role === 'captain' ? '' : `<div class="dans">${said(l.text)}</div>`;
       const a = lines[i + 1]?.role === 'agent' ? lines[i + 1]!.text : undefined;
       const last = i === lines.length - 1;
-      const rest = a !== undefined ? said(a) : last && S.disc!.busy ? working(S.disc!.live) : last && !S.disc!.error ? btn('retry', T('Continue', '繼續'), 'lnk', sending ? 'disabled' : '') : '';
+      const rest = a !== undefined ? said(a) : !last ? '' : S.disc!.busy ? working(S.disc!.live) : S.disc!.error ? errorHTML() : btn('retry', T('Continue', '繼續'), 'lnk', sending ? 'disabled' : '');
       return `<div class="dans${fresh(`${d.id}/${id}/${i}`)}"><em>${esc(Tf('You asked: {q}', '你問：{q}', { q: l.text }))}</em>${rest}</div>`;
     })
     .join('');
@@ -409,7 +461,7 @@ function questionHTML(d: Discussion, x: Decision): string {
   const skip = !!m?.skip;
   const byHand = !!a && 'own' in a;
   const off = usable() ? '' : ' disabled';
-  return `<div class="dq${a && !skip ? ' done' : ''}${skip ? ' skip' : ''}${fresh(`${d.id}/${q.id}/${q.question}`)}" data-q="${id}">${locHTML(q.targets, `data-q="${id}"`, `loc/${q.id}`)}<p class="dwhy">${esc(q.why)}</p><div class="dq-t" data-disc="loc" data-q="${id}">${esc(q.question)}</div>
+  return `<div class="dq${a && !skip ? ' done' : ''}${skip ? ' skip' : ''}${fresh(`${d.id}/${q.id}/${q.question}`)}" data-q="${id}">${locHTML(q.targets, `data-q="${id}"`, `loc/${q.id}`)}<p class="dwhy">${esc(q.why)}</p><button class="dq-t" data-disc="loc" data-q="${id}" data-f="${esc(`title/${q.id}`)}" title="${esc(T('Show this in the diagram', '在圖上看這個地方'))}">${esc(q.question)}</button>
     ${talkHTML(d, q.id)}
     <div class="dopts" role="radiogroup" aria-label="${esc(q.question)}">${q.options
       .map(
@@ -479,9 +531,10 @@ export function discussHTML(): string {
   if (note) h += `<p class="dsay dnote">${esc(note)}</p>`;
   if (open.length && usable() && Math.max(...open.map(x => x.version)) < S.data.version)
     h += `<p class="dsay">${T(`The design is now v${S.data.version}. I will read it again before the next round.`, `設計已經變成 v${S.data.version}，下一輪我會重新讀過再問。`)}</p>`;
-  h += lineHTML(d, !open.length && !s.busy) + errorHTML();
+  // What became of a question asked back is on its card.
   const last = d.said.at(-1);
   const onCard = last?.role === 'captain' && open.some(x => x.question.id === last.question);
+  h += lineHTML(d, !open.length && !s.busy) + (onCard ? '' : errorHTML());
   if (s.busy && !usable() && !onCard) h += working(s.live);
   const list = done.length
     ? `<details class="ddl"${(listOpen ?? !open.length) ? ' open' : ''}><summary data-disc="list" data-f="list">${T('Decided', '已決定的事')} · ${done.length}</summary>${done.map(x => rowHTML(x, answered(x), T('Reopen', '翻案'))).join('')}</details>`
@@ -533,7 +586,9 @@ export function renderDiscuss(entered: boolean): void {
     body.scrollTop = top;
     const now = key ? $<HTMLInputElement>(`.side [data-f="${CSS.escape(key)}"]`) : null;
     if (now && now !== document.activeElement) {
+      drawing = true;
       now.focus({ preventScroll: true });
+      drawing = false;
       if (caret) now.setSelectionRange(...caret);
     }
     if (now && caret) {
@@ -584,7 +639,7 @@ export function initDiscuss(): void {
     // A typed answer is chosen again by clicking it.
     if (own?.value.trim() && !my(own.dataset.own!).byHand) return typed({ target: own } as unknown as Event);
     const b = t.closest<HTMLButtonElement>('[data-disc]');
-    if (b && !b.disabled) click(b);
+    if (b && !b.disabled) click(b, e.detail === 0);
   });
   body.addEventListener('input', typed);
   body.addEventListener('compositionstart', () => (composing = true));
@@ -594,7 +649,7 @@ export function initDiscuss(): void {
   });
   body.addEventListener('keydown', e => {
     const id = (e.target as HTMLElement).dataset.askAbout;
-    if (id === undefined || e.key !== 'Enter' || e.isComposing) return;
+    if (id === undefined || !isEnter(e)) return;
     e.preventDefault();
     void ask(id);
   });
@@ -604,7 +659,13 @@ export function initDiscuss(): void {
     lightDiscuss();
   };
   body.addEventListener('mouseover', e => point(about(e.target as Element)));
-  body.addEventListener('focusin', e => point(about(e.target as Element)));
+  body.addEventListener('focusin', e => {
+    const { own, askAbout } = (e.target as HTMLElement).dataset;
+    const id = own ?? askAbout;
+    if (id !== undefined && !drawing) turnTo(id);
+    point(about(e.target as Element));
+  });
   body.addEventListener('mouseleave', () => point(null));
   body.addEventListener('focusout', () => point(null));
+  window.addEventListener('pagehide', keep);
 }

@@ -166,6 +166,8 @@ export function discussAgent(name = 'talk'): DiscussAgent {
     }),
     text: [h => h.onText('**先說明**：這份設計 <img src=x onerror=alert(1)> 很小。'), ...always(talk)],
     login: [() => ({ ok: false, reason: 'login', detail: 'Not logged in' }), ...always(talk)],
+    /** The first question asked back fails. */
+    askfail: [talk, () => ({ ok: false, reason: 'agent', detail: 'It broke' }), ...always(talk)],
     hang: [() => 'hang', ...always(talk)],
   };
   return {

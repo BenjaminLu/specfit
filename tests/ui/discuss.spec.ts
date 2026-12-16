@@ -106,6 +106,96 @@ test.describe(() => {
   });
 });
 
+test('acting on another question brings the middle to it, once; typing and hovering do not', async ({ page, app }) => {
+  await start(page, app);
+  const view = (v: string) => expect(page.locator('.vbtn.active')).toHaveAttribute('data-view', v);
+  await view('seq');
+  await card(page, 'dup').locator('.dopt').first().hover();
+  await view('seq');
+  await pick(page, 'dup', 'party');
+  await view('er');
+  await lit(page, 'erd:core#bookings');
+  await own(page, 'mail').click();
+  await view('flow');
+  await lit(page, 'flow:user-booking#done');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('5');
+  await own(page, 'mail').click();
+  await page.keyboard.type('寄簡訊');
+  await view('api');
+  await pick(page, 'mail', 'look');
+  await view('api');
+  await card(page, 'race').getByRole('button', { name: '我想先問…' }).click();
+  await view('seq');
+  expect(app.errors).toEqual([]);
+});
+
+test('what is not sent yet survives a reload and a change of language, and goes once sent', async ({ page, app }) => {
+  await start(page, app);
+  await pick(page, 'race', 'tx');
+  await own(page, 'dup').fill('用電話擋');
+  const back = async () => {
+    await expect(page.locator('.pane.show .content')).not.toBeEmpty();
+    await page.keyboard.press('d');
+  };
+  await page.reload();
+  await back();
+  await expect(card(page, 'race').locator('.dopt[data-o="tx"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(own(page, 'dup')).toHaveValue('用電話擋');
+  await page.locator('#lang').selectOption('en');
+  await expect(page.locator('#btnComment')).toContainText('Comment');
+  await back();
+  await expect(own(page, 'dup')).toHaveValue('用電話擋');
+  await card(page, 'mail').getByRole('button', { name: 'Skip for now' }).click();
+  await foot(page).getByRole('button', { name: 'Send round 3/3' }).click();
+  await expect(foot(page).getByRole('button', { name: /Turn into comments/ })).toBeEnabled();
+  await foot(page).getByRole('button', { name: /Turn into comments/ }).click();
+  await page.locator('.ddraft textarea').first().fill('my own words');
+  await page.locator('.ddraft').nth(1).getByRole('button', { name: 'Delete' }).click();
+  await page.reload();
+  await back();
+  await expect(page.locator('.ddraft')).toHaveCount(1);
+  await expect(page.locator('.ddraft textarea')).toHaveValue('my own words');
+  await foot(page).getByRole('button', { name: 'Add comments (1)' }).click();
+  await expect(page.locator('#sideBody .card')).toHaveCount(1);
+  await page.reload();
+  await back();
+  await expect(body(page).locator('.ddec')).toHaveCount(3);
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith('sf-discuss')))).toEqual([]);
+});
+
+test.describe(() => {
+  test.use({ discuss: 'thinking' });
+  test('sent from the keyboard: the focus goes to the next round, which is announced', async ({ page, app }) => {
+    await start(page, app);
+    for (const q of ['race', 'dup', 'mail']) await card(page, q).locator('.dopt').first().click();
+    await foot(page).getByRole('button', { name: '送出這一輪 3/3' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(card(page, 'fail').locator('.dq-t')).toBeFocused();
+    await expect(page.locator('#discSay')).toContainText('確認信寄失敗');
+    await expect(page.locator('#discSay')).toHaveAttribute('aria-live', 'polite');
+  });
+});
+
+test.describe(() => {
+  test.use({ discuss: 'askfail' });
+  test('a question asked back that fails: the error and Try again are on its card; a composing Enter does not send', async ({ page, app }) => {
+    await start(page, app);
+    await card(page, 'dup').getByRole('button', { name: '我想先問…' }).click();
+    const q = card(page, 'dup').locator('.dask input');
+    await q.fill('為什麼？');
+    await q.evaluate(i => i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true })));
+    await page.waitForTimeout(200);
+    await expect(q).toHaveValue('為什麼？');
+    await q.press('Enter');
+    await expect(card(page, 'dup').locator('.derr')).toContainText('It broke');
+    await expect(page.locator('.derr')).toHaveCount(1);
+    await card(page, 'dup').getByRole('button', { name: '再試一次' }).click();
+    await expect(card(page, 'dup').locator('.dans')).toContainText('沒有任何唯一限制');
+    await expect(page.locator('.derr')).toHaveCount(0);
+  });
+});
+
 test('reopening a decision opens the one that depended on it, and a line names it', async ({ page, app }) => {
   await start(page, app);
   await toTheEnd(page);

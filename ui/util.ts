@@ -42,6 +42,9 @@ export function toast(msg: string, kind?: 'ok'): void {
   }, 2600);
 }
 
+/** Enter, unless it ends a word being composed: Safari has `isComposing` false by then, and only the keyCode says so. */
+export const isEnter = (e: KeyboardEvent) => e.key === 'Enter' && !e.isComposing && e.keyCode !== 229;
+
 /** Copies straight from the click; false when the browser refuses. */
 export async function copyText(text: string): Promise<boolean> {
   try {

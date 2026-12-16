@@ -10,7 +10,7 @@ import { numOf } from './comment-mode.ts';
 import { T, Tf } from './i18n.ts';
 import { renderSide, setSide, undo } from './side.ts';
 import { api, counters, fullLabel, hooks, REG, S, UI, VIEWS, viewName, viewOf, type DocView } from './state.ts';
-import { $, esc, reduced, toast } from './util.ts';
+import { $, esc, isEnter, reduced, toast } from './util.ts';
 
 /* ---------- the agent and its model ---------- */
 
@@ -379,7 +379,7 @@ export function initChat(): void {
     renderCtx();
   });
   input.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    if (isEnter(e) && !e.shiftKey) {
       e.preventDefault();
       void sendChat(input.value);
     }

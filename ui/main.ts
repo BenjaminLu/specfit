@@ -160,6 +160,7 @@ function overlays(): string {
   )}</div>
 </div>
 <div id="modalRoot"></div>
+<div class="vh" id="discSay" aria-live="polite"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>`;
 }
 
