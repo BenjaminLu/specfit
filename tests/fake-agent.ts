@@ -162,6 +162,15 @@ switch (mode) {
     await Bun.sleep(30_000);
     break;
   }
+  case 'stubborn': {
+    // Ignores SIGTERM (only SIGKILL ends it), with a child of its own; edits, then works on.
+    process.on('SIGTERM', () => {});
+    const child = spawn('sleep', ['30'], { stdio: 'ignore' });
+    if (process.env.FAKE_PIDS) writeFileSync(process.env.FAKE_PIDS, `${process.pid} ${child.pid}`);
+    write(editM4(read()));
+    await Bun.sleep(30_000);
+    break;
+  }
   case 'leave-child': {
     // Finishes normally, leaving a process of its own behind (an MCP server, a watcher).
     const child = spawn('sleep', ['30'], { stdio: 'ignore' });

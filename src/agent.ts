@@ -25,7 +25,7 @@ import { diffDocs } from './diff.ts';
 import { assignIds, targetsOf } from './ids.ts';
 import { isBlock, type Comment, type DesignDoc, type Part, type Question } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
-import { releaseHeldLocks, takeRoundLock } from './round-lock.ts';
+import { releaseHeldLocks, ROUND_LOCK, SERVER_LOCK, takeRoundLock } from './round-lock.ts';
 import { DesignStore, insertComment, localMinute, maxCommentN, removeComment, StaleError, storeWrote } from './store.ts';
 
 export type Lang = 'zh-TW' | 'zh-CN' | 'en';
@@ -72,6 +72,8 @@ function modelDefaults(cli: string): Pick<AgentConfig['agent'], 'model' | 'model
 export const modelArgs = (a: AgentConfig['agent']): string[] => (a.model ? [...(a.modelFlag ?? ['--model']), a.model] : []);
 
 export const APPLY_DIR = '.apply';
+/** The lock files and their temp files: never the agent's, never put back. */
+const LOCK_FILE = new RegExp(`^(?:${[ROUND_LOCK, SERVER_LOCK].map(l => l.replace(/\./g, '\\.')).join('|')})(?:\\.|$)`);
 export const WORKING_FILE = 'design.working.md';
 export const MAX_WORKING_BYTES = 800 * 1024;
 
@@ -310,7 +312,9 @@ export interface RunResult {
 // Agents run in their own process group so a timeout can kill everything they
 // started. That also means they outlive Specfit unless Specfit kills them: these
 // handlers do, on exit, SIGINT, SIGTERM, SIGHUP (the terminal closed), an uncaught
-// exception and an unhandled rejection. A SIGKILL of Specfit cannot be caught; the
+// exception and an unhandled rejection. A signal the host listens for too (the
+// `specfit` command stops its server on SIGINT and SIGTERM) is the host's: it stops
+// the round through the server, and the exit handler clears what is left. A SIGKILL of Specfit cannot be caught; the
 // agent then runs on until it ends by itself, and the next round's start removes the
 // `.apply/` it left.
 //
@@ -345,6 +349,9 @@ export function installCleanup(): void {
   process.on('exit', cleanupNow);
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     const onSignal = () => {
+      // A host that listens for the signal too stops on it: the server stops its round (the agent gets SIGTERM,
+      // then SIGKILL), and what is left goes at exit, which a second signal brings at once.
+      if (process.listenerCount(sig) > 1) return;
       cleanupNow();
       process.off(sig, onSignal);
       // Re-raise for the default action, unless the host listens for it too.
@@ -1148,12 +1155,16 @@ function gitChanges(before: GitState | null, after: GitState | null): string[] {
 /** What the page and the CLI say about repo files that changed during a round (see confined()). */
 export const outsideWarning = (dir: string, paths: string[]) => `files outside design/${basename(dir)}/ changed during the round, by you or the agent: ${paths.join(', ')}`;
 
-/** Every file in the design dir except `.apply/`, with its bytes. */
+/**
+ * Every file in the design dir except `.apply/` and the locks (`.round.lock`,
+ * `.server.lock` and their temp files: released on a signal mid-round, or taken by
+ * another process), with its bytes.
+ */
 function designFiles(dir: string, rel = ''): Map<string, Buffer> {
   const out = new Map<string, Buffer>();
   for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
     const p = rel ? `${rel}/${e.name}` : e.name;
-    if (p === APPLY_DIR) continue;
+    if (p === APPLY_DIR || (!rel && LOCK_FILE.test(e.name))) continue;
     if (e.isDirectory()) for (const [k, v] of designFiles(dir, p)) out.set(k, v);
     else if (e.isFile()) out.set(p, readFileSync(join(dir, p)));
   }

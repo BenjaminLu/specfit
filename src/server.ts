@@ -63,6 +63,8 @@ const DEBOUNCE_MS = 80;
 const SETTLE_MS = 50;
 /** The working copy is read this often during a round; a preview goes out once two reads agree, so at most ~3 a second. */
 const PREVIEW_POLL_MS = 300;
+/** How long stop() waits for a round it stopped to end. */
+const STOP_WAIT_MS = 3000;
 const MAX_LINE = 400;
 const KEEP_LINES = 40;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -269,8 +271,10 @@ export function startServer(opts: { root: string; name: string; port?: number })
     at: string;
     lines: string[];
     poll?: ReturnType<typeof setInterval>;
-    /** Stops the agent: the preview found a working copy it will not read. */
+    /** Stops the agent: the preview found a working copy it will not read, or the server is stopping. */
     stop: AbortController;
+    /** Settles when the round has ended and said so. */
+    done?: Promise<void>;
   }
   let round: Round | null = null;
   const roundState = () => (round?.kind === 'apply' ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
@@ -428,7 +432,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
       if (logged && round === r) log(conversation, res ? applyEndLine(res, cfg, r.lines) : { role: 'agent', kind: 'apply', text: '', error: { reason, detail }, at: new Date().toISOString() });
       endRound(r, event, data);
     };
-    applyRound(store, cfg, {
+    r.done = applyRound(store, cfg, {
       signal: r.stop.signal,
       onStart: (ids, work) => {
         r.ids = ids;
@@ -480,7 +484,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
     const r: Round = { kind: 'chat', msg, ids: [], known: new Set(startDoc.comments.map(c => c.id)), at: new Date().toISOString(), lines: [], stop: new AbortController() };
     round = r;
     const fail = { loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command) };
-    chatRound(store, cfg, msg, {
+    r.done = chatRound(store, cfg, msg, {
       signal: r.stop.signal,
       onStart: work => {
         broadcast('chat:start', { ...msg, line: readChat(dir, conversation).at(-1) ?? null, known: [...r.known], at: r.at });
@@ -534,7 +538,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
       console.error('specfit:', e);
     }
     const fail = { loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), file: prep.source };
-    importStage(prep, {
+    r.done = importStage(prep, {
       config: cfg,
       signal: r.stop.signal,
       onRepo: files => (r.repo = files),
@@ -895,6 +899,12 @@ export function startServer(opts: { root: string; name: string; port?: number })
   return {
     url: `http://${HOST}:${server.port}`,
     async stop() {
+      // A round in progress is stopped, and its end awaited (briefly): its agent killed, its working dir removed, its lock released.
+      const r = round;
+      if (r) {
+        r.stop.abort(new Error('Specfit is stopping'));
+        await Promise.race([r.done, Bun.sleep(STOP_WAIT_MS)]);
+      }
       watcher.close();
       parentWatcher?.close();
       clearTimeout(timer);
