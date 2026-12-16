@@ -157,6 +157,14 @@ switch (mode) {
     await Bun.sleep(30_000);
     break;
   }
+  case 'leave-child': {
+    // Finishes normally, leaving a process of its own behind (an MCP server, a watcher).
+    const child = spawn('sleep', ['30'], { stdio: 'ignore' });
+    child.unref();
+    if (process.env.FAKE_PIDS) writeFileSync(process.env.FAKE_PIDS, `${process.pid} ${child.pid}`);
+    write(editM4(dropMarkers(read())));
+    break;
+  }
   case 'two':
     // The prototype's two comments (m4, bookings), applied in two visible steps.
     console.log('Reading design.working.md');

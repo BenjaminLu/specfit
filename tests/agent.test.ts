@@ -570,6 +570,17 @@ describe('applyRound', () => {
     expect(readFileSync(rec, 'utf8')).toContain('File to edit: design.working.md');
   });
 
+  test('#7 an agent that ends normally leaves no process behind: its group is killed on close', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const pids = join(root, 'pids');
+    const r = await run('leave-child', s, { FAKE_PIDS: pids });
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    const [, left] = readFileSync(pids, 'utf8').split(' ').map(Number);
+    for (let i = 0; i < 40 && alive(left!); i++) await Bun.sleep(25);
+    expect(alive(left!)).toBe(false);
+  });
+
   test('confined(): Claude with --restricted, Codex in workspace-write or read-only; nothing that lifts it', () => {
     const c = (command: string[], extraArgs?: string[]): AgentConfig => ({ agent: { command, loginHint: '', ...(extraArgs ? { extraArgs } : {}) }, lang: 'en' });
     expect(confined(defaultConfig('claude'))).toBe(true);

@@ -474,7 +474,8 @@ export function runAgent(opts: {
     child.on('close', code => {
       opts.signal?.removeEventListener('abort', onAbort);
       if (outBuf) emit(readable(outBuf));
-      if (timedOut || opts.signal?.aborted) killGroup('SIGKILL');
+      // Whatever the agent started and left running (its own children share its group) ends with it.
+      killGroup('SIGKILL');
       liveGroups.delete(child.pid!);
       done(code ?? -1);
     });
