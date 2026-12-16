@@ -597,7 +597,7 @@ describe('the round lock across processes', () => {
     const before = md();
     const holder = Bun.spawn(['sleep', '30']);
     try {
-      writeFileSync(join(dir, ROUND_LOCK), JSON.stringify({ pid: holder.pid, at: '2026-12-16T10:00:00Z' }));
+      writeFileSync(join(dir, ROUND_LOCK), JSON.stringify({ pid: holder.pid, at: new Date().toISOString() }));
       process.env.FAKE_AGENT = 'happy';
       const r = await applyRound(store, { agent: { command: [process.execPath, join(import.meta.dir, 'fake-agent.ts')], loginHint: 'fake login' }, lang: 'zh-TW' }, { timeoutMs: 10_000 });
       expect(r.ok).toBe(false);
