@@ -45,7 +45,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import type { Server as BunServer } from 'bun';
-import { applyRound, cliName, defaultConfig, DesignGoneError, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, writtenLang, type AgentConfig, type ApplyResult } from './agent.ts';
+import { applyRound, cliName, defaultConfig, DesignGoneError, installCleanup, loadConfig, outsideWarning, readWorking, unrestricted, WorkingCopyError, writtenLang, type AgentConfig, type ApplyResult } from './agent.ts';
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { groupChanges } from './export/changes.ts';
@@ -64,6 +64,8 @@ const DEBOUNCE_MS = 80;
 const SETTLE_MS = 50;
 /** The working copy is read this often during a round; a preview goes out once two reads agree, so at most ~3 a second. */
 const PREVIEW_POLL_MS = 300;
+/** How long stop() waits for a round it stopped to end. */
+export const STOP_WAIT_MS = 3000;
 const MAX_LINE = 400;
 const KEEP_LINES = 40;
 const UI_DIR = join(import.meta.dir, '..', 'ui');
@@ -118,12 +120,22 @@ export const uiStyles = () => Bun.file(join(UI_DIR, 'styles.css')).text();
 /** HTML-safe text for a page's `<title>` or attribute. */
 export const escHtml = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
+/** Settles with `p`, or after `ms`, whichever is first; leaves no timer running. */
+export const within = (p: Promise<unknown>, ms: number): Promise<void> =>
+  new Promise(res => {
+    const t = setTimeout(res, ms);
+    void p.catch(() => {}).then(() => (clearTimeout(t), res()));
+  });
+
 export interface DesignApp {
   /** Answers a request for `path`, the part after `/d/<name>` (`/`, `/api/doc`). */
   handle(req: Request, path: string, srv: BunServer<undefined>): Promise<Response>;
   /** Whether the agent is at work on this design. */
   busy(): boolean;
-  /** With `gone`, the design is no longer at its path: a round in progress is stopped first, and nothing of it is written. */
+  /**
+   * Closes the design. A round in progress is stopped (its agent killed) and its end awaited, at most STOP_WAIT_MS.
+   * With `gone`, the design is no longer at its path: nothing of the round is written, and its end is always awaited.
+   */
   stop(opts?: { gone?: boolean }): Promise<void>;
 }
 
@@ -283,7 +295,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
     at: string;
     lines: string[];
     poll?: ReturnType<typeof setInterval>;
-    /** Stops the agent: the preview found a working copy it will not read. */
+    /** Stops the agent: the preview found a working copy it will not read, or the design is closing. */
     stop: AbortController;
     /** Settles once the round has ended and been reported. */
     done?: Promise<void>;
@@ -291,12 +303,17 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
   let round: Round | null = null;
   const folder = folderId(dir);
   let gone = false;
+  let closed = false;
   /** Whether this design is still the one at its path; a round that outlives it writes nothing there. */
   const intact = () => !gone && folderId(dir) === folder;
   const roundState = () => (round?.kind === 'apply' ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
   const chatState = () => (round?.kind === 'chat' ? { ...round.msg!, known: [...round.known], at: round.at, lines: round.lines } : null);
   const importState = () => (round?.kind === 'import' ? { file: round.file!, repo: round.repo ?? [], at: round.at, lines: round.lines } : null);
   const doing = () => (round?.kind === 'chat' ? 'working on a chat message' : round?.kind === 'import' ? 'importing a document' : 'applying comments');
+  /** A request that was still arriving when the design closed starts no round: nobody would stop it. */
+  const notClosed = () => {
+    if (closed) throw new HttpError(409, 'Specfit is closing this design');
+  };
   const notDuringRound = (what: string) => {
     if (round) throw new HttpError(409, `the agent is ${doing()}; ${what} when the round ends`);
   };
@@ -418,6 +435,10 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
     }
     broadcast(event, data);
   };
+  /** Repo files that changed during a round with a confined agent: said in the terminal; the page says it in a strip. */
+  const warnOutside = (paths: string[]) => {
+    if (paths.length) console.error(`specfit: ${outsideWarning(dir, paths)}`);
+  };
   const trimLine = (l: string) => (l.length > MAX_LINE ? `${l.slice(0, MAX_LINE)}…` : l);
   /** A log write that fails is said on stderr; it never fails the round. */
   const log = (conversation: string, line: ChatLine) => {
@@ -430,6 +451,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
   };
 
   const startRound = (): { ids: string[]; known: string[] } => {
+    notClosed();
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
     if (round) throw new HttpError(409, `busy: ${round.kind === 'apply' ? 'a round is already running; new comments wait for the next one' : `the agent is ${doing()}; apply when it is done`}`);
@@ -463,6 +485,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
     })
       .then((res: ApplyResult) => {
         if (res.ok) {
+          warnOutside(res.outside);
           end('apply:done', res, res);
         } else {
           end('apply:error', { reason: res.reason, detail: res.detail, loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), timing: res.timing }, res);
@@ -478,6 +501,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
   };
 
   const startChat = (b: Record<string, unknown>): { conversation: string; at: string; known: string[] } => {
+    notClosed();
     const text = nonEmptyText(b.text, 'text');
     if (text.length > 20_000) throw new HttpError(400, 'text is longer than 20000 characters');
     const view = b.view;
@@ -510,8 +534,10 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
       },
     })
       .then(res => {
-        if (res.ok) endRound(r, 'chat:done', { line: res.line, version: res.version, diff: res.diff, links: res.links, timing: res.timing });
-        else endRound(r, 'chat:error', { reason: res.reason, detail: res.detail, line: res.line ?? null, ...fail });
+        if (res.ok) {
+          warnOutside(res.outside);
+          endRound(r, 'chat:done', { line: res.line, version: res.version, diff: res.diff, links: res.links, outside: res.outside, timing: res.timing });
+        } else endRound(r, 'chat:error', { reason: res.reason, detail: res.detail, line: res.line ?? null, ...fail });
       })
       .catch((e: unknown) => {
         console.error('specfit: the chat round failed:', e);
@@ -527,6 +553,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
   const startImport = async (req: Request) => {
     const form = await importForm(req);
     const input = await importFormInput(form);
+    notClosed();
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; import when it is done`);
@@ -575,8 +602,10 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
       },
     })
       .then(res => {
-        if (res.ok) endRound(r, 'import:done', { file: res.source, version: res.version, pending: res.pending, blocks: res.blocks, errors: res.errors, timing: res.timing });
-        else endRound(r, 'import:error', { reason: res.reason, detail: res.detail, version: res.version, ...fail });
+        if (res.ok) {
+          warnOutside(res.outside);
+          endRound(r, 'import:done', { file: res.source, version: res.version, pending: res.pending, blocks: res.blocks, errors: res.errors, outside: res.outside, timing: res.timing });
+        } else endRound(r, 'import:error', { reason: res.reason, detail: res.detail, version: res.version, ...fail });
       })
       .catch((e: unknown) => {
         console.error('specfit: the import round failed:', e);
@@ -898,6 +927,12 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
     busy: () => round !== null,
     async stop(how = {}) {
       gone = !!how.gone;
+      closed = true;
+      if (!gone && round) {
+        // Before the page's stream closes, so it hears how the round ended: agent killed, working dir removed, lock released.
+        round.stop.abort(new Error('Specfit is stopping'));
+        await within(round.done ?? Promise.resolve(), STOP_WAIT_MS);
+      }
       watcher.close();
       parentWatcher?.close();
       clearTimeout(timer);

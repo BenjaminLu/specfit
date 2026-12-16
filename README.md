@@ -1,12 +1,12 @@
-![Specfit: a sequence diagram with the changes an agent just made shown in green](docs/assets/hero.png)
+![Specfit: circle it, say what is wrong, and fit the design before you write the code](docs/assets/hero.png)
 
 # Specfit
 
 Fit the design before you write the code. Specfit turns a design document into diagrams you can point at. Circle what is wrong, say why, and your own coding agent fixes the design while you watch.
 
-Everything lives in one Markdown file, `~/Specfit/<name>/design.md`, outside any repository, so a design does not end up in every repo's history. The diagrams are drawn from it, so they never drift from the text. Specfit writes only in your designs folder; it never touches your code. Want a design in your repository anyway? Use `--here`.
+Everything lives in one Markdown file, `~/Specfit/<name>/design.md`, outside any repository, so a design does not end up in every repo's history. The diagrams are drawn from it, so they never drift from the text. Specfit writes only in your designs folder; it never touches your code (`specfit skills install` writes to your agent's skills folder). Want a design in your repository anyway? Use `--here`.
 
-The pictures in this README come from the prototype the page was ported from; the page looks the same.
+The banner shows the prototype. The other pictures are screenshots of the page on the example design in [`fixtures/coffee-en`](fixtures/coffee-en), with a stand-in agent; `bun scripts/screenshots.ts` takes them again.
 
 ## Install
 
@@ -31,15 +31,15 @@ Run them from any folder. Designs live in `~/Specfit`; set `SPECFIT_HOME` to kee
 | Command | What it does |
 | --- | --- |
 | `specfit` | Opens the home page: every design, when it last changed and how many comments are open, with New and Import. |
-| `specfit <name>` | Opens `~/Specfit/<name>/design.md` in your browser, creating it from a one-line template if it is not there. `--port N` (default 4870), `--no-open`. Ctrl-C stops it. |
+| `specfit <name>` | Opens `~/Specfit/<name>/design.md` in your browser, creating it from a one-line template if it is not there. `--port N` (default 4870), `--no-open`. Ctrl-C stops it. When the design is already open in another Specfit, it opens that one instead. |
 | `specfit import <file>` | Turns a `.md` or `.html` document into a design. `--name N`, else the document's first heading. `--force` replaces a design that already has blocks or open comments. `--repo PATH` links the design to a repo first (see below). |
 | `specfit link <name> [path]` | Links a design to a git repo on this machine, read-only. With no path it prints the current link; `--remove` drops it. A relative path or `~` is resolved from where you run it. |
 | `specfit export [name]` | Writes the exports to `~/Specfit/<name>/export/` and prints their paths. `--kind K` (repeatable), `--delta`, `--comments`. With no name it exports the only design, or lists them. |
 | `specfit skills install` | Copies Specfit's agent skills into Claude Code (`--claude`, the default) or Codex (`--codex`). `--force` replaces a different version. |
 
-One Specfit serves every design, each at `/d/<name>/` on the same address, so the language and the theme you pick hold from one design to the next. If a Specfit for the same folder is already running (on the port, or one of the next 19), a second `specfit` opens that one instead of starting another. Nothing backs `~/Specfit` up; sync or copy the folder yourself.
+One Specfit serves every design, each at `/d/<name>/` on the same address, so the language and the theme you pick hold from one design to the next. While it has a design open, no other Specfit opens that one: its page there says where it is open, and the other designs work as usual. If a Specfit for the same folder is already running (on the port, or one of the next 19), a second `specfit` opens that one instead of starting another. Nothing backs `~/Specfit` up; sync or copy the folder yourself.
 
-An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfit first. The next `specfit`, before it opens, imports or exports anything, moves each design up to `~/Specfit/<name>` (and `design/specfit.json` to `~/Specfit/specfit.json`, if that file is not there). It leaves a design where it is, and says so with both paths, when the name is already taken at the top or a round is still running in it; opening a design with a round running is refused until you stop that Specfit.
+An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfit first. The next `specfit`, before it opens, imports or exports anything, moves each design up to `~/Specfit/<name>` (and `design/specfit.json` to `~/Specfit/specfit.json`, if that file is not there). It leaves a design where it is, and says so with both paths, when the name is already taken at the top, a round is still running in it, or the older Specfit still has it open; opening such a design is refused until you stop that Specfit.
 
 `specfit --help` prints all of them.
 
@@ -55,26 +55,32 @@ An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfi
    | `4` | Database | DBML |
    | `5` | API | OpenAPI 3.1 |
 
+   ![The sequence view: a message that calls an endpoint the API view lacks is red, and the chat panel offers questions to start with](docs/images/sequence.webp)
+
 2. **Circle it.** Press `C`, click an element or drag across a region, and write one sentence. The comment is saved in `design.md`, next to what it is about.
 
-   ![Comment mode: a message in the sequence diagram is circled, with a note being written under it](docs/assets/comment.webp)
+   ![Comment mode: a message in the sequence diagram is selected, with a note being written under it; the numbered dot is a comment already left](docs/images/comment.webp)
 
 3. **Apply it.** Press `⇧A`. The agent works through the open comments in one round, and the views follow its working copy live while it edits. When it is done the diagrams show what is new in green and what changed in amber, and the side panel lists the changes under the comment that caused them. If the agent breaks a rule (renames an id, drops a comment it did not answer, breaks a block), the round is refused and `design.md` stays as it was.
 
-   ![After applying two comments: a new branch for a full class, and the list of everything that changed](docs/assets/apply.webp)
+   ![After an apply round: the changed message in the sequence diagram is amber, and the side panel lists each comment with what it changed](docs/images/changes.webp)
 
 4. **Or just say it.** Press `A` to open the chat beside the diagrams. The element you selected goes along, so "add a retry here" is enough. A question gets an answer and leaves the design alone; a change becomes a new version, shown the same way as an apply round. The chat has a model picker: Opus (the default), Sonnet, Haiku, or Codex. In the measured apply rounds Sonnet was the quickest at the median: Sonnet 24.4 s, Haiku 31.8 s, Opus 32.5 s ([measurements](docs/measurements)).
 
+   ![The chat answering a question about the selected message; the element names in the answer link to the elements](docs/images/chat.webp)
+
 5. **Undo.** Every change is a version: a comment, an apply round, a chat edit, a hand edit of the file. `Z` undoes, `⇧Z` redoes, and the history rail opens any earlier version to look at.
 
-`E` opens the exports, `?` lists every key, `Esc` backs out of anything.
+`E` opens the exports, `?` lists every key, `Esc` backs out of anything. The page follows your system's light or dark theme; the buttons at the top right switch it.
+
+![The same round in the dark theme](docs/images/dark.webp)
 
 ### What the views give you
 
 - **Consistency checks, without an AI.** The views are checked against each other: a sequence message or flow step that calls an endpoint the API does not define, a table the API names that the ER view lacks, a response field the table does not have, a path parameter nobody declares, a relation to a field that does not exist or has another type, a duplicate id. Both ends turn red with a "!".
 - **API details.** Each endpoint shows its query, path and header parameters, its response headers, and JSON examples of requests and responses. A request signing scheme written as `x-signature` (algorithm, encoding, signed headers, the string to sign) is spelled out with a real signature for the worked example, and "Copy curl" gives the request with its signing headers.
 
-  ![The API view: an endpoint the sequence calls is missing, shown in red above the request signature](docs/assets/api.webp)
+  ![The API view: an endpoint the sequence calls is missing, shown in red above the request signing card with its worked example](docs/images/api.webp)
 
 ## Import
 
@@ -86,9 +92,9 @@ specfit import docs/prd.md --name booking
 
 Or press Import on the home page and pick a file (the name is yours, or the document's first heading), or open an empty design and drop a `.md` or `.html` file on it, pick one, or paste text (HTML copied from a web page is converted too).
 
-Specfit converts the document to Markdown as it is and keeps the original in `~/Specfit/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open **To confirm** comment wherever the document does not say. Those are ordinary comments: answer them and apply, like any other.
+Specfit converts the document to Markdown as it is and keeps the original in `~/Specfit/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open "To confirm" comment wherever the document does not say. Those are ordinary comments: answer them and apply, like any other.
 
-The agent also gets read-only copies of the repo files that describe the design's data and API: schemas, migrations, models, routes and OpenAPI files, tracked files only, at most 40 files and 400 KB. A file whose path contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is never copied, and a link that leads out of the repo is not followed. The repo is the one the design is linked to; with no link it is the git work tree the designs folder sits in (which `~/Specfit` does not, unless you made it one; `--here` does).
+The agent also gets read-only copies of the repo files that describe the design's data and API: schemas, migrations, models, routes and OpenAPI files, tracked files only, at most 40 files and 400 KB. A file whose path contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is never copied, nor is a link that leads to such a file or out of the repo, or a file with another hard link. The repo is the one the design is linked to; with no link it is the git work tree the designs folder sits in (which `~/Specfit` does not, unless you made it one; `--here` does).
 
 To link a design, run `specfit link booking ~/code/app`, pass `--repo ~/code/app` to `specfit import`, or fill in the repo field of Import on the home page (there the path must be absolute). The path must be a git work tree; a subfolder of one is fine, and then only what is tracked under it is read. The link is read-only: Specfit writes nothing in the repo, and the agent works on copies. It is used by import only, not by apply or chat. If the folder is gone when you import, the import goes on without it and says so.
 
@@ -114,22 +120,23 @@ Not yet: SVG and PNG diagrams, a single-file HTML page and a Confluence-ready pa
 
 ## Files on disk
 
-Specfit writes only in your designs folder: `~/Specfit`, `$SPECFIT_HOME`, or with `--here`, `design/` in the current folder. Below, `<home>` is that folder.
+Specfit writes only in your designs folder: `~/Specfit`, `$SPECFIT_HOME`, or with `--here`, `design/` in the current folder (`specfit skills install` writes to your agent's skills folder). Below, `<home>` is that folder; the last column is for a `<home>` inside a git repository (`--here`).
 
-| Path | What it is |
-| --- | --- |
-| `<home>/<name>/design.md` | The design: prose, blocks, comments |
-| `<home>/<name>/source/` | Imported originals. Only ever added to; a file there is never rewritten |
-| `<home>/<name>/history.json`, `.history/` | The versions behind undo and redo; Specfit's own snapshots, not git |
-| `<home>/<name>/.layout.json` | Where you dragged the ER tables |
-| `<home>/<name>/export/` | The exports |
-| `<home>/<name>/specfit.json` | This design's agent settings; the page's model picker writes here |
-| `<home>/specfit.json` | Agent settings for every design; you write this one |
-| `<home>/<name>/.local.json` | The repo this design is linked to, on this machine only; never exported |
-| `<home>/<name>/.chat/` | The chat, which stays on your machine |
-| `<home>/<name>/.round.lock` | Held while a round runs |
-| `<home>/<name>/.apply/` | The agent's working folder during a round, removed when the round ends |
-| `<home>/.gitignore` | Only when `<home>` is inside a git work tree (`--here`): written when a design is opened, with `*/.chat/`, `*/.round.lock` and `*/.local.json` |
+| Path | What it is | In git |
+| --- | --- | --- |
+| `<home>/<name>/design.md` | The design: prose, blocks, comments | yes |
+| `<home>/<name>/source/` | Imported originals. Only ever added to; a file there is never rewritten | yes |
+| `<home>/<name>/history.json`, `.history/` | The versions behind undo and redo; Specfit's own snapshots, not git | your choice |
+| `<home>/<name>/.layout.json` | Where you dragged the ER tables | your choice |
+| `<home>/<name>/export/` | The exports | your choice |
+| `<home>/<name>/specfit.json` | This design's agent settings; the page's model picker writes here | your choice |
+| `<home>/specfit.json` | Agent settings for every design; you write this one | your choice |
+| `<home>/<name>/.local.json` | The repo this design is linked to, on this machine only; never exported | ignored |
+| `<home>/<name>/.chat/` | The chat, which stays on your machine | ignored |
+| `<home>/<name>/.round.lock` | Held while a round runs | ignored |
+| `<home>/<name>/.server.lock` | Held while Specfit has the design open, with its address | ignored |
+| `<home>/<name>/.apply/` | The agent's working folder during a round: removed when the round ends; may survive a forced kill | ignored |
+| `<home>/.gitignore` | Only when `<home>` is inside a git work tree: written when a design is opened, with `*/.chat/`, `*/.round.lock`, `*/.apply/`, `*/.server.lock`, `*/.*.lock.*` and `*/.local.json` | yes |
 
 The language and theme you pick on the page are kept in your browser (`sf-lang`, `sf-theme`), not in a file.
 
@@ -143,8 +150,9 @@ Specfit never handles credentials: there are no keys to configure, and it stores
 
 ### What the agent may do
 
-- It edits only a working copy, `<home>/<name>/.apply/design.working.md`, and runs inside `<home>/<name>/.apply/`. It has no shell.
-- Specfit checks the result before anything reaches `design.md`: the ids it must keep, the comments it must answer, blocks that must still parse, and no file touched outside the working copy. A broken rule refuses the round.
+- It edits a working copy, `<home>/<name>/.apply/design.working.md`, and runs inside `<home>/<name>/.apply/`. With the Claude default it has only Read and Edit, and no shell. The Codex default runs commands in its `workspace-write` sandbox: it writes only to the working folder and temp, and what it reads is not limited.
+- Specfit checks the result before anything reaches `design.md`: the ids it must keep, the comments it must answer (and no comment of its own), blocks that must still parse, and no other file in the design folder touched. A broken rule refuses the round.
+- When the designs folder is inside a git repository, a file elsewhere in it that changes during a round (another design's too, unless Specfit wrote it) is listed on the page and in the terminal. With the Claude or Codex default the agent cannot write there, so the change is taken for yours (saving code, a build) and the round is kept; with any other command the round is refused.
 - A round stops after 300 s. If you edit `design.md` by hand while a round runs, your edit wins: the round is reported as stale and its comments go back to open.
 - For an import, repo files are copied into the working folder under the rules in [Import](#import); the agent works on the copies.
 
@@ -164,7 +172,7 @@ Codex:
 codex exec --sandbox workspace-write -C .
 ```
 
-Codex's sandbox limits where it writes, not what it reads. It runs its own default model unless you set one (`-m`).
+Codex runs commands inside its `workspace-write` sandbox, which limits where it writes (the working folder and temp), not what it reads. It runs its own default model unless you set one (`-m`).
 
 ### `<home>/specfit.json`
 
@@ -186,15 +194,15 @@ Every field is optional. `<home>/<name>/specfit.json` overrides `<home>/specfit.
 
 | Field | Meaning |
 | --- | --- |
-| `agent.command` | The CLI and its flags; the prompt goes last. Set it to the Codex default to use Codex. |
-| `agent.model` | The model, passed as `[...modelFlag, model]` right before the prompt. `null` passes no model flag, so the CLI uses its own default. |
+| `agent.command` | The CLI and its flags. Claude and Codex get the prompt on stdin; any other CLI gets it as its last argument, at most 120 KB. Set it to the Codex default to use Codex. |
+| `agent.model` | The model, passed as `[...modelFlag, model]` after `extraArgs`. `null` passes no model flag, so the CLI uses its own default. |
 | `agent.modelFlag` | The flag that takes the model: `["--model"]` for Claude, `["-m"]` for Codex. |
 | `agent.models` | What the page's model picker offers, as `{id, label, note}`. |
 | `agent.extraArgs` | Flags added after `command`, without replacing it. |
 | `agent.loginHint` | The login command to show when the CLI is not logged in. |
-| `lang` | `zh-TW` (the default), `zh-CN` or `en`: the language of the page, the agent's replies and the exports. The page's language menu (English, Traditional Chinese, Simplified Chinese) overrides it for that browser, and `?lang=en` on the address overrides both. |
+| `lang` | `zh-TW` (the default), `zh-CN` or `en`: the language of the page, the agent's replies and the exports. With no `lang` written, the page follows your browser's language. The page's language menu (English, Traditional Chinese, Simplified Chinese) overrides it for that browser, and `?lang=en` on the address overrides both. |
 
-Refused in `extraArgs`, `modelFlag` and `model` (put it in `command` itself if you really mean it): `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--permission-mode bypassPermissions`, `Bash` in `--tools` or `--allowedTools`, and `--sandbox danger-full-access`. A flag that takes several values, such as `--tools`, cannot be the last one before the prompt, which it would swallow.
+Refused in `extraArgs`, `modelFlag` and `model` (put it in `command` itself if you really mean it): `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--permission-mode bypassPermissions`, `Bash` in `--tools` or `--allowedTools`, and `--sandbox danger-full-access`. A flag that takes several values, such as `--tools`, cannot be the last one, where it would swallow a prompt passed as an argument.
 
 ## Agent skills
 
@@ -216,9 +224,14 @@ It prints what it installed. A skill already there that differs is kept, with a 
 | [`ui`](ui) | The page |
 | [`skills`](skills) | The agent skills |
 | [`prototype`](prototype) | The interactive prototype the page was ported from |
+| [`scripts/screenshots.ts`](scripts/screenshots.ts) | Takes this README's pictures |
 | [`docs/specs`](docs/specs) | What Specfit is, and why |
 | [`docs/superpowers/plans`](docs/superpowers/plans) | How version 1 is being built |
 
 Not in this version: scenario walkthroughs, `.docx` and Confluence `.doc` import, and SVG, PNG, HTML and Confluence exports. They are planned for v1.1.
 
 Tests: `bun test`, and `bunx playwright test` for the page.
+
+## Licence
+
+MIT; see [`LICENSE`](LICENSE). The bundled fonts keep their own licence, the SIL Open Font License: Geist and Geist Mono ([`ui/fonts/geist/OFL.txt`](ui/fonts/geist/OFL.txt)) and Newsreader ([`ui/fonts/newsreader/OFL.txt`](ui/fonts/newsreader/OFL.txt)).

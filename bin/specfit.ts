@@ -3,7 +3,8 @@
 // (src/home.ts).
 // specfit [name]: opens that design in the browser, or with no name the home page that
 // lists them all. A missing design.md is created from a one-line template. A Specfit
-// already running for the same folder is reused, not started twice.
+// already running for the same folder is reused, not started twice; so is any other that
+// has the design open (one server per design: src/round-lock.ts).
 // The process ends on Ctrl-C / SIGTERM, through process.exit.
 // specfit export [name]: writes the exports to the design's export/ and prints
 // their paths.
@@ -17,13 +18,14 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { outsideWarning } from '../src/agent.ts';
 import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { moveNestedDetailed } from '../src/designs.ts';
 import { checkRepoPath, expandTilde, LinkError, readLinkDetailed, writeLink } from '../src/link.ts';
 import { designHome, isDesignName, NAME_RULE, realPath, tildePath } from '../src/home.ts';
-import { DEFAULT_PORT, PORT_TRIES, startServer } from '../src/server.ts';
-import { takeRoundLock } from '../src/round-lock.ts';
+import { DEFAULT_PORT, DesignOpenError, PORT_TRIES, startServer, type SpecfitServer } from '../src/server.ts';
+import { liveHolder, lockMessage, releaseHeldLocks, SERVER_LOCK, takeRoundLock, type LockHolder } from '../src/round-lock.ts';
 import { DesignStore } from '../src/store.ts';
 import { installSkills, skillsDir, SkillsInstallError, type SkillsAgent } from '../src/skills-install.ts';
 
@@ -127,7 +129,7 @@ function skillsCommand(argv: string[]): never {
   }
   const target = skillsDir(agent ?? 'claude');
   try {
-    const r = installSkills(target, { force });
+    const r = installSkills(target, { force, agent: agent ?? 'claude' });
     for (const l of r.report) (r.ok ? console.log : console.error)(l);
     process.exit(r.ok ? 0 : 1);
   } catch (e) {
@@ -195,6 +197,7 @@ async function importCommand(argv: string[]): Promise<never> {
   }
   console.log(`${where} v${res.version}: ${res.blocks.length} blocks, ${res.pending} 待確認 to confirm, in ${secs} s.`);
   for (const e of res.errors) console.log(`  a block does not parse: ${e}`);
+  if (res.outside.length) console.error(`specfit: ${outsideWarning(prep.dir, res.outside)}`);
   console.log(`Open it with: specfit ${prep.name}${flag}`);
   process.exit(0);
 }
@@ -274,7 +277,9 @@ function migrate(home: string, here: boolean): ReturnType<typeof moveNestedDetai
         ? `Left ${from} where it is: ${tildePath(join(home, k.name))} already exists, and that is the one specfit opens. Merge or remove one of them.`
         : k.reason === 'running'
           ? `Left ${from} where it is: a round is running in it. Stop the older Specfit, then run specfit again.`
-          : `Left ${from} where it is: it could not be moved (${k.detail}). Fix that, then run specfit again.`,
+          : k.reason === 'open'
+            ? `Left ${from} where it is: a Specfit has it open (${k.detail}). Stop that Specfit, then run specfit again.`
+            : `Left ${from} where it is: it could not be moved (${k.detail}). Fix that, then run specfit again.`,
     );
   }
   if (r.settings === 'moved') console.error(`Moved design/specfit.json to ${tildePath(join(home, 'specfit.json'))}`);
@@ -282,14 +287,16 @@ function migrate(home: string, here: boolean): ReturnType<typeof moveNestedDetai
   return r.skipped;
 }
 
-/** A design that could not be moved (a round runs in it, or the move failed) is not there to open, and must not be made empty. */
+/** A design that could not be moved (a round runs in it, a Specfit has it open, or the move failed) is not there to open, and must not be made empty. */
 function refuseUnmoved(skipped: { name: string; reason: string; detail?: string }[], name: string | undefined): void {
   const k = name === undefined ? undefined : skipped.find(s => s.name === name && s.reason !== 'taken');
   if (k) {
     die(
       k.reason === 'running'
         ? `${name} is still in design/${name}, where a round is running. Stop the older Specfit, then run specfit again.`
-        : `${name} is still in design/${name}: it could not be moved up (${k.detail}). Fix that, then run specfit again.`,
+        : k.reason === 'open'
+          ? `${name} is still in design/${name}, and a Specfit has it open (${k.detail}). Stop that Specfit, then run specfit again.`
+          : `${name} is still in design/${name}: it could not be moved up (${k.detail}). Fix that, then run specfit again.`,
     );
   }
 }
@@ -349,15 +356,6 @@ if (exporting) {
   process.exit(0);
 }
 
-if (name !== undefined) {
-  const mdPath = join(home, name, 'design.md');
-  if (!existsSync(mdPath)) {
-    mkdirSync(join(home, name), { recursive: true });
-    writeFileSync(mdPath, `# ${name}\n`);
-    console.log(`Created ${tildePath(mdPath)}`);
-  }
-}
-
 /** The address of a Specfit already serving this folder, from the first port on; null when there is none. */
 async function running(first: number): Promise<string | null> {
   if (first === 0) return null;
@@ -378,7 +376,25 @@ async function running(first: number): Promise<string | null> {
   return lowest === undefined || lowest === null ? null : `http://127.0.0.1:${lowest}/`;
 }
 
+/** Another Specfit (of another folder, or past the ports looked at) has this design open: its page, not a second server over the same files. */
+function openRunning(design: string, h: LockHolder): never {
+  if (!h.url) die(`another Specfit has ${tildePath(join(home, design))} open ${lockMessage(join(home, design), h, SERVER_LOCK)}`);
+  console.log(`Specfit: ${design} is already open at ${h.url} (pid ${h.pid})`);
+  if (opts.open) openBrowser(h.url);
+  process.exit(0);
+}
+
 const base = await running(opts.port);
+if (name !== undefined) {
+  const holder = base ? null : liveHolder(join(home, name), SERVER_LOCK);
+  if (holder) openRunning(name, holder);
+  const mdPath = join(home, name, 'design.md');
+  if (!existsSync(mdPath)) {
+    mkdirSync(join(home, name), { recursive: true });
+    writeFileSync(mdPath, `# ${name}\n`);
+    console.log(`Created ${tildePath(mdPath)}`);
+  }
+}
 if (base) {
   const url = name === undefined ? base : `${base}d/${encodeURIComponent(name)}/`;
   console.log(`Specfit is already running for ${tildePath(home)}: ${url}`);
@@ -386,7 +402,15 @@ if (base) {
   process.exit(0);
 }
 
-const server = startServer({ home, name, port: opts.port, here: opts.here });
+// Every exit lets go of the open designs (their .server.lock), a second Ctrl-C included.
+process.on('exit', releaseHeldLocks);
+let server: SpecfitServer;
+try {
+  server = startServer({ home, name, port: opts.port, here: opts.here });
+} catch (e) {
+  if (e instanceof DesignOpenError) openRunning(e.design, e.holder); // another took it just now
+  throw e;
+}
 console.log(`Specfit: ${name ?? tildePath(home)} at ${server.url}  (Ctrl-C to stop)`);
 if (opts.open) openBrowser(server.url);
 

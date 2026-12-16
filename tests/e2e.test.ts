@@ -6,9 +6,10 @@
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { tildePath } from '../src/home.ts';
 import { at, originOf } from './urls.ts';
 
 const bin = join(import.meta.dir, '../bin/specfit.ts');
@@ -24,7 +25,9 @@ let root: string;
 const env = { ...process.env, HOME: join(tmpdir(), 'specfit-e2e-no-home'), SPECFIT_HOME: '' };
 const design = (...p: string[]) => join(root, 'design', ...p);
 const md = () => readFileSync(design('coffee', 'design.md'), 'utf8');
-const git = (...a: string[]) => spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' });
+/** git with none of this machine's config: a global excludesFile could hide what Specfit leaves behind. */
+const git = (...a: string[]) =>
+  spawnSync('git', ['-C', root, '-c', 'core.excludesFile=/dev/null', ...a], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
 
 /** Points the shared specfit.json at the fake agent in `mode`; extra env goes on the command line through env(1). */
 const useFake = (mode: string, env: Record<string, string> = {}) =>
@@ -76,7 +79,7 @@ describe('end to end', () => {
     expect(url).toBeDefined();
     const exited = new Promise<number | null>(res => child.on('exit', code => res(code)));
     try {
-      expect(readFileSync(design('.gitignore'), 'utf8')).toBe('*/.chat/\n*/.round.lock\n*/.local.json\n');
+      expect(readFileSync(design('.gitignore'), 'utf8')).toBe('*/.chat/\n*/.round.lock\n*/.apply/\n*/.server.lock\n*/.*.lock.*\n*/.local.json\n');
       const send = async (method: string, path: string, body?: unknown) => {
         const r = await fetch(at(url!, path), { method, headers: { 'content-type': 'application/json', origin: originOf(url!) }, body: body === undefined ? undefined : JSON.stringify(body) });
         const text = await r.text();
@@ -195,7 +198,76 @@ describe('end to end', () => {
     expect(status).toContain('design/coffee/design.md');
     expect(status).toContain('design/coffee/source/prd.md');
     expect(status).toContain('design/coffee/export/handoff.md');
-    expect(status.filter(p => /\/\.chat\/|\.round\.lock|\/\.apply\//.test(p))).toEqual([]);
+    expect(status.filter(p => /\/\.chat\/|\.round\.lock|\.server\.lock|\/\.apply\//.test(p))).toEqual([]);
     expect(existsSync(design('coffee', '.apply'))).toBe(false);
   }, 60_000);
+
+  test('#4 one Specfit per design: a second `specfit x` points at the running one, and `specfit import --name x` refuses', async () => {
+    mkdirSync(design('solo'), { recursive: true });
+    writeFileSync(design('solo', 'design.md'), '# solo\n');
+    const child = spawn(process.execPath, [bin, 'solo', '--here', '--no-open', '--port', '0'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout!.on('data', d => (out += d));
+    child.stderr!.on('data', d => (out += d));
+    const exited = new Promise<number | null>(res => child.on('exit', code => res(code)));
+    try {
+      const t0 = performance.now();
+      while (!/http:\/\/127\.0\.0\.1:\d+\/d\/\w+\//.test(out) && performance.now() - t0 < 8000) await Bun.sleep(20);
+      const url = /http:\/\/127\.0\.0\.1:\d+\/d\/\w+\//.exec(out)?.[0];
+      expect(url).toBeDefined();
+      expect(JSON.parse(readFileSync(design('solo', '.server.lock'), 'utf8'))).toMatchObject({ pid: child.pid, url });
+      const second = spawnSync(process.execPath, [bin, 'solo', '--here', '--no-open', '--port', '0'], { cwd: root, env, encoding: 'utf8', timeout: 10_000 });
+      expect(second.status).toBe(0);
+      expect(second.stdout).toContain(`solo is already open at ${url} (pid ${child.pid})`);
+      const imp = spawnSync(process.execPath, [bin, 'import', prd, '--name', 'solo', '--force', '--here'], { cwd: root, env, encoding: 'utf8', timeout: 10_000 });
+      expect(imp.status).toBe(1);
+      expect(imp.stderr).toContain(`Specfit has ${tildePath(realpathSync(root))}/design/solo open at ${url} (pid ${child.pid}); import on its page, or stop it first`);
+      expect(readFileSync(design('solo', 'design.md'), 'utf8')).toBe('# solo\n');
+      expect(existsSync(design('solo', 'source'))).toBe(false);
+    } finally {
+      child.kill('SIGINT');
+      await exited;
+    }
+    expect(existsSync(design('solo', '.server.lock'))).toBe(false);
+    expect(readdirSync(design('solo')).filter(f => f.includes('.lock'))).toEqual([]);
+  }, 30_000);
+
+  test('Ctrl-C twice during a slow round: exit 1 at once, the agent and its child gone, no lock and no .apply/ left', async () => {
+    mkdirSync(design('sig'), { recursive: true });
+    cpSync(join(import.meta.dir, '../fixtures/coffee/design.md'), design('sig', 'design.md'));
+    const pids = join(root, 'sig-pids');
+    writeFileSync(design('sig', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=stubborn', `FAKE_PIDS=${pids}`, process.execPath, fake], loginHint: 'fake login' } }));
+    const child = spawn(process.execPath, [bin, 'sig', '--here', '--no-open', '--port', '0'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout!.on('data', d => (out += d));
+    child.stderr!.on('data', d => (out += d));
+    const exited = new Promise<number | null>(res => child.on('exit', (code, sig) => res(code ?? (sig ? -1 : null))));
+    const t0 = performance.now();
+    while (!/http:\/\/127\.0\.0\.1:\d+\/d\/\w+\//.test(out) && performance.now() - t0 < 8000) await Bun.sleep(20);
+    const url = /http:\/\/127\.0\.0\.1:\d+\/d\/\w+\//.exec(out)![0];
+    const h = { 'content-type': 'application/json', origin: originOf(url) };
+    expect((await fetch(`${url}api/comments`, { method: 'POST', headers: h, body: JSON.stringify({ target: 'sequence:booking#m4', text: '改一下' }) })).status).toBe(201);
+    expect((await fetch(`${url}api/apply`, { method: 'POST', headers: h })).status).toBe(202);
+    while (!existsSync(pids) && performance.now() - t0 < 8000) await Bun.sleep(20);
+    const [agent, grandchild] = readFileSync(pids, 'utf8').split(' ').map(Number);
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(alive(agent!)).toBe(true);
+    // The first signal stops the round through the server: the agent ignores SIGTERM, so that takes a second.
+    child.kill('SIGTERM');
+    await Bun.sleep(200);
+    expect(child.exitCode).toBe(null);
+    child.kill('SIGTERM');
+    expect(await exited).toBe(1);
+    for (let i = 0; i < 40 && (alive(agent!) || alive(grandchild!)); i++) await Bun.sleep(25);
+    expect([alive(agent!), alive(grandchild!)]).toEqual([false, false]);
+    expect(readdirSync(design('sig')).filter(f => f.includes('.lock') || f === '.apply')).toEqual([]);
+    expect(readFileSync(design('sig', 'design.md'), 'utf8')).not.toContain('(seats checked)');
+  }, 30_000);
 });

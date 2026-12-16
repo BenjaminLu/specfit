@@ -230,3 +230,21 @@ test('a claude command without --restricted gets a warning on the page', async (
   await open(page, app, 'sequence');
   await expect(page.locator('#agentWarn')).toContainText('--restricted');
 });
+
+test('a repo file that changes during a round with a confined agent: the round is saved and a strip names the file', async ({ page, app }) => {
+  const { spawnSync } = await import('node:child_process');
+  spawnSync('git', ['init', '-q', join(app.dir, '..', '..')]);
+  // The fake writes design/stray.txt from its working dir, as the captain saving a file would.
+  useFake(app, 'outside');
+  await open(page, app, 'sequence');
+  await seed(page, PROTO[0][0], PROTO[0][1]);
+  await expect(page.locator('#applyCount')).toHaveText('1');
+  await page.keyboard.press('Shift+A');
+  await roundOver(page);
+  await expect(page.locator('#roundWarn')).toBeVisible();
+  await expect(page.locator('#roundWarn')).toContainText('design/coffee/ 以外的檔案在這一輪裡有改動，可能是你，也可能是 agent：design/stray.txt');
+  await expect(page.locator('#applyMsg')).toBeHidden();
+  expect(app.md()).toContain('(seats checked)');
+  await page.locator('#roundWarn [data-warn-close]').click();
+  await expect(page.locator('#roundWarn')).toBeHidden();
+});

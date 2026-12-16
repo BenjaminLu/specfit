@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startServer } from '../src/server.ts';
+import { DesignOpenError, startServer } from '../src/server.ts';
 import { at as pathAt, originOf } from './urls.ts';
 
 const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
@@ -757,7 +757,7 @@ describe('many designs on one server', () => {
         await Bun.sleep(1000);
         sub.close();
         expect(file('a')).toBe('# New\n');
-        expect(readdirSync(join(home(), 'a')).sort()).toEqual(asked ? ['.history', 'design.md', 'history.json'] : ['design.md']);
+        expect(readdirSync(join(home(), 'a')).sort()).toEqual(asked ? ['.history', '.server.lock', 'design.md', 'history.json'] : ['design.md']);
         const d = await call('a', 'GET', '/api/doc');
         expect(d.body.history).toHaveLength(1);
         expect((await call('a', 'GET', '/api/chat')).body.lines).toEqual([]);
@@ -837,6 +837,103 @@ describe('many designs on one server', () => {
     expect(await sub.waitFor(1, 1000)).toHaveLength(1);
     sub.close();
     expect((await call('A', 'GET', '/api/doc')).body.name).toBe('a'); // the folder's own name
+  });
+
+  const lockOf = (name: string) => join(home(), name, '.server.lock');
+  /** Another live process holding design `name`, with its address; `end` stops that process. */
+  const heldElsewhere = (name: string, url = 'http://127.0.0.1:59999/d/a/') => {
+    const other = spawn('sleep', ['60'], { stdio: 'ignore' });
+    const lock = JSON.stringify({ pid: other.pid, at: new Date().toISOString(), n: 1, url });
+    writeFileSync(lockOf(name), lock);
+    const gone = new Promise(res => other.on('exit', res));
+    return { pid: other.pid!, lock, end: () => (other.kill('SIGKILL'), gone) };
+  };
+
+  test('one Specfit per design: the lock is taken when a design is opened, names its address, and goes when the server stops', async () => {
+    open();
+    expect([existsSync(lockOf('a')), existsSync(lockOf('b'))]).toEqual([false, false]);
+    await call('a', 'GET', '/api/doc');
+    expect(JSON.parse(readFileSync(lockOf('a'), 'utf8'))).toMatchObject({ pid: process.pid, url: on('a') });
+    expect(existsSync(lockOf('b'))).toBe(false);
+    await call('b', 'GET', '/api/doc');
+    expect(JSON.parse(readFileSync(lockOf('b'), 'utf8')).url).toBe(on('b'));
+    await server!.stop();
+    server = undefined;
+    for (const n of ['a', 'b']) expect(readdirSync(join(home(), n)).filter(f => f.includes('.lock'))).toEqual([]);
+  });
+
+  test('a design another live Specfit has open: its page says so, its API is 409, nothing in it changes, the others work; it opens once that one is gone', async () => {
+    const other = heldElsewhere('a');
+    try {
+      open();
+      const before = readdirSync(join(home(), 'a')).sort();
+      const r = await fetch(on('a'));
+      expect(r.status).toBe(409);
+      expect(r.headers.get('content-type')).toContain('text/html');
+      const html = await r.text();
+      expect(html).toContain(`a is open in another Specfit at http://127.0.0.1:59999/d/a/ (pid ${other.pid})`);
+      const api = await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: 'x' });
+      expect(api.status).toBe(409);
+      expect(api.body.error).toContain('a is open in another Specfit');
+      expect(readdirSync(join(home(), 'a')).sort()).toEqual(before);
+      expect(readFileSync(lockOf('a'), 'utf8')).toBe(other.lock);
+      expect((await call('b', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: 'x' })).status).toBe(201);
+      expect(() => startServer({ home: home(), name: 'a', port: 0 })).toThrow(DesignOpenError);
+    } finally {
+      await other.end();
+    }
+    expect((await call('a', 'GET', '/api/doc')).status).toBe(200);
+    expect(JSON.parse(readFileSync(lockOf('a'), 'utf8')).pid).toBe(process.pid);
+  });
+
+  test('an address in a lock that is not a Specfit server’s is neither linked nor opened', async () => {
+    const other = heldElsewhere('a', 'javascript:alert(1)');
+    try {
+      open();
+      const html = await (await fetch(on('a'))).text();
+      expect(html).toContain(`(pid ${other.pid})`);
+      expect(html).not.toContain('javascript:alert');
+    } finally {
+      await other.end();
+    }
+  });
+
+  test('a design renamed or copied while it is open opens under its new name: the lock that came along is nobody’s', async () => {
+    open();
+    await call('a', 'GET', '/api/doc');
+    cpSync(join(home(), 'a'), join(home(), 'copy'), { recursive: true });
+    renameSync(join(home(), 'a'), join(home(), 'moved'));
+    for (const n of ['copy', 'moved']) {
+      expect([n, (await call(n, 'GET', '/api/doc')).status]).toEqual([n, 200]);
+      expect(JSON.parse(readFileSync(lockOf(n), 'utf8')).url).toBe(on(n));
+    }
+    expect((await call('a', 'GET', '/api/doc')).status).toBe(404);
+    expect(existsSync(join(home(), 'a'))).toBe(false);
+  });
+
+  test('stopping the server stops the round: the page hears it, the agent is gone, design.md is as it was, no lock or .apply/ left', async () => {
+    const pids = join(root, 'pids');
+    agent('a', 'stubborn', { FAKE_PIDS: pids });
+    open();
+    await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下' });
+    const before = file('a');
+    const sub = await subscribe(on('a'));
+    expect((await call('a', 'POST', '/api/apply', {})).status).toBe(202);
+    const t0 = performance.now();
+    while (!existsSync(pids) && performance.now() - t0 < 5000) await Bun.sleep(20);
+    await Bun.sleep(50);
+    const t1 = performance.now();
+    await server!.stop();
+    server = undefined;
+    expect(performance.now() - t1).toBeLessThan(3500);
+    expect((await ended(sub)).data.detail).toContain('Specfit is stopping; the agent was stopped and design.md is unchanged');
+    sub.close();
+    const left = readFileSync(pids, 'utf8').split(' ').map(Number);
+    const alive = (pid: number) => spawnSync('kill', ['-0', String(pid)]).status === 0;
+    for (let i = 0; i < 40 && left.some(alive); i++) await Bun.sleep(25);
+    expect(left.map(alive)).toEqual([false, false]);
+    expect(file('a')).toBe(before);
+    expect(readdirSync(join(home(), 'a')).filter(f => f.includes('.lock') || f === '.apply')).toEqual([]);
   });
 
   test('startServer refuses a design that is not there, and makes no folder', () => {

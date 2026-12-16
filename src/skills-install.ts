@@ -128,8 +128,8 @@ export interface InstallResult {
   ok: boolean;
 }
 
-/** Installs every shipped skill into `target`, or nothing when one differs and `force` is not set. */
-export function installSkills(target: string, opts: { force?: boolean; source?: string } = {}): InstallResult {
+/** Installs every shipped skill into `target`, or nothing when one differs and `force` is not set. `agent` words the hint to force it. */
+export function installSkills(target: string, opts: { force?: boolean; source?: string; agent?: SkillsAgent } = {}): InstallResult {
   const source = opts.source ?? SHIPPED_SKILLS;
   mkdirSync(target, { recursive: true });
   if (!statSync(target).isDirectory()) throw new SkillsInstallError(`${target} is not a folder`);
@@ -142,7 +142,7 @@ export function installSkills(target: string, opts: { force?: boolean; source?: 
       ok: false,
       report: [
         ...blocked.flatMap(p => [`${p.name}: a different version is already in ${join(target, p.name)}:`, ...p.diff.map(d => `  ${d}`)]),
-        `Nothing was installed. To replace ${blocked.length === 1 ? 'it' : 'them'} with Specfit's: specfit skills install --force`,
+        `Nothing was installed. To replace ${blocked.length === 1 ? 'it' : 'them'} with Specfit's: specfit skills install${opts.agent === 'codex' ? ' --codex' : ''} --force`,
       ],
     };
   }

@@ -31,9 +31,11 @@ import {
   newErrors,
   PENDING_PREFIX,
   PENDING_RE,
+  promptBudget,
   readRegularFile,
   roundRunning,
   skillText,
+  tooLongWhy,
   UnsafeFileError,
   WORKING_FILE,
   type AgentConfig,
@@ -48,11 +50,10 @@ import { isWorkTree, LOCAL_FILE, readLinkDetailed } from './link.ts';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
-import { takeRoundLock } from './round-lock.ts';
+import { liveHolder, SERVER_LOCK, takeRoundLock } from './round-lock.ts';
 import { DesignStore, recordWrite } from './store.ts';
 
 export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
-const MAX_PROMPT_BYTES = 200 * 1024;
 const MARKDOWN_TYPES = ['.md', '.markdown', '.txt'];
 const HTML_TYPES = ['.html', '.htm'];
 /** v1.1: .docx through mammoth, Confluence's .doc (HTML in MIME). */
@@ -355,7 +356,8 @@ function wouldReplace(mdPath: string, file: string): string | null {
  * without, a new one named after the document's first heading. An existing design
  * with blocks or open comments is replaced only with `force`. Takes the design's
  * round lock (`lock`, for tests) before it writes anything, so it never writes under
- * a running round; a directory it made for a refused or failed import is removed.
+ * a running round, and refuses a design another Specfit server has open (its
+ * `.server.lock`); a directory it made for a refused or failed import is removed.
  */
 export function prepareImport(input: ImportInput, opts: { home: string; name?: string; force?: boolean; lock?: typeof takeRoundLock }): Prepared {
   const md = toMarkdown(input.filename, input.bytes);
@@ -365,6 +367,11 @@ export function prepareImport(input: ImportInput, opts: { home: string; name?: s
   const dir = join(opts.home, name);
   const busy = (detail: string) => new ImportError(`a round is running in ${tildePath(dir)} ${detail}; import when it ends`, 'busy');
   if (roundRunning(dir)) throw busy('(in this Specfit)');
+  // Another Specfit serving this design would take the import's writes for its agent's, and keep its own history.
+  const server = existsSync(dir) ? liveHolder(dir, SERVER_LOCK) : null;
+  if (server && server.pid !== process.pid) {
+    throw new ImportError(`Specfit has ${tildePath(dir)} open${server.url ? ` at ${server.url}` : ''} (pid ${server.pid}); import on its page, or stop it first`, 'busy');
+  }
   const made = !existsSync(dir);
   if (made) mkdirSync(dir, { recursive: true });
   const lock = (opts.lock ?? takeRoundLock)(dir);
@@ -424,7 +431,8 @@ export function surroundingRepo(dir: string): string | null {
 /**
  * Read-only copies of the repo files that describe its data and API, as
  * `repo/<path>` → bytes: tracked files only (`git ls-files`, so nothing ignored or
- * untracked), none under `skip` (the designs folder, when the repo holds it), each a regular
+ * untracked), none under `skip` (the designs folder, when the repo holds it), the skip and deny
+ * rules applied to both the tracked path and the file it resolves to, each a regular
  * file of at most 100 KB that stays inside the repo (no link is followed out of it), at most
  * 40 files and 400 KB in all, the schemas first. `repo` may be a subfolder of a work tree: then
  * only what is tracked under it. Empty for null, a folder that is not there and outside git.
@@ -464,6 +472,9 @@ export function repoContext(repo: string | null, skip?: string): Map<string, Uin
       // A directory along the path swapped for a symlink must not take the read outside the repo.
       const real = realpathSync(join(root, p));
       if (!real.startsWith(root + sep)) continue;
+      // A tracked link (or a dir along the path) may lead to a secret or a vendored file: the rules hold for where it leads.
+      const rel = relative(root, real).split(sep).join('/');
+      if (SKIP.test(rel) || DENY.test(rel)) continue;
       bytes = readRegularFile(real, MAX_REPO_FILE, p);
     } catch {
       continue;
@@ -521,6 +532,8 @@ export type ImportResult =
       source: string;
       /** Blocks the agent left unparseable: kept, and reported here. */
       errors: string[];
+      /** Repo files outside the design dir that changed during the round (see agent.ts confined()). */
+      outside: string[];
       timing: ApplyResult['timing'];
     }
   | { ok: false; name: string; version: number; source: string; reason: FailReason; detail: string; timing: ApplyResult['timing'] };
@@ -574,7 +587,9 @@ export async function importStage(prep: Prepared, opts: Omit<ImportOpts, 'home' 
     prompt: start => {
       const nonce = nonceFor(start.md, file, ...repo);
       const quoted = importPrompt(start.md, file, repo, config.lang, true, nonce);
-      return skillBytes + Buffer.byteLength(quoted) <= MAX_PROMPT_BYTES ? quoted : importPrompt(start.md, file, repo, config.lang, false, nonce);
+      if (skillBytes + Buffer.byteLength(quoted) <= promptBudget(config)) return quoted;
+      const unquoted = importPrompt(start.md, file, repo, config.lang, false, nonce);
+      return skillBytes + Buffer.byteLength(unquoted) <= promptBudget(config) ? unquoted : { tooLong: `the import prompt is too long (${tooLongWhy(config)})` };
     },
   });
   const base = { name: prep.name, source: prep.source };
@@ -587,6 +602,7 @@ export async function importStage(prep: Prepared, opts: Omit<ImportOpts, 'home' 
     pending: doc.comments.filter(c => c.status === 'open' && PENDING_RE.test(c.text)).length,
     blocks: doc.nodes.filter(isBlock).map(b => `${b.kind}:${b.id}`),
     errors: r.workDoc && r.final ? newErrors(r.workDoc, r.final) : [],
+    outside: r.outside,
     timing: r.timing,
   };
 }

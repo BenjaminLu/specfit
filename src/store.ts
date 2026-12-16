@@ -23,6 +23,11 @@ interface HistoryFile {
   nextV?: number;
   /** Next comment number; never goes back, even when the highest comment is deleted. */
   nextCommentN?: number;
+  /**
+   * Every version handed off, oldest first. Kept apart from `versions`, whose redo tail an
+   * undo and a new edit drop: the handoff stays the base of the next delta (its snapshot is kept).
+   */
+  handoffs?: number[];
 }
 
 export class StaleError extends Error {
@@ -32,7 +37,8 @@ export class StaleError extends Error {
   }
 }
 
-const maxCommentN = (text: string) => {
+/** The highest comment number (`c<n>`) in a design's text; 0 when it has none. */
+export const maxCommentN = (text: string) => {
   let n = 0;
   for (const m of text.matchAll(/@sf-comment[^>]*?\bid=c(\d+)\b/g)) n = Math.max(n, Number(m[1]));
   return n;
@@ -277,14 +283,18 @@ export class DesignStore {
       const e = h.versions.find(x => x.v === v);
       if (!e) throw new Error(`no version ${v}`);
       e.handoff = true;
-      this.saveHist(h);
+      const handoffs = h.handoffs ?? h.versions.filter(x => x.handoff && x.v !== v).map(x => x.v);
+      this.saveHist({ ...h, handoffs: [...handoffs.filter(x => x !== v), v] });
     });
   }
 
+  /** The version last handed off, even when an undo and a new edit dropped it from the list. */
   lastHandoff(): number | null {
     return withLock(this.dir, () => {
-      const hs = this.loadHist().versions.filter(e => e.handoff);
-      return hs.length ? hs[hs.length - 1]!.v : null;
+      const h = this.loadHist();
+      // history.json from before `handoffs`: the flags on the versions still listed.
+      const hs = h.handoffs ?? h.versions.filter(e => e.handoff).map(e => e.v);
+      return hs.length ? hs[hs.length - 1]! : null;
     });
   }
 }

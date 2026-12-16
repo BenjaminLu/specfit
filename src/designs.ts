@@ -6,7 +6,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { join } from 'node:path';
 import { isDesignName } from './home.ts';
 import { parseDoc } from './parse/doc.ts';
-import { liveHolder } from './round-lock.ts';
+import { liveHolder, SERVER_LOCK } from './round-lock.ts';
 
 export interface DesignSummary {
   name: string;
@@ -108,16 +108,17 @@ export interface NestedMove {
   moved: string[];
   /**
    * Left where they are: `taken`, the name is already a design (or folder) at the top; `running`, a round is at
-   * work in it; `failed`, the move itself was refused, and `detail` says why.
+   * work in it; `open`, a Specfit has it open, and `detail` is its address if known; `failed`, the move itself was
+   * refused, and `detail` says why.
    */
-  skipped: { name: string; reason: 'taken' | 'running' | 'failed'; detail?: string }[];
+  skipped: { name: string; reason: 'taken' | 'running' | 'open' | 'failed'; detail?: string }[];
   /** What happened to `<home>/design/specfit.json`: moved up, or kept because `<home>/specfit.json` exists; absent when there was none. */
   settings?: 'moved' | 'kept';
 }
 
 /**
  * Moves `<home>/design/<name>` to `<home>/<name>` for each design an older build kept there,
- * where that name is free and no round is running in it, and says what it left and why.
+ * where that name is free, no round is running in it and no Specfit has it open, and says what it left and why.
  * Nothing is overwritten, a link is never followed, and a design that is itself called
  * "design" is left alone. An older build's `design/specfit.json` goes up too when there is
  * no `<home>/specfit.json`. Throws when `<home>/design` cannot be read.
@@ -135,6 +136,11 @@ export function moveNestedDetailed(home: string): NestedMove {
     }
     if (liveHolder(join(nest, e.name))) {
       out.skipped.push({ name: e.name, reason: 'running' });
+      continue;
+    }
+    const server = liveHolder(join(nest, e.name), SERVER_LOCK);
+    if (server) {
+      out.skipped.push({ name: e.name, reason: 'open', detail: server.url ?? `pid ${server.pid}` });
       continue;
     }
     try {

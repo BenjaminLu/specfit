@@ -145,6 +145,18 @@ describe('in a temp folder', () => {
       expect(existsSync(join(home(), 'design', 'coffee', 'design.md'))).toBe(true);
     });
 
+    test('one an older Specfit still has open is left, said with its address, and opening it by name is refused', () => {
+      mkdirSync(join(root, 'cwd'));
+      mkdirSync(join(root, 'me'));
+      oldCoffee();
+      writeFileSync(join(home(), 'design', 'coffee', '.server.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), url: 'http://127.0.0.1:59999' }));
+      const r = run(['coffee', '--no-open', '--port', '0']);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('a Specfit has it open (http://127.0.0.1:59999). Stop that Specfit');
+      expect(existsSync(join(home(), 'coffee'))).toBe(false);
+      expect(existsSync(join(home(), 'design', 'coffee', 'design.md'))).toBe(true);
+    });
+
     test.skipIf(process.getuid?.() === 0)('one that cannot be moved is refused by name, not hidden by an empty design', () => {
       mkdirSync(join(root, 'cwd'));
       mkdirSync(join(root, 'me'));

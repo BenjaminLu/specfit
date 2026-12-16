@@ -2,6 +2,7 @@
   "name": "specfit",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Fit the design before you write the code: a design doc as diagrams you can comment on, applied by your own coding agent.",
   "bin": {
@@ -12,7 +13,8 @@
     "src",
     "ui",
     "skills",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "bun": ">=1.3"

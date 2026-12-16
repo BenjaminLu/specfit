@@ -6,17 +6,23 @@
 // own origin. Both checks come before any routing, so they cover every route.
 //
 // A design is opened (src/design-app.ts) on the first request for it and stays open
-// until the server stops, or a request finds its folder gone or replaced. The name in the address is checked before it is used as a
-// path, and only a folder that already holds a design.md is opened: no address makes one.
+// until the server stops, or a request finds its folder gone or replaced. The name in the
+// address is checked before it is used as a path, and only a folder that already holds a
+// design.md is opened: no address makes one.
+//
+// While a design is open its folder holds this server's `.server.lock` (src/round-lock.ts).
+// When another live process holds it, the design is not opened: its page says so, its API
+// answers 409, and each request tries again; the other designs are not affected.
 
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { writtenLang } from './agent.ts';
 import { createDesign, DesignExistsError, listDesigns } from './designs.ts';
-import { escHtml, fail, FONT_PATH, fontFile, HttpError, IMPORT_STATUS, importForm, importFormInput, startDesign, uiScript, uiStyles, type DesignApp } from './design-app.ts';
+import { escHtml, fail, FONT_PATH, fontFile, HttpError, IMPORT_STATUS, importForm, importFormInput, startDesign, STOP_WAIT_MS, uiScript, uiStyles, within, type DesignApp } from './design-app.ts';
 import { deriveName, ImportError } from './importer.ts';
 import { isDesignName, NAME_RULE, realPath, tildePath } from './home.ts';
+import { SERVER_LOCK, takeServerLock, type LockHolder } from './round-lock.ts';
 import { folderId } from './store.ts';
 
 export const DEFAULT_PORT = 4870;
@@ -29,6 +35,17 @@ export interface SpecfitServer {
   /** Ends in `/d/<name>/` when it was started for one design. */
   url: string;
   stop(): Promise<void>;
+}
+
+/** Another live Specfit has the design open, so this one does not. */
+export class DesignOpenError extends Error {
+  constructor(
+    readonly design: string,
+    readonly dir: string,
+    readonly holder: LockHolder,
+  ) {
+    super(`${design} is open in another Specfit${holder.url ? ` at ${holder.url}` : ''} (pid ${holder.pid}); use that one, or stop it first. If none is running, delete ${tildePath(join(dir, SERVER_LOCK))}`);
+  }
 }
 
 const designPath = (name: string) => `/d/${encodeURIComponent(name)}/`;
@@ -48,10 +65,13 @@ const json = (body: unknown, status = 200) =>
 
 type Handler = (req: Request, srv: BunServer<undefined>) => Response | Promise<Response>;
 
-/** `here`: `home` is the current folder's design/ (--here), which the commands the page suggests then say too. */
+/**
+ * `here`: `home` is the current folder's design/ (--here), which the commands the page suggests then say too.
+ * With `name`, throws DesignOpenError when another Specfit has that design open.
+ */
 export function startServer(opts: { home: string; name?: string; port?: number; here?: boolean }): SpecfitServer {
   /** The open designs, by their folder's real path, so every way to write a name leads to one app and its one round. */
-  const apps = new Map<string, { app: DesignApp; id: string }>();
+  const apps = new Map<string, { app: DesignApp; id: string; release(): void }>();
   /** Apps on their way out: a design is not opened again before the last one there has let go of it. */
   const closing = new Map<string, Promise<void>>();
   let stopped = false;
@@ -76,19 +96,29 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     }
   };
   const start = (at: { dir: string; name: string }): DesignApp => {
-    const app = startDesign({ home: opts.home, name: at.name, here: opts.here });
-    apps.set(at.dir, { app, id: folderId(at.dir)! });
-    return app;
+    const lock = takeServerLock(at.dir, `http://${HOST}:${server.port}${designPath(at.name)}`);
+    if (!lock.ok) throw new DesignOpenError(at.name, at.dir, lock.holder);
+    try {
+      const app = startDesign({ home: opts.home, name: at.name, here: opts.here });
+      apps.set(at.dir, { app, id: folderId(at.dir)!, release: lock.release });
+      return app;
+    } catch (e) {
+      lock.release();
+      throw e;
+    }
   };
   /** Closes the designs that were deleted, moved or made again since they were opened. */
   const closeStale = () => {
-    for (const [dir, { app, id }] of apps) {
+    for (const [dir, { app, id, release }] of apps) {
       if (current(dir, id)) continue;
       apps.delete(dir);
       const done = app
         .stop({ gone: true })
         .catch(e => console.error('specfit:', e))
-        .finally(() => closing.delete(dir));
+        .finally(() => {
+          closing.delete(dir);
+          release();
+        });
       closing.set(dir, done);
     }
   };
@@ -104,11 +134,13 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     }
   };
 
+  /** The design it was started for: opened once the address, which goes into its lock, is known. */
+  let first: { dir: string; name: string } | null = null;
   if (opts.name !== undefined) {
     if (!isDesignName(opts.name)) throw new Error(`not a design name: ${opts.name}`);
     const at = locate(opts.name);
     if (!at) throw new Error(`no design at ${tildePath(join(opts.home, opts.name))}`);
-    start(at);
+    first = at;
   }
 
   /** The language the shared specfit.json writes, if it writes one: the page's first choice after its own. */
@@ -121,6 +153,20 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
         `<title>Specfit</title><style>${css}</style></head>` +
         `<body class="home"><div id="home"></div><script type="module">${js}</script></body></html>\n`,
       { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
+    );
+  };
+
+  /** The page of a design another Specfit has open (ui/busy.ts), said in plain words without the script too. */
+  const busyPage = async (e: DesignOpenError) => {
+    const [js, css] = await Promise.all([uiScript('busy.ts'), uiStyles()]);
+    const data = { name: e.design, url: e.holder.url ?? '', pid: String(e.holder.pid), lock: tildePath(join(e.dir, SERVER_LOCK)), written: writtenLang(e.dir) ?? '' };
+    const attrs = Object.entries(data).map(([k, v]) => ` data-${k}="${escHtml(v)}"`).join('');
+    return new Response(
+      `<!doctype html>\n<html lang="en"><head><meta charset="utf-8">` +
+        `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` +
+        `<title>Specfit · ${escHtml(e.design)}</title><style>${css}</style></head>` +
+        `<body class="home"><div id="home" class="busy"${attrs}>${escHtml(e.message)}</div><script type="module">${js}</script></body></html>\n`,
+      { status: 409, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
     );
   };
 
@@ -238,34 +284,42 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
       if (!m[2]) return new Response(null, { status: 302, headers: { location: designPath(name) + search } });
       return await app.handle(req, m[2], srv);
     } catch (e) {
+      if (e instanceof DesignOpenError) return req.method === 'GET' && (m[2] ?? '/') === '/' ? busyPage(e) : fail(409, e.message);
       console.error('specfit:', e);
       return fail(500, e instanceof Error ? e.message : String(e));
     }
   };
 
   const serve = (port: number) => Bun.serve({ hostname: HOST, port, maxRequestBodySize: MAX_BODY_BYTES, fetch: handle });
-  const stopApps = () => Promise.all([...[...apps.values()].map(a => a.app.stop()), ...closing.values()]);
-  const first = opts.port ?? DEFAULT_PORT;
+  const firstPort = opts.port ?? DEFAULT_PORT;
   let srv: BunServer<undefined> | undefined;
-  for (let p = first; !srv; p++) {
+  for (let p = firstPort; !srv; p++) {
     try {
       srv = serve(p);
     } catch (e) {
       const taken = (e as { code?: string }).code === 'EADDRINUSE';
-      if (!taken || first === 0 || p - first + 1 >= PORT_TRIES) {
-        void stopApps();
-        throw e;
-      }
+      if (!taken || firstPort === 0 || p - firstPort + 1 >= PORT_TRIES) throw e;
     }
   }
   const server = srv;
+  if (first) {
+    try {
+      start(first);
+    } catch (e) {
+      void server.stop(true);
+      throw e;
+    }
+  }
 
   return {
     url: `http://${HOST}:${server.port}${opts.name === undefined ? '/' : designPath(opts.name)}`,
     async stop() {
       stopped = true;
-      await stopApps();
+      await Promise.all([...[...apps.values()].map(a => a.app.stop()), within(Promise.all(closing.values()), STOP_WAIT_MS)]);
       await server.stop(true);
+      // Last: until here a request could still reach a design.
+      for (const a of apps.values()) a.release();
+      apps.clear();
     },
   };
 }

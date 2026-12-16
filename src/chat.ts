@@ -12,15 +12,16 @@
 // export or a handoff. 新對話 starts a new file; the newest file is the current one.
 
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cliName, collateralOf, DELETE_INTENT, editRound, roundRunning, skillText, type AgentConfig, type ApplyResult, type FailReason, type Lang, type RoundOpts, type Snapshot } from './agent.ts';
+import { cliName, collateralOf, DELETE_INTENT, editRound, nonceFor, promptBudget, roundRunning, tooLongWhy, skillText, type AgentConfig, type ApplyResult, type FailReason, type Lang, type RoundOpts, type Snapshot } from './agent.ts';
 import { checkDoc } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
 import type { DesignDoc } from './model.ts';
 import { atomicWrite, type DesignStore } from './store.ts';
+
+export { nonceFor };
 
 export const CHAT_DIR = '.chat';
 /** The page's views, as its URL hash names them. */
@@ -30,7 +31,6 @@ const VIEW_NAME: Record<ChatView, string> = { prose: 'Prose (the text of the doc
 
 /** How many earlier turns (a message and its reply) go into each prompt. */
 export const TURNS = 6;
-const MAX_PROMPT_BYTES = 200 * 1024;
 const MAX_TURN_CHARS = 2000;
 const MAX_STEPS = 40;
 const MAX_STEP = 400;
@@ -78,6 +78,8 @@ export type ChatResult =
       collateral: string[];
       links: string[];
       line: ChatLine;
+      /** Repo files outside the design dir that changed during the round (see agent.ts confined()). */
+      outside: string[];
       timing: ApplyResult['timing'];
     }
   | { ok: false; reason: FailReason | 'busy'; detail: string; line?: ChatLine; timing?: ApplyResult['timing'] };
@@ -163,10 +165,16 @@ export function readChat(dir: string, conversation: string): ChatLine[] {
   return out;
 }
 
+/** What Specfit writes for itself, or for this machine, in a design's folder; see ignoreChatLogs. */
+export const SPECFIT_IGNORES = ['*/.chat/', '*/.round.lock', '*/.apply/', '*/.server.lock', '*/.*.lock.*', '*/.local.json'] as const;
+
 /**
- * Keeps the chat logs and the round lock out of git, when the designs folder is in a git
- * work tree: its `.gitignore` gets `*\/.chat/`, `*\/.round.lock` and `*\/.local.json`, each added when the
- * file lacks it. The repo's own .gitignore is never touched, and a plain folder gets none.
+ * Keeps what Specfit writes for itself out of git, when the designs folder is in a git work
+ * tree: its `.gitignore` gets the chat logs (`*\/.chat/`), the round's working dir
+ * (`*\/.apply/`, which a forced kill can leave), the round and server locks and their temp
+ * files (`*\/.*.lock.*`), and the link to a repo on this machine (`*\/.local.json`,
+ * src/link.ts), each line added when the file lacks it. The repo's own .gitignore is never
+ * touched, and a plain folder gets none.
  */
 export function ignoreChatLogs(home: string): void {
   const git = spawnSync('git', ['-C', home, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' });
@@ -174,9 +182,7 @@ export function ignoreChatLogs(home: string): void {
   const p = join(home, '.gitignore');
   const cur = existsSync(p) ? readFileSync(p, 'utf8') : '';
   const have = new Set(cur.split(/\r?\n/).map(l => l.trim()));
-  // The conversation logs, the round lock (src/round-lock.ts), which a crash can leave behind, and the
-  // link to a repo on this machine (src/link.ts).
-  const missing = ['*/.chat/', '*/.round.lock', '*/.local.json'].filter(l => !have.has(l));
+  const missing = SPECFIT_IGNORES.filter(l => !have.has(l));
   if (!missing.length) return;
   writeFileSync(p, `${cur}${cur && !cur.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
 }
@@ -265,14 +271,6 @@ const flaggedOf = (start: Snapshot) =>
     .filter(i => !i.placeholderFor)
     .map(i => JSON.stringify({ target: i.target, issue: i.message.en }));
 
-/** A fence tag none of the round's text contains. */
-export function nonceFor(...texts: string[]): string {
-  const all = texts.join('\n');
-  for (;;) {
-    const n = randomBytes(8).toString('hex');
-    if (!all.includes(n)) return n;
-  }
-}
 
 /** The target strings in `reply` that resolve in `doc`, in the order they first appear. */
 export function linksIn(reply: string, doc: DesignDoc): string[] {
@@ -319,10 +317,10 @@ export async function chatRound(store: DesignStore, config: AgentConfig, msg: Ch
       for (const withDesign of [true, false]) {
         for (let k = history.length; k >= 0; k--) {
           const p = chatPrompt(msg, history.slice(history.length - k), start, config.lang, withDesign, nonce);
-          if (skillBytes + Buffer.byteLength(p) <= MAX_PROMPT_BYTES) return p;
+          if (skillBytes + Buffer.byteLength(p) <= promptBudget(config)) return p;
         }
       }
-      return { tooLong: `the message is too long for one prompt (${MAX_PROMPT_BYTES / 1024} KB)` };
+      return { tooLong: `the message is too long for one prompt (${tooLongWhy(config)})` };
     },
   });
   const at = new Date().toISOString();
@@ -353,7 +351,7 @@ export async function chatRound(store: DesignStore, config: AgentConfig, msg: Ch
     at,
   };
   appendChat(store.dir, msg.conversation, line);
-  return { ok: true, reply, version: r.version, diff, collateral, links, line, timing: r.timing };
+  return { ok: true, reply, version: r.version, diff, collateral, links, line, outside: r.outside, timing: r.timing };
 }
 
 /** The log line of an apply round's start: its comments. */

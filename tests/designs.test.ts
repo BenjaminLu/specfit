@@ -183,18 +183,22 @@ describe('moveNested', () => {
     expect(existsSync(join(b, 'x'))).toBe(false);
   });
 
-  test('a design whose round is still running is not moved, one whose holder is gone is; a taken name is reported', () => {
+  test('a design whose round is still running, or that a live Specfit has open, is not moved, one whose holder is gone is; a taken name is reported', () => {
     const home = join(root, 'home');
     nested(home, 'busy');
     nested(home, 'stale');
+    nested(home, 'served');
     nested(home, 'taken');
     writeFileSync(join(home, 'design', 'busy', '.round.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+    writeFileSync(join(home, 'design', 'served', '.server.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), url: 'http://127.0.0.1:59999' }));
+    writeFileSync(join(home, 'design', 'stale', '.server.lock'), JSON.stringify({ pid: 99_999_999, at: '2026-01-01T00:00:00.000Z', url: 'http://127.0.0.1:59998' }));
     writeFileSync(join(home, 'design', 'stale', '.round.lock'), JSON.stringify({ pid: 99_999_999, at: '2026-01-01T00:00:00.000Z' }));
     mkdirSync(join(home, 'taken'));
     const r = moveNestedDetailed(home);
     expect(r.moved).toEqual(['stale']);
     expect(r.skipped.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
       { name: 'busy', reason: 'running' },
+      { name: 'served', reason: 'open', detail: 'http://127.0.0.1:59999' },
       { name: 'taken', reason: 'taken' },
     ]);
     expect(existsSync(join(home, 'design', 'busy', 'design.md'))).toBe(true);

@@ -1,7 +1,7 @@
 // The home page (spec §5.13): every design, New and Import, and the language and theme
 // that hold from one design to the next. Run: bunx playwright test tests/ui/home.spec.ts
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, useFake } from './app.ts';
@@ -35,6 +35,28 @@ test('lists every design with its open comments, opens one, and the mark comes b
   await expect(page).toHaveURL(app.url);
   await expect(rows).toHaveCount(3);
   expect(app.errors).toEqual([]);
+  expect(app.external).toEqual([]);
+});
+
+test('a design another Specfit has open says so, with its address, in the page language; the others open', async ({ page, app }) => {
+  // This process is the other one: alive for as long as the test runs.
+  writeFileSync(join(app.dir, '..', 'tea', '.server.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), url: 'http://127.0.0.1:59999/d/tea/' }));
+  await page.goto(app.url);
+  await page.locator('a.hm-row', { hasText: '紅茶研究' }).click();
+  await expect(page.locator('.busy')).toContainText('"tea" is open in another Specfit');
+  await expect(page.locator('.busy')).toContainText(`pid ${process.pid}`);
+  await expect(page.locator('.busy main a')).toHaveAttribute('href', 'http://127.0.0.1:59999/d/tea/');
+  await page.locator('#lang').selectOption('zh-TW');
+  await expect(page.locator('.busy')).toContainText('「tea」已經在另一個 Specfit 開著');
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('a.wordmark').click();
+  await page.locator('a.hm-row', { hasText: '咖啡手沖課程預約' }).click();
+  await expect(page.locator('.pane.show .content')).not.toBeEmpty();
+  // Once the other lets go, the page opens on the next load.
+  rmSync(join(app.dir, '..', 'tea', '.server.lock'));
+  await page.goto(`${app.url}d/tea/`);
+  await expect(page.locator('.pane.show .content')).not.toBeEmpty();
   expect(app.external).toEqual([]);
 });
 

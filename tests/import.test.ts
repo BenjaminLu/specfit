@@ -3,13 +3,13 @@
 // Claude Code never runs here. .docx and Confluence's .doc are v1.1: refused with a hint.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentConfig } from '../src/agent.ts';
+import { readRegularFile, type AgentConfig } from '../src/agent.ts';
 import { isBlock } from '../src/model.ts';
 import { isDesignName } from '../src/home.ts';
-import { htmlToMarkdown, ImportError, importDocument, importInput, prepareImport, repoContext, slugName, toMarkdown } from '../src/importer.ts';
+import { htmlToMarkdown, ImportError, importDocument, importInput, importStage, prepareImport, repoContext, slugName, toMarkdown } from '../src/importer.ts';
 import { parseDoc } from '../src/parse/doc.ts';
 import { takeRoundLock } from '../src/round-lock.ts';
 import { startServer } from '../src/server.ts';
@@ -155,6 +155,26 @@ describe('importDocument', () => {
     expect(existsSync(join(root, 'design', r.name, '.apply'))).toBe(false);
     // A comment added later does not reuse an imported id.
     expect(s.addComment(['erd:core#classes'], '再看看').id).toBe('c3');
+  });
+
+  test('#2 a comment the captain adds mid-import keeps its id; the import agent 待確認 comments are numbered after it', async () => {
+    env('import', { FAKE_STEP: '500' });
+    const prep = prepareImport({ filename: 'prd.md', bytes: readFileSync(prdMd) }, { home: join(root, 'design'), name: 'coffee' });
+    const p = importStage(prep, { config: cfg(), repo: false, timeoutMs: 10_000 });
+    await Bun.sleep(250);
+    const s = new DesignStore(prep.dir);
+    const prose = parseDoc(readFileSync(join(prep.dir, 'design.md'), 'utf8')).nodes.find(n => !isBlock(n) && n.id)!;
+    const mine = s.addComment([`prose:doc#${(prose as { id: string }).id}`], 'captain note');
+    expect(mine.id).toBe('c1');
+    const r = await p;
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    const ids = parseDoc(designMd('coffee')).comments.map(c => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(parseDoc(designMd('coffee')).comments.map(c => [c.id, c.text.slice(0, 4)])).toEqual([
+      ['c1', 'capt'],
+      ['c2', '待確認：'],
+      ['c3', '待確認：'],
+    ]);
   });
 
   test('source copy is byte-identical and never rewritten on re-import', async () => {
@@ -591,6 +611,21 @@ describe('review: repo copies, names, re-import and the lock', () => {
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+
+  test('#9 a tracked link to a secret is judged by where it leads, and a hard-linked file is refused', () => {
+    git('init', '-q');
+    mkdirSync(join(root, 'db'));
+    mkdirSync(join(root, 'config'));
+    writeFileSync(join(root, 'config', 'secrets.sql'), 'password = hunter2\n');
+    symlinkSync('../config/secrets.sql', join(root, 'db', 'schema.sql'));
+    writeFileSync(join(root, 'config', 'other.txt'), 'x\n');
+    mkdirSync(join(root, 'models'));
+    linkSync(join(root, 'config', 'other.txt'), join(root, 'models', 'user.sql'));
+    writeFileSync(join(root, 'db', 'tables.sql'), 'create table t (id int);\n');
+    commit();
+    expect([...repoContext(root, join(root, 'design')).keys()]).toEqual(['repo/db/tables.sql']);
+    expect(() => readRegularFile(join(root, 'models', 'user.sql'), 1024, 'user.sql')).toThrow('user.sql is not a regular file (it has another hard link)');
   });
 
   test('M1: the command lists the repo files it gives the agent', () => {
