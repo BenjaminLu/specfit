@@ -195,4 +195,34 @@ describe('end to end', () => {
     expect(status.filter(p => /\/\.chat\/|\.round\.lock|\.server\.lock|\/\.apply\//.test(p))).toEqual([]);
     expect(existsSync(design('coffee', '.apply'))).toBe(false);
   }, 60_000);
+
+  test('#4 one Specfit per design: a second `specfit x` points at the running one, and `specfit import --name x` refuses', async () => {
+    mkdirSync(design('solo'), { recursive: true });
+    writeFileSync(design('solo', 'design.md'), '# solo\n');
+    const child = spawn(process.execPath, [bin, 'solo', '--no-open', '--port', '0'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout!.on('data', d => (out += d));
+    child.stderr!.on('data', d => (out += d));
+    const exited = new Promise<number | null>(res => child.on('exit', code => res(code)));
+    try {
+      const t0 = performance.now();
+      while (!/http:\/\/127\.0\.0\.1:\d+/.test(out) && performance.now() - t0 < 8000) await Bun.sleep(20);
+      const url = /http:\/\/127\.0\.0\.1:\d+/.exec(out)?.[0];
+      expect(url).toBeDefined();
+      expect(JSON.parse(readFileSync(design('solo', '.server.lock'), 'utf8'))).toMatchObject({ pid: child.pid, url });
+      const second = spawnSync(process.execPath, [bin, 'solo', '--no-open', '--port', '0'], { cwd: root, encoding: 'utf8', timeout: 10_000 });
+      expect(second.status).toBe(0);
+      expect(second.stdout).toContain(`solo is already open at ${url} (pid ${child.pid})`);
+      const imp = spawnSync(process.execPath, [bin, 'import', prd, '--name', 'solo', '--force'], { cwd: root, encoding: 'utf8', timeout: 10_000 });
+      expect(imp.status).toBe(1);
+      expect(imp.stderr).toContain(`Specfit has design/solo open at ${url} (pid ${child.pid}); import on its page, or stop it first`);
+      expect(readFileSync(design('solo', 'design.md'), 'utf8')).toBe('# solo\n');
+      expect(existsSync(design('solo', 'source'))).toBe(false);
+    } finally {
+      child.kill('SIGINT');
+      await exited;
+    }
+    expect(existsSync(design('solo', '.server.lock'))).toBe(false);
+    expect(readdirSync(design('solo')).filter(f => f.includes('.lock'))).toEqual([]);
+  }, 30_000);
 });

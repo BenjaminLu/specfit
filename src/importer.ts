@@ -46,7 +46,7 @@ import { nonceFor } from './chat.ts';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
-import { takeRoundLock } from './round-lock.ts';
+import { liveHolder, SERVER_LOCK, takeRoundLock } from './round-lock.ts';
 import { isDesignName } from './server.ts';
 import { DesignStore } from './store.ts';
 
@@ -350,7 +350,8 @@ function wouldReplace(mdPath: string, name: string, file: string): string | null
  * without, a new one named after the document's first heading. An existing design
  * with blocks or open comments is replaced only with `force`. Takes the design's
  * round lock (`lock`, for tests) before it writes anything, so it never writes under
- * a running round; a directory it made for a refused or failed import is removed.
+ * a running round, and refuses a design another Specfit server has open (its
+ * `.server.lock`); a directory it made for a refused or failed import is removed.
  */
 export function prepareImport(input: ImportInput, opts: { root: string; name?: string; force?: boolean; lock?: typeof takeRoundLock }): Prepared {
   const md = toMarkdown(input.filename, input.bytes);
@@ -360,6 +361,11 @@ export function prepareImport(input: ImportInput, opts: { root: string; name?: s
   const dir = join(opts.root, 'design', name);
   const busy = (detail: string) => new ImportError(`a round is running in design/${name} ${detail}; import when it ends`, 'busy');
   if (roundRunning(dir)) throw busy('(in this Specfit)');
+  // Another Specfit serving this design would take the import's writes for its agent's, and keep its own history.
+  const server = existsSync(dir) ? liveHolder(dir, SERVER_LOCK) : null;
+  if (server && server.pid !== process.pid) {
+    throw new ImportError(`Specfit has design/${name} open${server.url ? ` at ${server.url}` : ''} (pid ${server.pid}); import on its page, or stop it first`, 'busy');
+  }
   const made = !existsSync(dir);
   if (made) mkdirSync(dir, { recursive: true });
   const lock = (opts.lock ?? takeRoundLock)(dir);

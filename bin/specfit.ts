@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 // specfit [name]: opens design/<name>/ in the browser. With no name it opens the
 // only design, or lists them. A missing design.md is created from a one-line
-// template. The process ends on Ctrl-C / SIGTERM, through process.exit.
+// template. One server per design: when another Specfit has it open, this one
+// prints (and opens) that one's address instead. The process ends on Ctrl-C /
+// SIGTERM, through process.exit.
 // specfit export [name]: writes the exports to design/<name>/export/ and prints
 // their paths.
 // specfit import <file> [--name n]: imports a .md or .html document into
@@ -16,7 +18,7 @@ import { outsideWarning } from '../src/agent.ts';
 import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { DEFAULT_PORT, isDesignName, startServer } from '../src/server.ts';
-import { takeRoundLock } from '../src/round-lock.ts';
+import { liveHolder, lockMessage, SERVER_LOCK, takeRoundLock, takeServerLock, type LockHolder } from '../src/round-lock.ts';
 import { DesignStore } from '../src/store.ts';
 import { installSkills, skillsDir, SkillsInstallError, type SkillsAgent } from '../src/skills-install.ts';
 
@@ -221,14 +223,32 @@ if (exporting) {
   process.exit(0);
 }
 
-const mdPath = join(designRoot, name, 'design.md');
+const dir = join(designRoot, name);
+/** Another Specfit has this design open: its page, not a second server over the same files. */
+function openRunning(h: LockHolder): never {
+  if (!h.url) die(`another Specfit has design/${name} open ${lockMessage(dir, h, SERVER_LOCK)}`);
+  console.log(`Specfit: ${name} is already open at ${h.url} (pid ${h.pid})`);
+  if (opts.open) openBrowser(h.url);
+  process.exit(0);
+}
+const running = existsSync(dir) ? liveHolder(dir, SERVER_LOCK) : null;
+if (running) openRunning(running);
+
+const mdPath = join(dir, 'design.md');
 if (!existsSync(mdPath)) {
-  mkdirSync(join(designRoot, name), { recursive: true });
+  mkdirSync(dir, { recursive: true });
   writeFileSync(mdPath, `# ${name}\n`);
   console.log(`Created design/${name}/design.md`);
 }
 
 const server = startServer({ root, name, port: opts.port });
+// One server per design (src/round-lock.ts): two would take each other's writes for the agent's.
+const serverLock = takeServerLock(dir, server.url);
+if (!serverLock.ok) {
+  await server.stop();
+  openRunning(serverLock.holder);
+}
+process.on('exit', () => serverLock.release());
 console.log(`Specfit: ${name} at ${server.url}  (Ctrl-C to stop)`);
 if (opts.open) openBrowser(server.url);
 
@@ -240,6 +260,7 @@ const shutdown = async () => {
   if (stopping) process.exit(1);
   stopping = true;
   await server.stop();
+  serverLock.release();
   process.exit(0);
 };
 process.on('SIGINT', shutdown);
