@@ -6,7 +6,7 @@
 
 import { T, Tf } from './i18n.ts';
 import { api, editable, fullLabel, hooks, REG, S, statusOf, UI, viewName } from './state.ts';
-import { $, $$, toast } from './util.ts';
+import { $, $$, isEnter, toast } from './util.ts';
 
 /** c7 → 7 */
 export const numOf = (id: string) => /\d+$/.exec(id)?.[0] ?? id;
@@ -380,7 +380,7 @@ export function initCommentMode(scheduleRel: (t: string | null) => void): void {
   };
   const ta = $<HTMLTextAreaElement>('#popText');
   ta.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    if (isEnter(e) && !e.shiftKey) {
       e.preventDefault();
       void saveComment();
     }

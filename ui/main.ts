@@ -37,7 +37,7 @@ import { initTheme, themeButton, toggleTheme } from './theme.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
 import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, noteText, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
-import { $, $$, copyText, esc, reduced, store, toast } from './util.ts';
+import { $, $$, copyText, esc, isEnter, reduced, store, toast } from './util.ts';
 import { fillSignatures, copyStore, renderApiBlock, resetApiStore } from './views/api.ts';
 import { renderBlocks } from './views/common.ts';
 import { renderErBlock } from './views/er.ts';
@@ -64,7 +64,7 @@ function skeleton(d: DocView): string {
   <div class="brand">
     <a class="wordmark" href="../../" title="${esc(T('All designs', '所有設計'))}"><span class="logo" aria-hidden="true"></span>Specfit</a>
     <span class="brand-sep" aria-hidden="true"></span>
-    <div class="doc-id"><div class="title" id="docTitle">${esc(d.doc.title || d.name)}</div><div class="path" title="${esc(d.path)}">${esc(d.path)}</div>${d.links.length ? `<div class="path" id="docLinks" title="${esc(`${T('Repos and branches the agent reads when importing', '匯入時 agent 參考的倉庫與分支')}: ${linkText(d)}`)}">${esc(linkText(d))}</div>` : ''}</div>
+    <div class="doc-id"><div class="title" id="docTitle">${esc(d.doc.title || d.name)}</div><div class="path" title="${esc(d.path)}">${esc(d.path)}</div>${d.links.length ? `<div class="path" id="docLinks" title="${esc(`${T('Repos and branches the agent reads for import and Discuss', '匯入和討論時 agent 參考的倉庫與分支')}: ${linkText(d)}`)}">${esc(linkText(d))}</div>` : ''}</div>
   </div>
   <div class="status" id="status"></div>
   <div class="actions">
@@ -911,7 +911,7 @@ function editProse(el: HTMLElement): void {
     await reload();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    if (isEnter(e) && !e.shiftKey) {
       e.preventDefault();
       void finish(true);
     } else if (e.key === 'Escape') {
@@ -990,6 +990,7 @@ function listen(): void {
         } catch (err) {
           console.warn(`specfit: bad ${event} event`, err);
         }
+        sync();
       });
     on<{ ids: string[]; known: string[]; at: string }>('apply:start', d => {
       beginRound({ ids: d.ids, known: d.known, at: d.at, lines: S.round?.lines ?? [] });
@@ -1049,11 +1050,24 @@ function listen(): void {
     // on connect and after a reconnect, catch up on whatever changed since the last read
     es.addEventListener('open', () => {
       if (S.data) void reload();
+      void loadChat();
       void loadDiscuss();
     });
   };
-  connect();
-  window.addEventListener('beforeunload', () => es?.close());
+  const drop = () => {
+    es?.close();
+    es = null;
+  };
+  // A browser allows six connections per address, for all designs together, so a hidden page gives its
+  // own back. Not during a round: only the stream says how an import failed, or what was touched outside the design.
+  const sync = () => {
+    if (!document.hidden) {
+      if (!es) connect();
+    } else if (!(S.round || S.chat || S.imp)) drop();
+  };
+  sync();
+  document.addEventListener('visibilitychange', sync);
+  window.addEventListener('beforeunload', drop);
 }
 
 /* ================= wiring ================= */

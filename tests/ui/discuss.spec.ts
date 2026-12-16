@@ -295,6 +295,29 @@ test('a decision that is a comment can be reopened: the comment stays, and a lin
 });
 
 test.describe(() => {
+  test.use({ discuss: 'thinking' });
+  test('a turn that ends while the page is hidden: the new question is there on return, and so is a typed answer', async ({ page, app }) => {
+    await start(page, app);
+    const hide = (hidden: boolean) =>
+      page.evaluate(h => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, hidden);
+    await pick(page, 'mail', 'mail');
+    await foot(page).getByRole('button', { name: '送出這一輪 1/3' }).click();
+    await expect.poll(async () => (await state(app)).busy).toBe(true);
+    await own(page, 'dup').fill('用電話擋');
+    await hide(true);
+    await expect.poll(async () => (await state(app)).busy).toBe(false);
+    await expect(card(page, 'fail')).toHaveCount(0);
+    await hide(false);
+    await expect(card(page, 'fail')).toBeVisible();
+    await expect(own(page, 'dup')).toHaveValue('用電話擋');
+    expect(app.errors).toEqual([]);
+  });
+});
+
+test.describe(() => {
   test.use({ discuss: 'slow' });
   test('a typed answer, the focus and the scroll survive updates; the cards work before the turn ends', async ({ page, app }) => {
     await page.setViewportSize({ width: 1440, height: 640 });

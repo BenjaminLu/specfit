@@ -10,7 +10,7 @@ import { deleteComment, findEl, numOf, showHoverOn, curPane, hideHover, popOpen,
 import { lightDiscuss, renderDiscuss, renderStrip } from './discuss.ts';
 import { T, Tf } from './i18n.ts';
 import { api, editable, fullLabel, hooks, noteText, S, statusOf, UI, type Mark } from './state.ts';
-import { $, $$, esc, toast, trunc } from './util.ts';
+import { $, $$, esc, isEnter, toast, trunc } from './util.ts';
 
 export function setSide(t: typeof UI.side): void {
   hooks.setMax(false);
@@ -191,7 +191,7 @@ function startEdit(id: string, keep?: { value: string; from: number | null; to: 
     else renderSide();
   };
   inp.addEventListener('keydown', k => {
-    if (k.key === 'Enter' && !k.isComposing) done(true);
+    if (isEnter(k)) done(true);
     if (k.key === 'Escape') {
       k.stopPropagation();
       done(false);

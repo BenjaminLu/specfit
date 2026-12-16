@@ -4,7 +4,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { doc, el, expect, open, test } from './app.ts';
+import { doc, el, expect, open, test, useFake } from './app.ts';
 
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
@@ -226,6 +226,76 @@ test('prose paragraph inline edit creates a new version', async ({ page, app }) 
   expect(d.version).toBeGreaterThan(v0);
   expect(d.history.at(-1)!.note).toBe('edit p-out');
   await expect(page.locator('#verPill b')).toHaveText(`v${d.version}`);
+});
+
+test('the Enter that ends a composed word (keyCode 229) saves nothing: prose, a new comment, an edited one', async ({ page, app }) => {
+  const composed = (sel: string) => page.locator(sel).evaluate(i => i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true })));
+  await open(page, app, 'prose');
+  const p = el(page, 'prose:doc#p-out');
+  await p.dblclick();
+  await composed('[contenteditable="true"]');
+  await expect(p).toHaveAttribute('contenteditable', 'true');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('3');
+  await page.keyboard.press('c');
+  await el(page, 'sequence:booking#m4').locator('text.lbl').click();
+  await page.locator('#popText').fill('先確認名額');
+  await composed('#popText');
+  await expect(page.locator('#popover')).toBeVisible();
+  await page.locator('#popText').press('Enter');
+  await expect(page.locator('#popover')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.locator('.tab[data-tab="comments"]').click();
+  await page.locator('#sideBody .card [data-edit]').click();
+  await composed('#sideBody .card input');
+  await expect(page.locator('#sideBody .card input')).toBeVisible();
+  expect(app.errors).toEqual([]);
+});
+
+/** Hides or shows the page, as another tab in front of it would. */
+const setHidden = (page: Page, hidden: boolean) =>
+  page.evaluate(h => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+
+test('a hidden page gives its event stream back, and catches up when it is shown again', async ({ page, app }) => {
+  let reads = 0;
+  page.on('request', r => void (r.url().endsWith('/api/doc') && reads++));
+  const stream = page.waitForRequest(r => r.url().endsWith('/api/events'));
+  await open(page, app, 'prose');
+  const gone = page.waitForEvent('requestfailed', r => r.url().endsWith('/api/events'));
+  await stream;
+  await setHidden(page, true);
+  await gone;
+  const before = reads;
+  app.write(app.md().replace('付款、候補名單與取消預約不在這一版。', '付款不在這一版。'));
+  await expect.poll(async () => (await doc(app)).version).toBeGreaterThan(1);
+  await page.waitForTimeout(400);
+  expect(reads).toBe(before);
+  await setHidden(page, false);
+  await expect(el(page, 'prose:doc#p-out')).toContainText('付款不在這一版。');
+  // and it is listening again
+  app.write(app.md().replace('付款不在這一版。', '退款不在這一版。'));
+  await expect(el(page, 'prose:doc#p-out')).toContainText('退款不在這一版。');
+  expect(app.errors).toEqual([]);
+});
+
+test('a round that ends while the page is hidden is shown on return, and only then was the stream given back', async ({ page, app }) => {
+  useFake(app, 'happy', { FAKE_WAIT: '600' });
+  await open(page, app, 'sequence');
+  await page.evaluate(() => fetch('api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 'sequence:booking#m4', text: '先確認名額' }) }));
+  await expect(page.locator('#applyCount')).toHaveText('1');
+  await page.keyboard.press('Shift+A');
+  await expect(page.locator('#status .agent')).toHaveCount(1);
+  const gone = page.waitForEvent('requestfailed', r => r.url().endsWith('/api/events'));
+  await setHidden(page, true);
+  await gone;
+  await setHidden(page, false);
+  await expect(page.locator('#status .agent')).toHaveCount(0);
+  await expect(page.locator('#sideBody')).toContainText('套用了 1 則評論');
+  await expect(page.locator('#verPill b')).toHaveText(`v${(await doc(app)).version}`);
+  expect(app.errors).toEqual([]);
 });
 
 test.describe('a long path', () => {
