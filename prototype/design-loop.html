@@ -2241,12 +2241,12 @@ const CHAT = [];
 // Models come from specfit.json (agent.models); these are the Claude Code defaults. The choice is used by chat and by apply rounds.
 const AGENTS = [
   { cli: 'claude', name: 'Claude Code', models: [
-    { id: 'opus', label: 'Opus', note: '最仔細，適合大改', pace: 1.35 },
-    { id: 'sonnet', label: 'Sonnet', note: '均衡，平常用這個', pace: 1 },
+    { id: 'opus', label: 'Opus', note: '預設，最仔細', pace: 1.35 },
+    { id: 'sonnet', label: 'Sonnet', note: '快一點，適合一般修改', pace: 1 },
     { id: 'haiku', label: 'Haiku', note: '最快，適合小改和問答', pace: 0.55 }] },
   { cli: 'codex', name: 'Codex', models: [{ id: '', label: '預設模型', note: '用 Codex 自己的設定', pace: 1 }] },
 ];
-const MODEL = (() => { let m = null; try { m = JSON.parse(store.get('sf-model') || 'null'); } catch (_) {} return m && AGENTS.some(a => a.cli === m.cli) ? m : { cli: 'claude', model: 'sonnet' }; })();
+const MODEL = (() => { let m = null; try { m = JSON.parse(store.get('sf-model') || 'null'); } catch (_) {} return m && AGENTS.some(a => a.cli === m.cli) ? m : { cli: 'claude', model: 'opus' }; })();
 function curAgent() { const a = AGENTS.find(x => x.cli === MODEL.cli) || AGENTS[0]; const m = a.models.find(x => x.id === MODEL.model) || a.models[0]; return { a, m, label: a.models.length > 1 ? `${a.name} · ${m.label}` : a.name, short: a.models.length > 1 ? m.label : a.name }; }
 function paced(ms) { return Math.round(ms * curAgent().m.pace); }
 function modelMenu() {
