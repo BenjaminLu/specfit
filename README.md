@@ -2,62 +2,222 @@
 
 # Specfit
 
-Fit the design before you write the code. Specfit turns a design document into diagrams you can point at. Circle what is wrong, say why, and your coding agent fixes the design while you watch.
+Fit the design before you write the code. Specfit turns a design document into diagrams you can point at. Circle what is wrong, say why, and your own coding agent fixes the design while you watch.
 
-Everything lives in one Markdown file in your repository. The diagrams are drawn from it, so they never drift from the text.
+Everything lives in one Markdown file in your repository, `design/<name>/design.md`. The diagrams are drawn from it, so they never drift from the text. Specfit writes only under `design/`; it never touches your code.
 
-> [!NOTE]
-> Version 1 is being built. What you can try today is the interactive prototype: a sample design with a simulated agent. The pictures below are from it.
+The pictures in this README come from the prototype the page was ported from; the page looks the same.
+
+## Install
+
+Specfit runs on [Bun](https://bun.sh) 1.3 or newer. It is not on npm yet, so run it from a checkout:
 
 ```bash
 gh repo clone BenjaminLu/specfit && cd specfit
-open prototype/index.html
+bun install
+bun link                       # puts `specfit` on your PATH
 ```
 
-The interface comes in English, Traditional Chinese and Simplified Chinese. It follows your browser, and the menu at the top right switches it. Your design stays in the language you wrote it in.
+Or, without linking, use `bun run /path/to/specfit/bin/specfit.ts` wherever this README says `specfit`.
 
-[Design](docs/specs/2026-12-15-specfit-design.md) · [Plan for version 1](docs/superpowers/plans/2026-12-16-specfit-v1.md) (the design document is in Chinese)
+Once it is published, `bunx specfit` (or `npx specfit`, with Bun installed) will be enough.
 
-## Circle it
+Specfit runs the Claude Code or Codex CLI already on your machine, logged in as you. See [Agent](#agent).
 
-Press `C`, click an element or drag across a region, and write one sentence. Comments are saved in the design file, next to what they are about.
+## Commands
 
-![Comment mode: a message in the sequence diagram is circled, with a note being written under it](docs/assets/comment.webp)
+Run them at the root of the repository the design belongs to.
 
-## Apply it
+| Command | What it does |
+| --- | --- |
+| `specfit <name>` | Opens `design/<name>/design.md` in your browser, creating it from a one-line template if it is not there. `--port N` (default 4870), `--no-open`. Ctrl-C stops it. |
+| `specfit` | Opens the only design, or lists them. |
+| `specfit import <file>` | Turns a `.md` or `.html` document into a design. `--name N`, else the document's first heading. `--force` replaces a design that already has blocks or open comments. |
+| `specfit export [name]` | Writes the exports to `design/<name>/export/` and prints their paths. `--kind K` (repeatable), `--delta`, `--comments`. |
+| `specfit skills install` | Copies Specfit's agent skills into Claude Code (`--claude`, the default) or Codex (`--codex`). `--force` replaces a different version. |
 
-Press `⇧A`, and the agent works through every comment in one round. The diagrams redraw with what is new in green and what changed in amber. Not right? Press `Z` to undo the round.
+`specfit --help` prints all of them.
 
-![After applying two comments: a new branch for a full class, and the list of everything that changed](docs/assets/apply.webp)
+## The loop
 
-- **Or just say it.** Press `A` to talk to the agent. The element you selected goes along, so "add a retry here" is enough.
-- **Uses your existing login.** Specfit runs the Claude Code or Codex CLI already on your machine. No API keys to configure.
-- **Stays in its lane.** The agent may change the design, never your code.
+1. **Look.** Five views of one design. Press `1` to `5` to switch.
 
-## Five views of one design
+   | Key | View | Drawn from |
+   | --- | --- | --- |
+   | `1` | Document | Markdown |
+   | `2` | User flow | Mermaid flowchart |
+   | `3` | Sequence | Mermaid sequence diagram |
+   | `4` | Database | DBML |
+   | `5` | API | OpenAPI 3.1 |
 
-| Key | View | Drawn from |
+2. **Circle it.** Press `C`, click an element or drag across a region, and write one sentence. The comment is saved in `design.md`, next to what it is about.
+
+   ![Comment mode: a message in the sequence diagram is circled, with a note being written under it](docs/assets/comment.webp)
+
+3. **Apply it.** Press `⇧A`. The agent works through the open comments in one round, and the views follow its working copy live while it edits. When it is done the diagrams show what is new in green and what changed in amber, and the side panel lists the changes under the comment that caused them. If the agent breaks a rule (renames an id, drops a comment it did not answer, breaks a block), the round is refused and `design.md` stays as it was.
+
+   ![After applying two comments: a new branch for a full class, and the list of everything that changed](docs/assets/apply.webp)
+
+4. **Or just say it.** Press `A` to open the chat beside the diagrams. The element you selected goes along, so "add a retry here" is enough. A question gets an answer and leaves the design alone; a change becomes a new version, shown the same way as an apply round. The chat has a model picker: Opus (the default), Sonnet, Haiku, or Codex. In the measured apply rounds Sonnet was the quickest at the median: Sonnet 24.4 s, Haiku 31.8 s, Opus 32.5 s ([measurements](docs/measurements)).
+
+5. **Undo.** Every change is a version: a comment, an apply round, a chat edit, a hand edit of the file. `Z` undoes, `⇧Z` redoes, and the history rail opens any earlier version to look at.
+
+`E` opens the exports, `?` lists every key, `Esc` backs out of anything.
+
+### What the views give you
+
+- **Consistency checks, without an AI.** The views are checked against each other: a sequence message or flow step that calls an endpoint the API does not define, a table the API names that the ER view lacks, a response field the table does not have, a path parameter nobody declares, a relation to a field that does not exist or has another type, a duplicate id. Both ends turn red with a "!".
+- **API details.** Each endpoint shows its query, path and header parameters, its response headers, and JSON examples of requests and responses. A request signing scheme written as `x-signature` (algorithm, encoding, signed headers, the string to sign) is spelled out with a real signature for the worked example, and "Copy curl" gives the request with its signing headers.
+
+  ![The API view: an endpoint the sequence calls is missing, shown in red above the request signature](docs/assets/api.webp)
+
+## Import
+
+Start from a document you already have:
+
+```bash
+specfit import docs/prd.md --name booking
+```
+
+Or open an empty design and drop a `.md` or `.html` file on it, pick one, or paste text (HTML copied from a web page is converted too).
+
+Specfit converts the document to Markdown as it is and keeps the original in `design/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open **待確認** ("to confirm") comment wherever the document does not say. Those are ordinary comments: answer them and apply, like any other.
+
+When the design sits in a git repository, the agent also gets read-only copies of the repo files that describe its data and API: schemas, migrations, models, routes and OpenAPI files, tracked files only, at most 40 files and 400 KB. A file whose path contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is never copied.
+
+Not yet: Word `.docx` and Confluence's `.doc` export. Paste their text instead.
+
+## Exports and handoff
+
+Press `E`, or run `specfit export`. Files go to `design/<name>/export/`:
+
+| File | What it is |
+| --- | --- |
+| `design.md` | The design without comments and ids (`--comments` adds `design-with-comments.md`) |
+| `openapi.yaml` | The API, as OpenAPI 3.1 |
+| `schema.dbml` | The tables, as DBML |
+| `changes.md` | What the last round changed, for a quick read |
+| `handoff.md` | One prompt any coding agent, or a person, can build the design from: what to build and why, the design itself, the API with real examples and the signing scheme, acceptance criteria, open questions |
+
+Writing `handoff.md` records the version handed off. Next time, `--delta` (or "Only changes since the last handoff" on the page) adds `handoff-delta.md`, with only what changed since then. The handoff comes from the design alone; nothing from the chat goes into it.
+
+Not yet: SVG and PNG diagrams, a single-file HTML page and a Confluence-ready page.
+
+## Files on disk
+
+Specfit writes only under `design/` in your repository:
+
+| Path | What it is | In git |
 | --- | --- | --- |
-| `1` | Document | Markdown |
-| `2` | User flow | Mermaid flowchart |
-| `3` | Sequence | Mermaid sequence diagram |
-| `4` | Database | DBML |
-| `5` | API | OpenAPI 3.1 |
+| `design/<name>/design.md` | The design: prose, blocks, comments | yes |
+| `design/<name>/source/` | Imported originals. Only ever added to; a file there is never rewritten | yes |
+| `design/<name>/history.json`, `.history/` | The versions behind undo and redo | your choice |
+| `design/<name>/.layout.json` | Where you dragged the ER tables | your choice |
+| `design/<name>/export/` | The exports | your choice |
+| `design/<name>/specfit.json` | This design's agent settings; the page's model picker writes here | your choice |
+| `design/specfit.json` | Agent settings for every design; you write this one | your choice |
+| `design/<name>/.chat/` | The chat, which stays on your machine | ignored |
+| `design/<name>/.round.lock` | Held while a round runs | ignored |
+| `design/<name>/.apply/` | The agent's working folder during a round, removed when the round ends | |
+| `design/.gitignore` | Written when a design is opened, with `*/.chat/` and `*/.round.lock` | yes |
 
-The views are checked against each other without an AI. If the sequence calls an endpoint the API does not define, both turn red.
+Specfit never edits your repository's own `.gitignore`.
 
-![The API view: an endpoint the sequence calls is missing, shown in red above the request signature](docs/assets/api.webp)
+## Agent
 
-## Hand it off
+Specfit hands each round to an agent CLI you already use, with a skill as the prompt and the design as the one file to edit.
 
-Press `E` when the design is right. Export the clean document, OpenAPI, DBML, diagrams, a page that works offline, a version to paste into Confluence, or a prompt for the agent that will build it.
+Specfit never handles credentials: there are no keys to configure, and it stores and reads none. If the CLI isn't logged in, Specfit says so and shows the CLI's own login command; run it yourself (`claude`, then `/login`; or `codex login`).
 
-![The export window with the hand-off prompt open](docs/assets/export.webp)
+### What the agent may do
+
+- It edits only a working copy, `design/<name>/.apply/design.working.md`, and runs inside `design/<name>/.apply/`. It has no shell.
+- Specfit checks the result before anything reaches `design.md`: the ids it must keep, the comments it must answer, blocks that must still parse, and no file touched outside the working copy. A broken rule refuses the round.
+- A round stops after 300 s. If you edit `design.md` by hand while a round runs, your edit wins: the round is reported as stale and its comments go back to open.
+- For an import, repo files are copied into the working folder under the rules in [Import](#import); the agent works on the copies.
+
+### Defaults
+
+Claude Code (the default):
+
+```
+claude -p --restricted --strict-mcp-config --tools Read,Edit --output-format stream-json --verbose --permission-mode acceptEdits --model opus
+```
+
+`--restricted` removes the shell tools, ignores your own Claude settings and keeps the file tools inside the working folder. A Claude command without it gets a warning on the page.
+
+Codex:
+
+```
+codex exec --sandbox workspace-write -C .
+```
+
+Codex's sandbox limits where it writes, not what it reads. It runs its own default model unless you set one (`-m`).
+
+### `design/specfit.json`
+
+```json
+{
+  "agent": {
+    "command": ["claude", "-p", "--restricted", "--strict-mcp-config", "--tools", "Read,Edit",
+                "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"],
+    "model": "sonnet",
+    "modelFlag": ["--model"],
+    "models": [{ "id": "sonnet", "label": "Sonnet", "note": "The quickest" }],
+    "extraArgs": ["--settings", "/path/to/settings.json"]
+  },
+  "lang": "en"
+}
+```
+
+Every field is optional. `design/<name>/specfit.json` overrides `design/specfit.json` for one design.
+
+| Field | Meaning |
+| --- | --- |
+| `agent.command` | The CLI and its flags; the prompt goes last. Set it to the Codex default to use Codex. |
+| `agent.model` | The model, passed as `[...modelFlag, model]` right before the prompt. `null` passes no model flag, so the CLI uses its own default. |
+| `agent.modelFlag` | The flag that takes the model: `["--model"]` for Claude, `["-m"]` for Codex. |
+| `agent.models` | What the page's model picker offers, as `{id, label, note}`. |
+| `agent.extraArgs` | Flags added after `command`, without replacing it. |
+| `agent.loginHint` | The login command to show when the CLI is not logged in. |
+| `lang` | `zh-TW` (the default), `zh-CN` or `en`: the language of the page, the agent's replies and the exports. `?lang=en` on the page's address overrides it for the page. |
+
+Refused in `extraArgs`, `modelFlag` and `model` (put it in `command` itself if you really mean it): `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--permission-mode bypassPermissions`, `Bash` in `--tools` or `--allowedTools`, and `--sandbox danger-full-access`. A flag that takes several values, such as `--tools`, cannot be the last one before the prompt, which it would swallow.
+
+## Agent skills
+
+The prompts Specfit gives the agent are skills: `design-apply`, `design-chat` and `design-import`, in [`skills/`](skills). Install them to call them by hand in your agent too:
+
+```bash
+specfit skills install            # Claude Code: ~/.claude/skills (or $CLAUDE_CONFIG_DIR/skills)
+specfit skills install --codex    # Codex: ~/.codex/skills (or $CODEX_HOME/skills)
+```
+
+It prints what it installed. A skill already there that differs is kept, with a summary of how it differs, and nothing is installed until you pass `--force`. Files of your own inside a skill folder are kept either way. Inside the skills folder Specfit never follows a link: a skill folder or file that is a link is refused. The skills folder itself may be a link, for example into a dotfiles repository.
+
+## 中文說明
+
+Specfit 把設計文件畫成五種圖（文件、流程、時序、資料庫、API），讓你直接圈出問題、留一句話，再由你自己的 coding agent（Claude Code 或 Codex）改設計。
+
+- **迴圈：** `C` 圈選並留言，`⇧A` 套用所有留言，`A` 打開對話（可選模型，預設 Opus），`Z`／`⇧Z` 復原與重做，`E` 匯出。
+- **只動 `design/`：** Specfit 只寫 `design/` 底下的檔案，包括開啟設計時寫入的 `design/.gitignore`（`*/.chat/`、`*/.round.lock`）；`source/` 只增不改。agent 只改 `design/<name>/.apply/` 裡的工作副本，沒有 shell。
+- **匯入：** `specfit import`，或在頁面上拖入 `.md`、`.html`、貼上文字；agent 補上四種圖，看不出來的地方留下「待確認」留言。
+- **匯出：** `design.md`、`openapi.yaml`、`schema.dbml`、`changes.md`、`handoff.md`（完整版，或只含上次交付後的變更）。對話內容不會進 handoff。
+- **登入：** Specfit 不碰任何憑證。CLI 沒登入時，請自己執行它的登入指令。
+- **還沒做（v1.1）：** `.docx`／Confluence `.doc` 匯入、SVG／PNG／HTML／Confluence 匯出、情境走查。
 
 ## Repository
 
 | Path | Description |
 | --- | --- |
-| [`prototype`](prototype) | The interactive prototype. `design-loop.html` is the source, `build.ts` makes the page for each language |
+| [`bin/specfit.ts`](bin/specfit.ts) | The `specfit` command |
+| [`src`](src) | Parser, checks, store, server, agent rounds, import, exports |
+| [`ui`](ui) | The page |
+| [`skills`](skills) | The agent skills |
+| [`prototype`](prototype) | The interactive prototype the page was ported from |
 | [`docs/specs`](docs/specs) | What Specfit is, and why |
 | [`docs/superpowers/plans`](docs/superpowers/plans) | How version 1 is being built |
+
+Not in this version: scenario walkthroughs, `.docx` and Confluence `.doc` import, and SVG, PNG, HTML and Confluence exports. They are planned for v1.1.
+
+Tests: `bun test`, and `bunx playwright test` for the page.

@@ -237,6 +237,17 @@ switch (mode) {
     say({ type: 'result', subtype: 'success', is_error: false, result: reply });
     break;
   }
+  case 'replace': {
+    // Any design: resolves the round's comments, makes FAKE_EDITS ([[find, replace], …]) and says FAKE_SAY.
+    let s = dropMarkers(read());
+    for (const [find, repl] of JSON.parse(process.env.FAKE_EDITS ?? '[]') as [string, string][]) {
+      if (!s.includes(find)) throw new Error(`no ${JSON.stringify(find)} in ${file}`);
+      s = s.replace(find, repl);
+    }
+    write(s);
+    console.log(process.env.FAKE_SAY ?? 'Done.');
+    break;
+  }
   case 'import': {
     // The design-import stage: four blocks after the converted text, two 待確認 comments. FAKE_STEP slows it down.
     console.log('Read design.working.md');

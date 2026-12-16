@@ -6,6 +6,8 @@
 // their paths.
 // specfit import <file> [--name n]: imports a .md or .html document into
 // design/<name>/ (src/importer.ts): the converted text, then the agent's blocks.
+// specfit skills install [--claude|--codex] [--force]: copies skills/* into the
+// agent's skills folder (src/skills-install.ts) and prints what it did.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -15,10 +17,12 @@ import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../sr
 import { DEFAULT_PORT, isDesignName, startServer } from '../src/server.ts';
 import { takeRoundLock } from '../src/round-lock.ts';
 import { DesignStore } from '../src/store.ts';
+import { installSkills, skillsDir, SkillsInstallError, type SkillsAgent } from '../src/skills-install.ts';
 
 const USAGE = `usage: specfit [name] [--port N] [--no-open]
        specfit export [name] [--kind K]... [--delta] [--comments]
        specfit import <file> [--name N] [--force]
+       specfit skills install [--claude|--codex] [--force]
 
   specfit <name>   open design/<name>/design.md, creating it if missing
   specfit          open the only design, or list them
@@ -28,7 +32,42 @@ const USAGE = `usage: specfit [name] [--port N] [--no-open]
   specfit import   turn a .md or .html document into design/<name>/design.md: the text as is,
                    then the agent adds the flow, sequence, ER and API and marks what it could
                    not tell as 待確認. The name is --name, else the document's first heading.
-                   --force replaces an existing design that has blocks or open comments.`;
+                   --force replaces an existing design that has blocks or open comments.
+  specfit skills install
+                   copy the design-apply, design-chat and design-import skills into Claude
+                   Code's skills folder (--claude, the default: ~/.claude/skills) or Codex's
+                   (--codex: ~/.codex/skills). A different skill already there is kept unless
+                   --force; links inside the skills folder are never followed.`;
+
+function skillsCommand(argv: string[]): never {
+  if (argv[0] === '-h' || argv[0] === '--help') {
+    console.log(USAGE);
+    process.exit(0);
+  }
+  if (argv[0] !== 'install') die(`skills takes one subcommand, install\n\n${USAGE}`);
+  let agent: SkillsAgent | undefined;
+  let force = false;
+  for (const a of argv.slice(1)) {
+    if (a === '-h' || a === '--help') {
+      console.log(USAGE);
+      process.exit(0);
+    } else if (a === '--claude' || a === '--codex') {
+      const want = a.slice(2) as SkillsAgent;
+      if (agent && agent !== want) die('one agent at a time: --claude or --codex');
+      agent = want;
+    } else if (a === '--force') force = true;
+    else die(`unknown option ${a}\n\n${USAGE}`);
+  }
+  const target = skillsDir(agent ?? 'claude');
+  try {
+    const r = installSkills(target, { force });
+    for (const l of r.report) (r.ok ? console.log : console.error)(l);
+    process.exit(r.ok ? 0 : 1);
+  } catch (e) {
+    if (e instanceof SkillsInstallError) die(e.message);
+    throw e;
+  }
+}
 
 async function importCommand(argv: string[]): Promise<never> {
   let file: string | undefined;
@@ -145,6 +184,7 @@ function openBrowser(url: string): void {
 
 const argv = process.argv.slice(2);
 if (argv[0] === 'import') await importCommand(argv.slice(1));
+if (argv[0] === 'skills') skillsCommand(argv.slice(1));
 const exporting = argv[0] === 'export';
 const opts = exporting ? { ...args([]), ...exportArgs(argv.slice(1)) } : { ...args(argv), kinds: [], delta: false, comments: false };
 const root = process.cwd();
@@ -190,9 +230,15 @@ const server = startServer({ root, name, port: opts.port });
 console.log(`Specfit: ${name} at ${server.url}  (Ctrl-C to stop)`);
 if (opts.open) openBrowser(server.url);
 
+// `on`, not `once`: after a round, src/agent.ts's cleanup re-raises the signal when no
+// other listener is left, which would end the process before the server stops. A
+// second signal while stopping ends it at once.
+let stopping = false;
 const shutdown = async () => {
+  if (stopping) process.exit(1);
+  stopping = true;
   await server.stop();
   process.exit(0);
 };
-process.once('SIGINT', shutdown);
-process.once('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
