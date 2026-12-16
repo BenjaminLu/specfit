@@ -619,6 +619,52 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes blink{50%{opacity:0}}
 
+/* ---------- discuss: the agent asks, the captain decides, decisions become comments ---------- */
+.tabs{gap:2px;padding-left:10px;padding-right:6px}
+.tab{padding-left:6px;padding-right:6px;gap:5px;font-size:13px}
+.tab .tc{padding:0 5px}
+.tabs{overflow-x:auto;scrollbar-width:none}
+.tab{white-space:nowrap}
+.dfoot{border-top:1px solid var(--line);padding:10px 12px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface)}
+.dfoot[hidden]{display:none}
+.dfoot .sp{flex:1}
+.dstat{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.dstat b{color:var(--fg);font-weight:600}.dstat .sp{flex:1}
+.dsay{font-size:13.5px;line-height:1.7;color:var(--fg-2);margin:0 0 12px;animation:popup .2s both}
+.dq{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px;background:var(--surface);box-shadow:var(--edge);animation:popup .2s both}
+.dq.done{border-color:var(--accent-line)}
+.dq.skip{border-style:dashed}.dq.skip .dopts{display:none}
+.dq-t{display:block;width:100%;text-align:left;border:0;background:none;padding:0;cursor:pointer;color:var(--fg);font:600 14px/1.55 var(--font)}
+.dq-t:hover .dloc{color:var(--fg)}
+.dloc{display:block;font:500 10.5px/1.6 var(--mono);color:var(--muted);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dwhy{font-size:12.5px;line-height:1.6;color:var(--muted);margin:4px 0 0}
+.dopts{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.dopt{display:grid;grid-template-columns:16px 1fr;gap:1px 9px;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:8px 10px;cursor:pointer;color:var(--fg);transition:border-color .15s,background .15s}
+.dopt:hover{border-color:var(--line-strong);background:var(--surface-2)}
+.dopt[aria-checked="true"]{border-color:var(--fg);background:var(--accent-bg)}
+.dopt i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--line-strong);margin-top:3px}
+.dopt[aria-checked="true"] i{border:4.5px solid var(--fg)}
+.dopt b{font-weight:550;font-size:13.5px;line-height:1.5}
+.dopt small{grid-column:2;color:var(--muted);font-size:12px;line-height:1.5}
+.drec{font:500 10.5px/1.6 var(--font);border-radius:999px;padding:0 7px;background:var(--surface-3);color:var(--fg-2);margin-left:6px;white-space:nowrap}
+.dopt input,.dask input,.ddraft textarea{width:100%;border:0;outline:0;background:none;color:var(--fg);font:13.5px/1.5 var(--font);padding:0}
+.dopt.own{cursor:text}.dopt.own:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.dq-f{display:flex;gap:12px;margin-top:9px;align-items:center}
+.dask{display:flex;gap:8px;align-items:center;margin-top:9px;border:1px solid var(--line-strong);border-radius:10px;padding:6px 6px 6px 10px}
+.dans{margin-top:9px;background:var(--surface-2);border-radius:10px;padding:9px 11px;font-size:13px;line-height:1.65;color:var(--fg-2);animation:popup .2s both}
+.dans em{display:block;font-style:normal;font-size:12px;color:var(--muted);margin-bottom:2px}
+.ddec{display:flex;gap:9px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.5}
+.ddec .w{flex:1;min-width:0}.ddec .w button{border:0;background:none;padding:0;text-align:left;cursor:pointer;color:var(--muted);font:12px/1.5 var(--font)}
+.ddec .w b{display:block;font-weight:550;overflow-wrap:anywhere}
+.ddec .lnk{flex:none;margin-top:2px}
+details.ddl{margin-bottom:14px}details.ddl summary{cursor:pointer;color:var(--fg-2);font-size:12.5px;font-weight:550;padding:4px 2px}
+.ddraft{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:var(--surface);animation:popup .2s both}
+.ddraft textarea{resize:none;field-sizing:content;min-height:42px;display:block;margin-top:4px}
+.ddraft:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.ddraft .dfrom{font-size:12px;color:var(--muted);display:flex;gap:8px;margin-top:6px}.ddraft .dfrom span{flex:1}
+.dnone{font-size:12.5px;line-height:1.6;color:var(--fg-2);padding:7px 2px;border-bottom:1px solid var(--line)}
+.dnone small{display:block;color:var(--muted);font-size:12px}
+
 /* ---------- narrow ---------- */
 @media (max-width: 1100px){
   #app{grid-template-columns:150px minmax(0,1fr) 300px}
@@ -753,13 +799,15 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
     <div class="edit-pill" id="editPill" hidden role="status"></div>
   </main>
 
-  <aside class="side" aria-label="对话、评论与改动">
+  <aside class="side" aria-label="讨论、对话、评论与改动">
     <div class="tabs">
+      <button class="tab" data-tab="discuss">讨论</button>
       <button class="tab" data-tab="chat">对话</button>
       <button class="tab" data-tab="comments">评论 <span class="tc" id="tcComments">0</span></button>
       <button class="tab" data-tab="changes">本轮改动 <span class="tc" id="tcChanges">0</span></button>
     </div>
     <div class="side-body" id="sideBody"></div>
+    <div class="dfoot" id="discFoot" hidden></div>
     <div class="composer" id="composer" hidden>
       <div class="ctxchips" id="ctxChips"></div>
       <div class="cbox"><textarea id="chatIn" rows="1" placeholder="问 agent，或叫它改设计…" aria-label="和 agent 对话"></textarea><button class="send" id="chatSend" aria-label="送出" title="送出（Enter）">↑</button></div>
@@ -782,6 +830,7 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
   <h4>怎么用</h4>
   <p class="how">直接说：按 <kbd>A</kbd> 打开对话，点一下图上的元素，它会跟着消息一起送出——「这里加逾时重试」「这支 API 牵动哪些地方？」。<br>先圈再一次改：按 <kbd>C</kbd> 圈元素留言，圈完按 <kbd>⇧</kbd><kbd>A</kbd> 一次套用。</p>
   <dl>
+    <dt><kbd>D</kbd></dt><dd>讨论：agent 反问你，谈定了再变成评论</dd>
     <dt><kbd>C</kbd></dt><dd>进入 / 离开评论模式</dd>
     <dt><kbd>Enter</kbd></dt><dd>保存评论（<kbd>⇧</kbd><kbd>Enter</kbd> 换行）</dd>
     <dt><kbd>Esc</kbd></dt><dd>取消输入；再按一次离开评论模式</dd>
@@ -960,7 +1009,7 @@ let S = {
 };
 let past = [], future = [];
 const UI = {
-  view: 'seq', side: 'chat', sel: null, chatBusy: null, commenting: false, applying: null, preview: null,
+  view: 'seq', side: 'discuss', sel: null, chatBusy: null, commenting: false, applying: null, preview: null,
   pinned: null, hoverEid: null, animRound: 0, animSeen: {}, fx: [], fxSeen: {},
   collapsed: new Set(), focusComment: null, fresh: null, pop: null, exportSel: 'handoff', delta: false,
   zoom: {}, fit: {}, narrow: false, ghosts: [], ghostSeen: {}, hit: null,
@@ -1577,11 +1626,13 @@ function renderSide() {
   $('#tcComments').textContent = S.comments.filter(c => c.status !== 'applied').length;
   $('#tcChanges').textContent = S.changes.filter(c => c.kind !== 'question').length;
   const body = $('#sideBody');
-  const chat = UI.side === 'chat';
-  $('.side').classList.toggle('chat', chat);
+  const chat = UI.side === 'chat', disc = UI.side === 'discuss';
+  $('.side').classList.toggle('chat', chat); $('.side').classList.toggle('disc', disc);
+  $('#discFoot').hidden = !disc;
   $('#composer').hidden = !chat;
   $('#btnAgent').classList.toggle('on', chat);
   if (chat) { body.innerHTML = chatHTML(); renderCtx(); body.scrollTop = body.scrollHeight; return; }
+  if (disc) { body.innerHTML = discussHTML(); $('#discFoot').innerHTML = discFootHTML(); return; }
   body.innerHTML = UI.side === 'comments' ? commentsHTML() : changesHTML();
 }
 function cardHTML(c) {
@@ -2083,7 +2134,7 @@ function scriptB(m, c, ch) {
   if (pd) { pd.text = '每堂课记录标题、开课时间与名额；每笔预约记录对应的课程、姓名、Email、创建时间，以及预约状态（pending / confirmed / cancelled，新建时为 pending）。'; add('prose:p-data', 'mod', true); }
 }
 const DEL_RE = /删掉|删除|不要|移除|拿掉/;
-const wantsDelete = c => DEL_RE.test(c.text) && !isQuestion(c);
+const wantsDelete = c => !c.decided && DEL_RE.test(c.text) && !isQuestion(c);
 function removeSeq(items, id) {
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
@@ -2186,7 +2237,7 @@ function genericApply(m, c, ch) {
 function commitRound(objs, before, note, mid) {
   const issuesBefore = checkIssues(S.model);
   const m = clone(S.model); const changes = [];
-  objs.forEach(c => { if (c.seed === 'A') scriptA(m, c, changes); else if (c.seed === 'B') scriptB(m, c, changes); else genericApply(m, c, changes); });
+  objs.forEach(c => { if (c.seed === 'A') scriptA(m, c, changes); else if (c.seed === 'B') scriptB(m, c, changes); else if (DAPPLY[c.seed]) DAPPLY[c.seed](m, c, changes); else genericApply(m, c, changes); });
   const gone = new Set(changes.filter(c => c.kind === 'del').map(c => c.eid));
   for (let i = changes.length - 1; i >= 0; i--) { const c = changes[i]; if (c.kind === 'mod' && gone.has(c.eid)) changes.splice(i, 1); else if (changes.findIndex(x => x.eid === c.eid && x.kind === c.kind) < i) changes.splice(i, 1); }
   const diff = {};
@@ -2425,6 +2476,190 @@ $('.side').addEventListener('click', e => {
     sendChat(g.text);
   }
 });
+
+/* ================= discuss (simulated): questions → decisions → comment drafts ================= */
+// Each question: where it points, why it is asked, options [key, label, consequence, comment text or null (= the design
+// already says so, with the reason)], the answer to a counter-question, and `when`: what must be decided before it makes sense.
+const picked = (id, k) => { const a = DISC.a[id]; return a && a.st === 'decided' && (k === undefined || a.pick === k); };
+const ownText = id => { const a = DISC.a[id]; return a && a.st === 'decided' && a.pick === 'own' ? a.own : ''; };
+const DQ = [
+  { id: 'race', eid: 'seq:m4', short: '最后一个名额', q: '两个人同时抢最后一个名额，靠什么保证不会超收？',
+    why: '评论 #1 说满了回 409，但没说怎么挡住「查的时候还有、送出时没了」。',
+    opts: [['tx', '写入时在同一个交易里再查一次', '不会超收，改动最少；少数人填完才知道满了', '创建预约时，在同一个交易里锁住并检查名额再写入，避免两人同时抢到最后一位而超收'],
+      ['hold', '选时段时先保留 10 分钟', '填表时不怕被抢；要多存保留时间，还要处理逾时释放', '选时段时先保留名额 10 分钟，bookings 记录 held_until，逾时自动释放'],
+      ['over', '允许少量超收，店家人工处理', '最简单；客人可能到现场才发现没位子', '允许少量超收，由店家人工联系处理，在系统行为里写明']],
+    ans: '现在的顺序是 App 先查名额（m2），再送出预约（m4）。两个人都在对方送出前查到「剩 1」，就会两笔都成功。所以检查一定要和写入放在一起，或是更早就先占位。' },
+  { id: 'dup', eid: 'er:bookings', short: '重复预约', q: '同一个 Email 再预约同一堂课，要挡吗？',
+    why: 'Idempotency-Key 只挡同一次送出的重试，挡不住隔天再填一次。',
+    opts: [['uniq', '挡，每堂课每个 Email 限一笔', '不会误占名额；帮朋友报名要用对方的 Email', '同一堂课同一个 Email 只能有一笔预约（class_id + email 唯一），重复时回 409'],
+      ['party', '一个 Email 一笔，但可以填人数', '揪团方便；名额要改用人数加总', '一笔预约可以填人数（party_size），名额用人数加总计算'],
+      ['multi', '不挡', '最自由；分不出是手滑还是帮朋友订', null, '现在的设计就没有挡重复']],
+    ans: 'bookings 现在没有任何唯一限制，所以同一个人订三次会占三个名额。这堂课如果只有 8 个位子，影响就很明显。' },
+  { id: 'mail', eid: 'flow:done', short: '预约确认', q: '关掉画面之后，用户要去哪里找自己的预约？',
+    why: '设计收了 Email，但没写会不会寄信；现在确认只出现在画面上。',
+    opts: [['mail', '寄一封确认信', '最符合预期；要串寄信服务', '预约成功后在背景寄确认信给用户'],
+      ['look', '在 App 里查得到', '不用寄信；要多一支 API，还要防止别人用 Email 查到个资', '添加 GET /bookings/{id}，让用户在 App 里查自己的预约'],
+      ['screen', '只显示在画面上就好', '范围最小；关掉就找不到了', null, '现在的设计就只显示在画面上']],
+    ans: '目标写的是「不必再传消息来回确认」。如果关掉画面就找不到预约信息，用户多半还是会传消息来问时间和地点。' },
+  { id: 'wait', eid: 'prose:p-out', short: '候补名单', when: () => /候补|wait/i.test(ownText('race')), q: '你刚才提到候补，但「范围外」写这一版不做候补。以哪个为准？',
+    why: '两边互相矛盾，照着做的人不知道该听哪一句。',
+    opts: [['out', '维持不做，满了就请他改选时段', '范围不变；我会把你前一题的答案改成这个意思', null, '「范围外」已经写明不做候补'],
+      ['in', '这一版就做候补', '要多一张表，还要决定递补顺序和通知方式', '把候补名单纳入这一版：添加 waitlist 表，并从「范围外」移除']],
+    ans: '候补要成立，得先有人会发布名额。这一版没有取消预约，所以候补的人几乎等不到位子。' },
+  { id: 'fail', eid: 'seq:m8', short: '确认信寄失败', when: () => picked('mail', 'mail'), q: '确认信寄失败的时候，预约还算成立吗？',
+    why: '你刚决定要寄信，寄信服务总有挂掉的时候。',
+    opts: [['retry', '算，背景重试 3 次', '用户不受影响；极少数人收不到信', '确认信寄送失败不影响预约，在背景重试 3 次'],
+      ['roll', '不算，整笔取消', '保证人人有信；寄信服务一挂，就没人能预约', '确认信寄不出去就取消这笔预约并回 503']],
+    ans: '如果放在同一个流程里等它寄完，用户送出后也会多等一两秒。放到背景就没有这个问题。' },
+  { id: 'cancel', eid: 'er:bookings', short: 'cancelled 状态', when: () => picked('race') || picked('dup'), q: '评论 #2 要有 cancelled 状态，但「范围外」写不做取消预约。那谁会把它改成 cancelled？',
+    why: '没有人会写入的状态，做的人会以为漏了一支 API。',
+    opts: [['admin', '只有店家在后台改', '留着状态，App 不提供取消；范围不变', '在「范围外」写明：App 内不提供取消，cancelled 只由店家在后台标记'],
+      ['drop', '拿掉，等做取消功能时再加', '设计最干净；之后要多一次数据库变更', '预约状态先只留 pending / confirmed，cancelled 等做取消功能时再加'],
+      ['in', '这一版就做取消', '用户能自己发布名额；多一支 API 和权限检查', '把取消预约纳入这一版：添加 DELETE /bookings/{id}，并从「范围外」移除']],
+    ans: '评论 #2 列了 pending / confirmed / cancelled 三个值。前两个在创建和确认时会写入，只有 cancelled 找不到任何一步会用到。' },
+];
+const DISC = { on: false, scope: null, round: 0, ask: [], a: {}, busy: null, said: '', drafts: null, ver: 0 };
+const dq = id => DQ.find(x => x.id === id);
+const optOf = id => { const a = DISC.a[id]; return a && dq(id).opts.find(o => o[0] === a.pick); };
+const decided = () => DQ.filter(q => picked(q.id));
+const skipped = () => DQ.filter(q => DISC.a[q.id] && DISC.a[q.id].st === 'skipped');
+const isNew = q => !DISC.a[q.id].made;
+const inScope = q => !DISC.scope || q.eid === DISC.scope || blockOf(q.eid) === blockOf(DISC.scope) || relatedOf(DISC.scope, S.model).includes(q.eid);
+const nextQs = () => DQ.filter(q => inScope(q) && (!q.when || q.when()) && !(DISC.a[q.id] && ['decided', 'skipped'].includes(DISC.a[q.id].st))).slice(0, 3);
+const ansText = id => DISC.a[id].pick === 'own' ? DISC.a[id].own : optOf(id)[1];
+
+function discThink(lines, done) {
+  DISC.busy = lines[0]; renderSide();
+  const step = reduced() ? 150 : 520;
+  lines.forEach((l, i) => setTimeout(() => { DISC.busy = l; const el = $('#discLive'); if (el) el.textContent = l; }, i * step));
+  setTimeout(() => { DISC.busy = null; done(); renderSide(); $('#sideBody').scrollTop = 0; }, lines.length * step + 200);
+}
+function discRound(first) {
+  const open = S.comments.filter(c => c.status !== 'applied').length;
+  discThink(first ? [`读取 design.md（v${S.version}）`, `对照你的 ${open} 则评论`, '找还没决定、会影响设计的事'] : ['记下你的决定', '检查有没有互相矛盾', '看看还剩什么没决定'], () => {
+    DISC.ver = S.version; DISC.ask = nextQs().map(q => q.id); DISC.round++;
+    const n = DISC.ask.length;
+    DISC.said = !n ? (decided().length ? '会影响这份设计的事都谈完了。可以整理成评论，或翻案重谈。' : '这里没有还没决定的事了。')
+      : first ? `我读完了。设计里有 ${n} 件事没写清楚，彼此不影响，先一起问。` : `照你的决定，还有 ${n} 件事要先谈清楚。`;
+    if (n) jumpTo(dq(DISC.ask[0]).eid);
+  });
+}
+function discussHTML() {
+  if (DISC.busy) return `<div class="msg-a"><div class="working">agent 在想</div><div class="live" id="discLive">${esc(DISC.busy)}</div></div>`;
+  if (!DISC.on) return `<div class="chat-empty"><b>先谈清楚，再动手改。</b><br>agent 会读过设计，把还没决定的事一题一题问你。你可以选、自己写、跳过，或先反问。<b>讨论不会改到设计</b>，谈定的事最后整理成评论，由你确认。
+    <div class="sugs"><button class="sug" data-disc="start">谈整份设计<small>咖啡手冲课程预约 · v${S.version}</small></button>${UI.sel ? `<button class="sug" data-disc="startsel">只谈我选的地方<small>📍 ${esc(fullLabel(UI.sel))}</small></button>` : ''}</div>${UI.sel ? '' : '<br>也可以先在图上点一个元素，只谈那一块。'}</div>`;
+  if (DISC.drafts) return draftsHTML();
+  const dec = decided(), sk = skipped();
+  let s = `<div class="dstat"><span>已决定 <b>${dec.length}</b></span><span>这一轮 <b>${DISC.ask.length}</b> 题</span>${sk.length ? `<span>跳过 <b>${sk.length}</b></span>` : ''}<span class="sp"></span><button class="lnk2" data-disc="restart">重新开始</button></div>`;
+  if (DISC.scope) s += `<div class="ctxchips" style="margin-bottom:10px"><span class="cchip"><span>📍 只谈 ${esc(trunc(fullLabel(DISC.scope), 26))}</span><button data-disc="unscope" aria-label="改谈整份设计">×</button></span></div>`;
+  if (DISC.ver !== S.version) s += `<p class="dsay">设计已经变成 v${S.version}，下一轮我会重新读过再问。</p>`;
+  if (dec.length) s += `<details class="ddl"${DISC.ask.length ? '' : ' open'}><summary>已决定的事 · ${dec.length}</summary>${dec.map(q => `<div class="ddec"><div class="w"><button data-disc="loc" data-q="${q.id}">${esc(q.short)}</button><b>${esc(ansText(q.id))}</b></div>${DISC.a[q.id].made ? '<span class="pill">已变成评论</span>' : `<button class="lnk" data-disc="reopen" data-q="${q.id}">翻案</button>`}</div>`).join('')}</details>`;
+  if (DISC.said) s += `<p class="dsay">${esc(DISC.said)}</p>`;
+  s += DISC.ask.map(qHTML).join('');
+  const later = sk.filter(q => !DISC.ask.includes(q.id));
+  if (later.length) s += `<div class="sec-h">跳过、还没决定</div>${later.map(q => `<div class="ddec"><div class="w"><button data-disc="loc" data-q="${q.id}">${esc(q.short)}</button><b>${esc(q.q)}</b></div><button class="lnk" data-disc="reopen" data-q="${q.id}">现在谈</button></div>`).join('')}`;
+  return s;
+}
+function qHTML(id) {
+  const q = dq(id), a = DISC.a[id] || {}, sk = a.st === 'skip';
+  return `<div class="dq${a.pick ? ' done' : ''}${sk ? ' skip' : ''}" data-q="${id}"><button class="dq-t" data-disc="loc" data-q="${id}" title="在图上看这个地方"><span class="dloc">📍 ${esc(fullLabel(q.eid))}</span>${esc(q.q)}</button><p class="dwhy">${esc(q.why)}</p>
+    ${(a.talk || []).map(t => `<div class="dans"><em>你问：${esc(t)}</em>${esc(q.ans)}</div>`).join('')}
+    <div class="dopts" role="radiogroup" aria-label="${esc(q.q)}">${q.opts.map((o, i) => `<button class="dopt" role="radio" aria-checked="${a.pick === o[0]}" data-disc="pick" data-q="${id}" data-o="${o[0]}"><i></i><b>${esc(o[1])}${i ? '' : '<span class="drec">建议</span>'}</b><small>${esc(o[2])}</small></button>`).join('')}
+      <label class="dopt own" aria-checked="${a.pick === 'own'}"><i></i><input data-own="${id}" value="${esc(a.own || '')}" placeholder="都不是，我自己写…" aria-label="自己写答案"></label></div>
+    ${a.asking ? `<div class="dask"><input data-askq="${id}" placeholder="想先弄懂什么？Enter 送出" aria-label="先问 agent"></div>` : ''}
+    <div class="dq-f"><button class="lnk" data-disc="ask" data-q="${id}">我想先问…</button><button class="lnk" data-disc="skip" data-q="${id}">${sk ? '还是要谈' : '先跳过'}</button></div></div>`;
+}
+const handled = () => DISC.ask.filter(id => { const a = DISC.a[id]; return a && (a.st === 'skip' || (a.pick && (a.pick !== 'own' || (a.own || '').trim()))); });
+function discFootHTML() {
+  if (DISC.busy || !DISC.on) return '<span class="dstat" style="border:0;margin:0;padding:0">讨论只会读设计，不会改它</span>';
+  if (DISC.drafts) { const n = DISC.drafts.filter(d => d.text.trim()).length; return `<button class="btn" data-disc="back">回到讨论</button><span class="sp"></span><button class="btn primary" data-disc="confirm"${n ? '' : ' disabled'}>加入 ${n} 则评论</button>`; }
+  const n = decided().filter(isNew).length;
+  return (DISC.ask.length ? `<button class="btn primary" data-disc="send"${handled().length ? '' : ' disabled'}>送出这一轮 ${handled().length}/${DISC.ask.length}</button>` : '') + `<span class="sp"></span>` + `<button class="btn${DISC.ask.length ? '' : ' primary'}" data-disc="draft"${n ? '' : ' disabled'}>整理成评论${n ? ` (${n})` : ''}</button>`;
+}
+function draftsHTML() {
+  const none = decided().filter(q => isNew(q) && DISC.a[q.id].pick !== 'own' && !optOf(q.id)[3]);
+  const sk = skipped();
+  return `<p class="dsay">${DISC.drafts.length ? '这是我整理的评论草稿，可以直接改字或删掉。按下「加入」之前，设计和评论都不会变。' : '这些决定都和现在的设计一样，没有要改的地方。'}</p>`
+    + DISC.drafts.map((d, i) => `<div class="ddraft"><button class="dq-t" data-disc="loc" data-q="${d.q}"><span class="dloc">📍 ${esc(fullLabel(dq(d.q).eid))}</span></button><textarea data-draft="${i}" rows="2" aria-label="评论草稿">${esc(d.text)}</textarea><div class="dfrom"><span>来自：${esc(dq(d.q).short)}</span><button class="lnk" data-disc="rmdraft" data-i="${i}">删掉</button></div></div>`).join('')
+    + (none.length ? `<div class="sec-h" style="margin-top:16px">不用改 · ${none.length}</div>${none.map(q => `<div class="dnone">${esc(q.short)}：${esc(ansText(q.id))}<small>${esc(optOf(q.id)[4])}</small></div>`).join('')}` : '')
+    + (sk.length ? `<div class="sec-h" style="margin-top:16px">跳过、还没决定 · ${sk.length}</div>${sk.map(q => `<div class="dnone">${esc(q.q)}</div>`).join('')}` : '');
+}
+function discAct(a, b) {
+  const id = b.dataset.q, A = id && (DISC.a[id] = DISC.a[id] || {});
+  if (a === 'start' || a === 'startsel') { Object.assign(DISC, { on: true, scope: a === 'startsel' ? UI.sel : null, round: 0, a: {}, drafts: null }); return discRound(true); }
+  if (a === 'restart') { Object.assign(DISC, { on: false, scope: null, ask: [], a: {}, drafts: null, said: '' }); return renderSide(); }
+  if (a === 'unscope') { DISC.scope = null; return discRound(true); }
+  if (a === 'loc') return jumpTo(dq(id).eid);
+  if (a === 'pick') { A.pick = b.dataset.o; A.st = 'open'; }
+  if (a === 'skip') { A.st = A.st === 'skip' ? 'open' : 'skip'; if (A.st === 'skip') A.pick = null; }
+  if (a === 'ask') { A.asking = !A.asking; renderSide(); const i = $(`[data-askq="${id}"]`); if (i) i.focus(); return; }
+  if (a === 'reopen') {
+    const held = DQ.filter(q => q.when && q.when()); // questions that make sense now; the ones that stop making sense depended on this one
+    A.st = 'open'; DISC.ask = [id, ...DISC.ask.filter(x => x !== id)]; DISC.drafts = null;
+    const gone = held.filter(q => q.id !== id && DISC.a[q.id] && !DISC.a[q.id].made && !q.when());
+    gone.forEach(q => { delete DISC.a[q.id]; }); DISC.ask = DISC.ask.filter(x => !gone.some(q => q.id === x));
+    DISC.said = gone.length ? `好，重谈「${dq(id).short}」。「${gone.map(q => q.short).join('、')}」是跟着它决定的，也先收回。` : `好，重谈「${dq(id).short}」。`;
+    renderSide(); $('#sideBody').scrollTop = 0; return jumpTo(dq(id).eid);
+  }
+  if (a === 'send') {
+    handled().forEach(x => { const q = DISC.a[x]; q.st = q.st === 'skip' ? 'skipped' : 'decided'; q.asking = false; });
+    if (picked('wait', 'out') && ownText('race')) { Object.assign(DISC.a.race, { pick: 'tx', own: '' }); toast('「最后一个名额」改成：写入时再查一次，不做候补'); }
+    return discRound(false);
+  }
+  if (a === 'draft') DISC.drafts = decided().filter(isNew).flatMap(q => { const o = optOf(q.id), own = DISC.a[q.id].pick === 'own';
+    return own ? [{ q: q.id, text: `${q.short}：${DISC.a[q.id].own.trim()}`, seed: null }] : o[3] ? [{ q: q.id, text: o[3], was: o[3], seed: `${q.id}.${o[0]}` }] : []; });
+  if (a === 'back') DISC.drafts = null;
+  if (a === 'rmdraft') DISC.drafts.splice(Number(b.dataset.i), 1);
+  if (a === 'confirm') {
+    const list = DISC.drafts.filter(d => d.text.trim());
+    list.forEach(d => { const t = [dq(d.q).eid];
+      S.comments.push({ id: 'd' + Date.now() + d.q, n: S.nextN++, targets: t, label: targetLabel(t), text: d.text.trim(), status: UI.applying ? 'queued' : 'open', at: nowHM(), seed: d.text === d.was ? d.seed : null, decided: true });
+      DISC.a[d.q].made = true; });
+    DISC.drafts = null; UI.side = 'comments'; renderTop(); renderSide(); renderOverlay();
+    return toast(`加入 ${list.length} 则评论 · 按 ⇧A 一次套用`);
+  }
+  renderSide();
+}
+$('.side').addEventListener('click', e => { const b = e.target.closest('[data-disc]'); if (b && !b.disabled) { if (UI.preview && b.dataset.disc !== 'loc') return toast('预览中不能讨论，先回到目前版本'); discAct(b.dataset.disc, b); } });
+$('#sideBody').addEventListener('input', e => {
+  const o = e.target.dataset.own, d = e.target.dataset.draft;
+  if (o) { const a = DISC.a[o] = DISC.a[o] || {}; a.own = e.target.value; a.pick = a.own.trim() ? 'own' : null; a.st = 'open';
+    const box = e.target.closest('.dq'); $$('.dopt', box).forEach(x => x.setAttribute('aria-checked', String(x.classList.contains('own') && !!a.pick))); box.classList.toggle('done', !!a.pick); box.classList.remove('skip'); $('#discFoot').innerHTML = discFootHTML(); }
+  if (d !== undefined) { DISC.drafts[d].text = e.target.value; $('#discFoot').innerHTML = discFootHTML(); }
+});
+$('#sideBody').addEventListener('keydown', e => {
+  const id = e.target.dataset && e.target.dataset.askq;
+  if (id && e.key === 'Enter' && !e.isComposing && e.target.value.trim()) { const a = DISC.a[id]; (a.talk = a.talk || []).push(e.target.value.trim()); a.asking = false; renderSide(); }
+});
+$('#sideBody').addEventListener('mouseover', e => { const b = e.target.closest('.dq,.ddec [data-q]'); if (!b) return; const el = findEl(curPane(), dq(b.dataset.q).eid); if (el) showHoverOn(el, true); });
+
+// what each decision changes when its comment is applied
+const DAPPLY = (() => {
+  const w = f => (m, c, ch) => f(m, (eid, kind, co) => ch.push({ eid, kind, src: c.id, collateral: !!co }));
+  const para = (m, add, after, id, text, co) => { if (m.prose.some(p => p.id === id)) return; m.prose.splice(m.prose.findIndex(p => p.id === after) + 1, 0, { id, kind: 'p', text }); add('prose:' + id, 'new', co); };
+  // the "out of scope" line, by what was taken in (wait, cancel) or spelled out (admin)
+  const OUT = { wait: '付款与取消预约不在这一版。', cancel: '付款与候补名单不在这一版。', 'cancel,wait': '付款不在这一版。', admin: '付款、候补名单与 App 内取消预约不在这一版；cancelled 只由店家在后台标记。', 'admin,wait': '付款与 App 内取消预约不在这一版；cancelled 只由店家在后台标记。' };
+  const out = (m, add, what) => { const p = m.prose.find(x => x.id === 'p-out'); if (p) { p.in = [...(p.in || []), what].sort(); p.text = OUT[p.in.join()] || p.text; add('prose:p-out', 'mod'); } };
+  const field = (m, add, f, schema) => { const t = m.er.tables.find(x => x.id === 'bookings'); if (t.fields.some(x => x.name === f.name)) return; t.fields.push(f); add('er:bookings', 'mod'); add('er:bookings.' + f.name, 'new'); if (schema) { m.api.schemas.Booking.fields.push(schema); add('api:postBookings@201', 'mod', true); } };
+  const after = (m, id, it) => { const go = L => { const i = L.findIndex(x => x.id === id); if (i >= 0) { L.splice(i + 1, 0, it); return true; } return L.some(x => x.type === 'alt' && x.branches.some(b => go(b.items))); }; return go(m.seq.items); };
+  const c409 = (m, add, desc, err) => { const o = m.api.ops.find(x => x.id === 'postBookings'), r = o.responses.find(x => x.code === 409); if (r) { r.desc += '；' + desc; r.when = (r.when ? r.when + '，或' : '') + desc; add('api:postBookings@409', 'mod', true); } else { o.responses.push({ code: 409, desc, when: desc, schema: 'Error', err }); add('api:postBookings@409', 'new', true); } };
+  const bookingOp = (method, id, summary, responses) => ({ id, method, path: '/bookings/{id}', summary, tables: ['bookings'], params: [{ name: 'id', in: 'path', type: 'integer', example: 101, required: true, desc: '预约 id' }], body: null, responses: [...responses, { code: 404, desc: '找不到这笔预约', when: '找不到这笔预约', schema: 'Error', err: ['booking_not_found', '找不到这笔预约'] }] });
+  return {
+    'race.tx': w((m, add) => { findSeq(m, 'm5').sub = '同一个交易：锁名额、再查、写入'; add('seq:m5', 'mod'); para(m, add, 'p-sys', 'p-tx', '检查名额和写入预约在同一个数据库交易里完成，两个人同时抢最后一位时，只有一笔会成功。', true); }),
+    'race.hold': w((m, add) => { field(m, add, { name: 'held_until', type: 'timestamp' }); para(m, add, 'p-sys', 'p-hold', '用户选好时段后，系统先保留名额 10 分钟（held_until）；逾时没有送出就自动释放。'); }),
+    'race.over': w((m, add) => para(m, add, 'p-sys', 'p-over', '极少数同时送出的情况允许超收，由店家人工联系处理。')),
+    'dup.uniq': w((m, add) => { m.er.tables.find(x => x.id === 'bookings').note = 'class_id + email 唯一'; add('er:bookings', 'mod'); c409(m, add, '这个 Email 已经预约过', ['already_booked', '这个 Email 已经预约过这堂课']); }),
+    'dup.party': w((m, add) => { field(m, add, { name: 'party_size', type: 'int' }, { name: 'party_size', type: 'integer', example: 2 }); m.api.ops.find(x => x.id === 'postBookings').body.push({ name: 'party_size', type: 'integer', example: 2 }); add('api:postBookings', 'mod', true); }),
+    'mail.mail': w((m, add) => { after(m, 'm8', { id: 'm-mail', from: 'api', to: 'user', label: '寄确认信', sub: '背景运行', ret: true }); add('seq:m-mail', 'new'); m.flow.nodes.find(n => n.id === 'done').label = '收到确认与 Email'; add('flow:done', 'mod'); }),
+    'mail.look': w((m, add) => { m.api.ops.push(bookingOp('GET', 'getBooking', '查自己的预约', [{ code: 200, desc: '预约内容', schema: 'Booking' }])); add('api:getBooking', 'new'); }),
+    'wait.in': w((m, add) => { m.er.tables.push({ id: 'waitlist', x: 40, y: 290, w: 236, fields: [{ name: 'id', type: 'int', pk: true }, { name: 'class_id', type: 'int', fk: 'classes.id' }, { name: 'email', type: 'varchar' }, { name: 'created_at', type: 'timestamp' }] }); add('er:waitlist', 'new'); out(m, add, 'wait'); }),
+    'fail.retry': w((m, add) => { const x = findSeq(m, 'm-mail'); if (x) { x.sub = '背景运行，失败重试 3 次'; add('seq:m-mail', 'mod'); } para(m, add, 'p-sys', 'p-mail', '确认信在背景寄送，失败最多重试 3 次，不影响预约成立。'); }),
+    'fail.roll': w((m, add) => { para(m, add, 'p-sys', 'p-mail', '确认信寄不出去时，取消这笔预约并回 503，请用户稍后再试。'); const o = m.api.ops.find(x => x.id === 'postBookings'); o.responses.push({ code: 503, desc: '确认信寄送失败，预约未成立', when: '确认信寄送失败', schema: 'Error', err: ['mail_unavailable', '暂时无法预约，请稍后再试'] }); add('api:postBookings@503', 'new', true); }),
+    'cancel.admin': w((m, add) => out(m, add, 'admin')),
+    'cancel.drop': w((m, add) => { const t = m.er.tables.find(x => x.id === 'bookings').fields.find(f => f.name === 'status'); if (t) { t.values = ['pending', 'confirmed']; add('er:bookings.status', 'mod'); } const f = m.api.schemas.Booking.fields.find(x => x.name === 'status'); if (f) { f.enum = ['pending', 'confirmed']; add('api:postBookings@201', 'mod', true); } const p = m.prose.find(x => x.id === 'p-data'); p.text = p.text.replace(' / cancelled', ''); add('prose:p-data', 'mod', true); }),
+    'cancel.in': w((m, add) => { m.api.ops.push(bookingOp('DELETE', 'cancelBooking', '取消预约，发布名额', [{ code: 204, desc: '已取消' }])); add('api:cancelBooking', 'new'); out(m, add, 'cancel'); }),
+  };
+})();
 
 /* ================= undo / redo ================= */
 function extraComments(ref) { return S.comments.filter(c => !ref.comments.some(o => o.id === c.id)); }
@@ -2795,7 +3030,7 @@ panesEl.addEventListener('click', e => {
   if (tg) { const id = tg.dataset.toggle; UI.collapsed.has(id) ? UI.collapsed.delete(id) : UI.collapsed.add(id); tg.parentElement.classList.toggle('collapsed'); renderOverlay(); }
   const chip = e.target.closest('[data-goto]'); if (chip) { switchView(chip.dataset.goto); return; }
   const el = e.target.closest('[data-eid]');
-  if (el && !UI.preview) { UI.sel = el.dataset.eid; markSel(); if (UI.side === 'chat') renderCtx(); }
+  if (el && !UI.preview) { UI.sel = el.dataset.eid; markSel(); if (UI.side === 'chat') renderCtx(); if (UI.side === 'discuss' && !DISC.on) renderSide(); }
   if (el && relatedOf(el.dataset.eid, S.model).length && !UI.preview) { clearTimeout(relT); UI.pinned = UI.pinned === el.dataset.eid ? null : el.dataset.eid; applyRel(UI.pinned || el.dataset.eid); }
   else if (!el && UI.pinned) clearRel();
 });
@@ -2857,6 +3092,7 @@ document.addEventListener('keydown', e => {
   if ($('#scrim')) return;
   const v = VIEWS.find(x => x.key === k); if (v) { switchView(v.id); return; }
   if (k === 'c' || k === 'C') { setCommenting(!UI.commenting); e.preventDefault(); return; }
+  if (k === 'd' || k === 'D') { setSide('discuss'); if (isNarrowScreen()) $('.side').scrollIntoView({ block: 'start' }); e.preventDefault(); return; }
   if (k === 'a') { openChat(); e.preventDefault(); return; }
   if (k === 'A') { startApply(); return; }
   if (k === 'e' || k === 'E') { openExport(); e.preventDefault(); return; }

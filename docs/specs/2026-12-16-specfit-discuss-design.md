@@ -1,6 +1,6 @@
 # Specfit Discuss: get grilled on a design, then turn the decisions into comments
 
-> Status: draft, waiting for the captain's approval. Extends [the Specfit design](2026-12-15-specfit-design.md). The captain's quotes are translated from Chinese.
+> Status: approved by the captain on 2026-12-16, after trying the prototype. Extends [the Specfit design](2026-12-15-specfit-design.md). The captain's quotes are translated from Chinese.
 
 ## 1. Intent
 
@@ -43,7 +43,7 @@ New version
 | B. A discuss/edit switch in the chat box | Reuses the chat panel and log | Least work; decisions drown in the chat, and the switch is easy to forget |
 | C. A grill skill in the terminal | The discussion writes comments when it ends | Almost no page work; no diagrams and nothing to click |
 
-The captain asked for the SDK and ruled out an API key. A was recommended to them and not objected to; approving this document picks it.
+The captain asked for the SDK and ruled out an API key. The captain approved A after trying the prototype.
 
 How the agent is connected follows open-slide: the official SDK, pointed at the installed CLI with `pathToClaudeCodeExecutable`, so it uses the same version and login as the terminal.
 
@@ -83,9 +83,11 @@ Q5  Two people take the last seat at once?   ◎ sequence:booking#m4
 ### 4.3 The session
 
 - One live SDK session per discussion with streaming input, so follow-ups do not restart the agent and there is no 6-turn limit. It closes after a period without activity and resumes by session id.
-- Tools: `Read`, limited to this design's folder, and `AskUserQuestion`. Everything else is denied in `canUseTool`. User and project settings are not loaded.
+- The agent has no file tools at all. Specfit puts the design's text in the message, and again whenever the version changes. The only tools are two of Specfit's own: `ask_round` (questions with their targets, reason and options) and `propose_comments` (the drafts). The built-in `AskUserQuestion` cannot say which element a question is about. User and project settings are not loaded.
+- `ask_round` returns at once and the agent's turn ends. The answers go in as the next message, so nothing hangs while the captain thinks, and an answer can come after a restart. Tried on 2026-12-16: targets were right, no file was read, and a resumed session picked up the answers.
 - Specfit, not the agent's memory, owns the decisions. They are saved as they are made, so a discussion survives a restart. If the native session is gone, a new one starts from the saved decisions and open questions.
-- Discuss does not take the round lock, since it writes nothing to the design. When the design's version changes meanwhile, the next turn tells the agent to read it again.
+- Discuss does not take the round lock, since it writes nothing to the design. When the design's version changes meanwhile, the next message carries the new text.
+- The SDK is added the first time Discuss is opened, after the captain agrees, without its bundled copy of Claude Code (68 MB instead of 380 MB; tried, and it runs on the installed CLI).
 - The rest of Specfit stays on the CLI. The SDK sits behind one small interface, used only by Discuss.
 
 ### 4.4 Storage
@@ -94,7 +96,7 @@ Q5  Two people take the last seat at once?   ◎ sequence:booking#m4
 
 ### 4.5 Turn into comments
 
-1. The agent drafts comments from the decisions. Each draft has one or more targets and a sentence that says what to change and why, so the reason survives in the comment.
+1. The agent drafts comments from the decisions: one per decision, or one for several decisions that change the same element. It does not write separate comments for follow-on changes in other views, because applying already makes those. (In the trial it wrote 7 overlapping drafts for 3 decisions.) Each draft has one or more targets and a sentence that says what to change and why, so the reason survives in the comment.
 2. Specfit checks without an LLM that every target exists and that every decision is accounted for: covered by a draft, or listed under "No change needed" with a reason.
 3. The captain edits, deletes or confirms the drafts. Only confirmed drafts are written to `design.md` as ordinary `@sf-comment` markers.
 4. From there it is the existing flow: `⇧A` applies, `Z` undoes. An apply round takes at most 20 comments; more than that go in several rounds.
@@ -120,10 +122,10 @@ Anthropic's Agent SDK documentation says third-party developers may not offer cl
 
 ## 7. Order
 
-After import (Task 7-lite) is committed, since it touches the same files, and before packaging (Task 9). It becomes part of v1.
+After the v1 plan's packaging task, which is already under way: first designs in `~/Specfit` ([plan](../superpowers/plans/2026-12-16-specfit-home.md)), then Discuss ([plan](../superpowers/plans/2026-12-16-specfit-discuss.md)). Both belong to v1.
 
 A clickable version with a scripted agent is in `prototype/design-loop.html` (the Discuss tab).
 
 ## 8. Left to the builder
 
-How the SDK gets installed (open-slide adds it on first use because it pulls in a native binary), the idle time before a session closes, the interface behind which the SDK sits, and how the drafts screen looks within the existing style.
+The idle time before a session closes, the interface behind which the SDK sits, and how the drafts screen looks within the existing style.

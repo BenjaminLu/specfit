@@ -620,7 +620,9 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 @keyframes blink{50%{opacity:0}}
 
 /* ---------- discuss: the agent asks, the captain decides, decisions become comments ---------- */
-.side.disc .tab{padding-left:7px;padding-right:7px}
+.tabs{gap:2px;padding-left:10px;padding-right:6px}
+.tab{padding-left:6px;padding-right:6px;gap:5px;font-size:13px}
+.tab .tc{padding:0 5px}
 .tabs{overflow-x:auto;scrollbar-width:none}
 .tab{white-space:nowrap}
 .dfoot{border-top:1px solid var(--line);padding:10px 12px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface)}
@@ -2499,7 +2501,7 @@ const DQ = [
       ['look', '在 App 裡查得到', '不用寄信；要多一支 API，還要防止別人用 Email 查到個資', '新增 GET /bookings/{id}，讓使用者在 App 裡查自己的預約'],
       ['screen', '只顯示在畫面上就好', '範圍最小；關掉就找不到了', null, '現在的設計就只顯示在畫面上']],
     ans: '目標寫的是「不必再傳訊息來回確認」。如果關掉畫面就找不到預約資訊，使用者多半還是會傳訊息來問時間和地點。' },
-  { id: 'wait', eid: 'prose:p-out', short: '候補名單', when: () => /候補/.test(ownText('race')), q: '你剛才提到候補，但「範圍外」寫這一版不做候補。以哪個為準？',
+  { id: 'wait', eid: 'prose:p-out', short: '候補名單', when: () => /候補|wait/i.test(ownText('race')), q: '你剛才提到候補，但「範圍外」寫這一版不做候補。以哪個為準？',
     why: '兩邊互相矛盾，照著做的人不知道該聽哪一句。',
     opts: [['out', '維持不做，滿了就請他改選時段', '範圍不變；我會把你前一題的答案改成這個意思', null, '「範圍外」已經寫明不做候補'],
       ['in', '這一版就做候補', '要多一張表，還要決定遞補順序和通知方式', '把候補名單納入這一版：新增 waitlist 表，並從「範圍外」移除']],
@@ -2635,7 +2637,9 @@ $('#sideBody').addEventListener('mouseover', e => { const b = e.target.closest('
 const DAPPLY = (() => {
   const w = f => (m, c, ch) => f(m, (eid, kind, co) => ch.push({ eid, kind, src: c.id, collateral: !!co }));
   const para = (m, add, after, id, text, co) => { if (m.prose.some(p => p.id === id)) return; m.prose.splice(m.prose.findIndex(p => p.id === after) + 1, 0, { id, kind: 'p', text }); add('prose:' + id, 'new', co); };
-  const out = (m, add, text) => { const p = m.prose.find(x => x.id === 'p-out'); if (p) { p.text = text(p.text); add('prose:p-out', 'mod'); } };
+  // the "out of scope" line, by what was taken in (wait, cancel) or spelled out (admin)
+  const OUT = { wait: '付款與取消預約不在這一版。', cancel: '付款與候補名單不在這一版。', 'cancel,wait': '付款不在這一版。', admin: '付款、候補名單與 App 內取消預約不在這一版；cancelled 只由店家在後台標記。', 'admin,wait': '付款與 App 內取消預約不在這一版；cancelled 只由店家在後台標記。' };
+  const out = (m, add, what) => { const p = m.prose.find(x => x.id === 'p-out'); if (p) { p.in = [...(p.in || []), what].sort(); p.text = OUT[p.in.join()] || p.text; add('prose:p-out', 'mod'); } };
   const field = (m, add, f, schema) => { const t = m.er.tables.find(x => x.id === 'bookings'); if (t.fields.some(x => x.name === f.name)) return; t.fields.push(f); add('er:bookings', 'mod'); add('er:bookings.' + f.name, 'new'); if (schema) { m.api.schemas.Booking.fields.push(schema); add('api:postBookings@201', 'mod', true); } };
   const after = (m, id, it) => { const go = L => { const i = L.findIndex(x => x.id === id); if (i >= 0) { L.splice(i + 1, 0, it); return true; } return L.some(x => x.type === 'alt' && x.branches.some(b => go(b.items))); }; return go(m.seq.items); };
   const c409 = (m, add, desc, err) => { const o = m.api.ops.find(x => x.id === 'postBookings'), r = o.responses.find(x => x.code === 409); if (r) { r.desc += '；' + desc; r.when = (r.when ? r.when + '，或' : '') + desc; add('api:postBookings@409', 'mod', true); } else { o.responses.push({ code: 409, desc, when: desc, schema: 'Error', err }); add('api:postBookings@409', 'new', true); } };
@@ -2648,12 +2652,12 @@ const DAPPLY = (() => {
     'dup.party': w((m, add) => { field(m, add, { name: 'party_size', type: 'int' }, { name: 'party_size', type: 'integer', example: 2 }); m.api.ops.find(x => x.id === 'postBookings').body.push({ name: 'party_size', type: 'integer', example: 2 }); add('api:postBookings', 'mod', true); }),
     'mail.mail': w((m, add) => { after(m, 'm8', { id: 'm-mail', from: 'api', to: 'user', label: '寄確認信', sub: '背景執行', ret: true }); add('seq:m-mail', 'new'); m.flow.nodes.find(n => n.id === 'done').label = '收到確認與 Email'; add('flow:done', 'mod'); }),
     'mail.look': w((m, add) => { m.api.ops.push(bookingOp('GET', 'getBooking', '查自己的預約', [{ code: 200, desc: '預約內容', schema: 'Booking' }])); add('api:getBooking', 'new'); }),
-    'wait.in': w((m, add) => { m.er.tables.push({ id: 'waitlist', x: 40, y: 290, w: 236, fields: [{ name: 'id', type: 'int', pk: true }, { name: 'class_id', type: 'int', fk: 'classes.id' }, { name: 'email', type: 'varchar' }, { name: 'created_at', type: 'timestamp' }] }); add('er:waitlist', 'new'); out(m, add, t => t.replace('、候補名單', '')); }),
+    'wait.in': w((m, add) => { m.er.tables.push({ id: 'waitlist', x: 40, y: 290, w: 236, fields: [{ name: 'id', type: 'int', pk: true }, { name: 'class_id', type: 'int', fk: 'classes.id' }, { name: 'email', type: 'varchar' }, { name: 'created_at', type: 'timestamp' }] }); add('er:waitlist', 'new'); out(m, add, 'wait'); }),
     'fail.retry': w((m, add) => { const x = findSeq(m, 'm-mail'); if (x) { x.sub = '背景執行，失敗重試 3 次'; add('seq:m-mail', 'mod'); } para(m, add, 'p-sys', 'p-mail', '確認信在背景寄送，失敗最多重試 3 次，不影響預約成立。'); }),
     'fail.roll': w((m, add) => { para(m, add, 'p-sys', 'p-mail', '確認信寄不出去時，取消這筆預約並回 503，請使用者稍後再試。'); const o = m.api.ops.find(x => x.id === 'postBookings'); o.responses.push({ code: 503, desc: '確認信寄送失敗，預約未成立', when: '確認信寄送失敗', schema: 'Error', err: ['mail_unavailable', '暫時無法預約，請稍後再試'] }); add('api:postBookings@503', 'new', true); }),
-    'cancel.admin': w((m, add) => out(m, add, t => t.replace(/與取消預約不在這一版。|取消預約不在這一版。/, '與 App 內取消預約不在這一版；cancelled 只由店家在後台標記。'))),
+    'cancel.admin': w((m, add) => out(m, add, 'admin')),
     'cancel.drop': w((m, add) => { const t = m.er.tables.find(x => x.id === 'bookings').fields.find(f => f.name === 'status'); if (t) { t.values = ['pending', 'confirmed']; add('er:bookings.status', 'mod'); } const f = m.api.schemas.Booking.fields.find(x => x.name === 'status'); if (f) { f.enum = ['pending', 'confirmed']; add('api:postBookings@201', 'mod', true); } const p = m.prose.find(x => x.id === 'p-data'); p.text = p.text.replace(' / cancelled', ''); add('prose:p-data', 'mod', true); }),
-    'cancel.in': w((m, add) => { m.api.ops.push(bookingOp('DELETE', 'cancelBooking', '取消預約，釋出名額', [{ code: 204, desc: '已取消' }])); add('api:cancelBooking', 'new'); out(m, add, t => t.replace('與取消預約', '')); }),
+    'cancel.in': w((m, add) => { m.api.ops.push(bookingOp('DELETE', 'cancelBooking', '取消預約，釋出名額', [{ code: 204, desc: '已取消' }])); add('api:cancelBooking', 'new'); out(m, add, 'cancel'); }),
   };
 })();
 
