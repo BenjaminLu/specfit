@@ -128,7 +128,8 @@ test('Import with a repo path links the design; a path that is not a work tree i
   useFake(app, 'import', { FAKE_STEP: '300' });
   const repo = mkdtempSync(join(tmpdir(), 'specfit-ui-repo-'));
   try {
-    spawnSync('git', ['-C', repo, 'init', '-q']);
+    spawnSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+    spawnSync('git', ['-C', repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x']);
     await page.goto(`${app.url}?lang=en`);
     await page.locator('#btnImport').click();
     await page.locator('#impName').fill('linked');
@@ -148,9 +149,15 @@ test('Import with a repo path links the design; a path that is not a work tree i
     await expect(page.locator('#impErr')).toContainText('完整路徑');
 
     await page.locator('#impRepo').fill(repo);
+    await page.locator('#impBranch').fill('ghost');
+    await page.locator('#impForm [type=submit]').click();
+    await expect(page.locator('#impErr')).toContainText('「ghost」');
+    await page.locator('#impBranch').fill('main');
     await page.locator('#impForm [type=submit]').click();
     await expect(page).toHaveURL(/\/d\/Booking-rules\/$/);
-    expect(JSON.parse(readFileSync(join(app.dir, '..', 'Booking-rules', '.local.json'), 'utf8'))).toEqual({ repo });
+    expect(JSON.parse(readFileSync(join(app.dir, '..', 'Booking-rules', '.local.json'), 'utf8'))).toEqual({ links: [{ repo, branch: 'main' }] });
+    await expect(page.locator('#docLinks')).toHaveText(/^.+ · main$/);
+    expect(await page.content()).not.toContain(repo);
     await expect(page.locator('#status .agent')).toHaveCount(0, { timeout: 20_000 });
   } finally {
     rmSync(repo, { recursive: true, force: true });

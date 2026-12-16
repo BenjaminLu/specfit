@@ -38,12 +38,12 @@
 // is 202. The design-import agent stage then runs as the one round, like apply and
 // chat: `import:start`, `import:line`, `import:preview`, then `import:done` or
 // `import:error`. The page sends the file's content; the server never reads a path it
-// is given, but for the optional `repo` field: an absolute path to a git work tree, linked to
-// the design (src/link.ts) and read only from then on.
+// is given, but for the optional `repo` field (an absolute path to a git work tree) and `branch`
+// (default: the one checked out): linked to the design (src/link.ts) and read only from then on.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { applyRound, cliName, defaultConfig, DesignGoneError, installCleanup, loadConfig, outsideWarning, readWorking, unrestricted, WorkingCopyError, writtenLang, type AgentConfig, type ApplyResult } from './agent.ts';
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
@@ -54,7 +54,7 @@ import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
-import { checkRepoPath, LinkError, writeLink } from './link.ts';
+import { addLink, LinkError, readLinks, resolveLink, type Link } from './link.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { ImportError, importStage, prepareImport, type ImportErrorCode, type ImportInput } from './importer.ts';
 import { atomicWrite, DesignStore, folderId, StaleError, type VersionEntry } from './store.ts';
@@ -359,6 +359,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
       apply: roundState(),
       chat: chatState(),
       import: importState(),
+      links: readLinks(dir).map(l => ({ folder: basename(l.repo) || l.repo, branch: l.branch })),
       importable: importable(doc),
     };
   };
@@ -560,11 +561,12 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
     if (!importable(store.read().doc)) {
       throw new HttpError(409, `${tildePath(dir)} already has diagrams or comments, so the page will not import over it; import into a new design with: specfit import <file> --name <new name>${opts.here ? ' --here' : ''}`);
     }
-    let repo: string | null = null;
+    let link: Link | null = null;
     const given = form.get('repo');
+    const branch = form.get('branch');
     if (typeof given === 'string' && given.trim()) {
       try {
-        repo = checkRepoPath(given.trim());
+        link = resolveLink(given.trim(), typeof branch === 'string' && branch.trim() ? branch.trim() : undefined);
       } catch (e) {
         if (e instanceof LinkError) throw new HttpError(400, e.message);
         throw e;
@@ -577,7 +579,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
       if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
       throw e;
     }
-    if (repo !== null) writeLink(prep.dir, repo);
+    if (link !== null) addLink(prep.dir, link);
     installCleanup();
     const r: Round = { kind: 'import', file: prep.source, ids: [], known: new Set(), at: new Date().toISOString(), lines: [], stop: new AbortController() };
     round = r;

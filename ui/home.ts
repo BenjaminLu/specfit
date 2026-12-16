@@ -52,6 +52,13 @@ function whyNot(e: unknown, name: string): string {
   if (status === 400 && /^the repo path must be absolute/.test((e as Error).message)) {
     return T('Write the repo path in full, starting with "/".', '倉庫路徑請寫完整路徑，以「/」開頭。');
   }
+  if (status === 400 && /^the repo has no branch (\S+) with a commit/.test((e as Error).message)) {
+    const branch = /^the repo has no branch (\S+) with a commit/.exec((e as Error).message)![1]!;
+    return Tf('The repo has no branch "{branch}".', '這個倉庫沒有「{branch}」分支。', { branch });
+  }
+  if (status === 400 && /has no branch checked out/.test((e as Error).message)) {
+    return T('No branch is checked out there: say which branch to read.', '那裡沒有檢出任何分支：請填要參考的分支。');
+  }
   if (status === 400 && /^the repo path is not a git work tree/.test((e as Error).message)) {
     return Tf('"{path}" is not a git work tree.', '「{path}」不是 git 工作目錄。', { path: (e as Error).message.replace(/^[^:]*: /, '') });
   }
@@ -98,7 +105,9 @@ function render(root: HTMLElement, l: Listing): void {
     <label class="hm-label" for="impName">${esc(T('Name (optional: the document’s first heading by default)', '名稱（可不填，預設用文件的第一個標題）'))}</label>
     <div class="hm-line"><input id="impName" class="hm-in mono" autocomplete="off" spellcheck="false"></div>
     <label class="hm-label" for="impRepo">${esc(T('Repo to read (optional): the full path of a git work tree. Only read, never changed.', '要參考的倉庫（可不填）：git 工作目錄的完整路徑。只讀取，不會改動。'))}</label>
-    <div class="hm-line"><input id="impRepo" class="hm-in mono" autocomplete="off" spellcheck="false" placeholder="/Users/me/app"><button class="btn primary" type="submit">${esc(T('Import', '匯入'))}</button><button class="btn" type="button" data-cancel>${esc(T('Cancel', '取消'))}</button></div>
+    <div class="hm-line"><input id="impRepo" class="hm-in mono" autocomplete="off" spellcheck="false" placeholder="/Users/me/app"></div>
+    <label class="hm-label" for="impBranch">${esc(T('Branch (optional: the one checked out by default)', '分支（可不填，預設用目前檢出的分支）'))}</label>
+    <div class="hm-line"><input id="impBranch" class="hm-in mono" autocomplete="off" spellcheck="false" placeholder="main"><button class="btn primary" type="submit">${esc(T('Import', '匯入'))}</button><button class="btn" type="button" data-cancel>${esc(T('Cancel', '取消'))}</button></div>
     <div class="hm-err" id="impErr" role="alert"></div>
   </form>
   ${
@@ -156,6 +165,8 @@ function wire(): void {
     if (name) body.set('name', name);
     const repo = $<HTMLInputElement>('#impRepo').value.trim();
     if (repo) body.set('repo', repo);
+    const branch = $<HTMLInputElement>('#impBranch').value.trim();
+    if (branch) body.set('branch', branch);
     busy(form('impForm'), true);
     try {
       const r = await send<{ name: string }>('api/designs/import', body, false);

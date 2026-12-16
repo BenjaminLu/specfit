@@ -46,7 +46,8 @@ import {
 } from './agent.ts';
 import { nonceFor } from './chat.ts';
 import { isDesignName, realPath, tildePath } from './home.ts';
-import { isWorkTree, LOCAL_FILE, readLinkDetailed } from './link.ts';
+import { LOCAL_FILE, readLinksDetailed } from './link.ts';
+import { DENY, linkedFiles, MAX_REPO_BYTES, MAX_REPO_FILE, MAX_REPO_FILES, repoRank, SKIP } from './repo-read.ts';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
@@ -405,23 +406,6 @@ export function prepareImport(input: ImportInput, opts: { home: string; name?: s
 
 // ---------- stage 2 ----------
 
-const CODE = /\.(ts|tsx|js|mjs|cjs|py|rb|go|java|kt|rs|php|cs|ex|exs|scala|sql)$/i;
-const SKIP = /(^|\/)(node_modules|vendor|dist|build|\.[^/]+)\/|(\.|_)(test|spec)\.|(^|\/)__tests__\//i;
-/** Never copied, whatever the folder: data and secrets are not the schema. */
-const DENY = /seed|dump|backup|secret|credential|password|\.env/i;
-const MAX_REPO_FILES = 40;
-const MAX_REPO_FILE = 100 * 1024;
-const MAX_REPO_BYTES = 400 * 1024;
-
-/** How much a repo file tells about the ER and API: 3 a schema or API description, 2 models and migrations, 1 routes. */
-function repoRank(p: string): number {
-  if (SKIP.test(p) || DENY.test(p)) return 0;
-  if (/(^|\/)(openapi|swagger)[^/]*\.(ya?ml|json)$/i.test(p) || /\.(sql|prisma|dbml)$/i.test(p) || /(^|\/)schema\.(rb|graphql|gql)$/i.test(p)) return 3;
-  if (CODE.test(p) && /(^|\/)(migrations?|migrate|db|schemas?|models?|entities|entity)\//i.test(p)) return 2;
-  if (CODE.test(p) && (/(^|\/)(routes?|routers?|controllers?|handlers?|api|endpoints?)\//i.test(p) || /(^|\/)(routes?|router|controllers?|handlers?)\.[a-z]+$/i.test(p))) return 1;
-  return 0;
-}
-
 /** The top of the git work tree a folder sits in, or null: the repo an unlinked design is read against, as before. */
 export function surroundingRepo(dir: string): string | null {
   const top = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
@@ -510,7 +494,7 @@ function importPrompt(md: string, file: string, repo: string[], lang: Lang, quot
     ...(quote ? [`${WORKING_FILE} reads:`, ...fence('source', [md.replace(/\n$/, '')]), ''] : [`The document is too long to quote here: read ${WORKING_FILE}.`, '']),
     ...(repo.length
       ? [
-          'Read-only copies of files from the repository this design sits in, under repo/ in the current directory (editing them changes nothing):',
+          'Read-only copies of files from the repositories this design describes, under repo/ in the current directory (editing them changes nothing). When there are several, each sits in a folder named <repo>@<branch>:',
           ...fence('files', repo),
           'Derive the ER and API from them where they cover what the document describes, and mark every element you derived with its path after repo/.',
           '',
@@ -557,17 +541,17 @@ export interface ImportOpts extends RoundOpts {
 }
 
 /**
- * The repo files for a design: from its linked repo, else (as before) from the work tree its folder sits
- * in. A link that cannot be followed is said through `say` and gives nothing: no other repo is read in its place.
+ * The repo files for a design, as `repo/<path>`: from the repos and branches it is linked to (each under
+ * `repo/<folder>@<branch>/`), else (as before) from the work tree its folder sits in. What cannot be read
+ * is said through `say`, and the rest is still read; a link that cannot be followed is never replaced by another repo.
  */
 function repoFiles(dir: string, say?: (line: string) => void): Map<string, Uint8Array> {
-  const home = dirname(dir);
-  const link = readLinkDetailed(dir);
-  if (link.problem) say?.(`The link file ${LOCAL_FILE} in ${tildePath(dir)} cannot be read (${link.problem}), so no repo is linked.`);
-  if (link.repo === null) return repoContext(surroundingRepo(dir), home);
-  if (!existsSync(link.repo)) say?.(`The linked repo is not there any more: ${link.repo}`);
-  else if (!isWorkTree(link.repo)) say?.(`The linked path is not a git work tree any more: ${link.repo}`);
-  return repoContext(link.repo, home);
+  const { links, problem } = readLinksDetailed(dir);
+  if (problem) say?.(`The link file ${LOCAL_FILE} cannot be read as it is (${problem}).`);
+  if (!links.length) return repoContext(surroundingRepo(dir), dirname(dir));
+  const { files, notes } = linkedFiles(dir);
+  for (const n of notes) say?.(n);
+  return new Map([...files].map(([k, v]) => [`repo/${k}`, v]));
 }
 
 /** Stage 2 on a prepared import: the design-import agent round. */

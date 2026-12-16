@@ -61,7 +61,7 @@ function skeleton(d: DocView): string {
   <div class="brand">
     <a class="wordmark" href="../../" title="${esc(T('All designs', '所有設計'))}"><span class="logo" aria-hidden="true"></span>Specfit</a>
     <span class="brand-sep" aria-hidden="true"></span>
-    <div class="doc-id"><div class="title" id="docTitle">${esc(d.doc.title || d.name)}</div><div class="path">${esc(d.path)}</div></div>
+    <div class="doc-id"><div class="title" id="docTitle">${esc(d.doc.title || d.name)}</div><div class="path">${esc(d.path)}</div>${d.links.length ? `<div class="path" id="docLinks" title="${esc(T('Repos and branches the agent reads when importing', '匯入時 agent 參考的倉庫與分支'))}">${esc(d.links.map(l => `${l.folder} · ${l.branch}`).join('  ·  '))}</div>` : ''}</div>
   </div>
   <div class="status" id="status"></div>
   <div class="actions">

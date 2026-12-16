@@ -10,8 +10,8 @@
 // their paths.
 // specfit import <file> [--name n]: imports a .md or .html document as a design
 // (src/importer.ts): the converted text, then the agent's blocks.
-// specfit link <name> [path|--remove]: links a design to a repo on this machine, read-only
-// (src/link.ts); with no path, prints the link. Never starts the server.
+// specfit link <name> [path [--branch B] | --remove path]: links a design to repos and branches on
+// this machine, read-only (src/link.ts); with no path, lists them. Never starts the server.
 // specfit skills install [--claude|--codex] [--force]: copies skills/* into the
 // agent's skills folder (src/skills-install.ts) and prints what it did.
 
@@ -22,7 +22,8 @@ import { outsideWarning } from '../src/agent.ts';
 import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { moveNestedDetailed } from '../src/designs.ts';
-import { checkRepoPath, expandTilde, LinkError, readLinkDetailed, writeLink } from '../src/link.ts';
+import { ignoreChatLogs } from '../src/chat.ts';
+import { addLink, expandTilde, LinkError, readLinksDetailed, removeLinks, resolveLink, type Link } from '../src/link.ts';
 import { designHome, isDesignName, NAME_RULE, realPath, tildePath } from '../src/home.ts';
 import { DEFAULT_PORT, DesignOpenError, PORT_TRIES, startServer, type SpecfitServer } from '../src/server.ts';
 import { liveHolder, lockMessage, releaseHeldLocks, SERVER_LOCK, takeRoundLock, type LockHolder } from '../src/round-lock.ts';
@@ -31,8 +32,8 @@ import { installSkills, skillsDir, SkillsInstallError, type SkillsAgent } from '
 
 const USAGE = `usage: specfit [name] [--here] [--port N] [--no-open]
        specfit export [name] [--here] [--kind K]... [--delta] [--comments]
-       specfit import <file> [--here] [--name N] [--force] [--repo PATH]
-       specfit link <name> [PATH | --remove] [--here]
+       specfit import <file> [--here] [--name N] [--force] [--repo PATH [--branch B]]
+       specfit link <name> [PATH [--branch B] | --remove PATH [--branch B]] [--here]
        specfit skills install [--claude|--codex] [--force]
 
 Designs live in ~/Specfit, one folder each: ~/Specfit/<name>/design.md. Set SPECFIT_HOME to
@@ -48,62 +49,81 @@ keep them in another folder; --here uses design/ in the current folder instead.
                    tell as 待確認. The name is --name, else the document's first heading.
                    --force replaces an existing design that has blocks or open comments.
                    --repo links the design to that repo first (see specfit link).
-  specfit link     link a design to a git repo on this machine: import then reads the repo's
-                   schema, migrations and routes from it, derives the ER and API, and marks
-                   what it derived. Read-only: nothing is written in the repo, and only tracked
-                   files are read (at most 40 files and 400 KB, secret-looking paths skipped).
-                   The link is kept in <design>/.local.json, on this machine: never exported.
-                   specfit link <name> prints the link, --remove drops it.
+  specfit link     link a design to git repos on this machine, each with a branch (the one
+                   checked out, or --branch): import then reads the schema, migrations and
+                   routes of each branch's latest commit, derives the ER and API, and marks
+                   what it derived. Read-only: nothing is written in a repo, whatever is checked
+                   out (at most 40 files and 400 KB in all, secret-looking paths skipped).
+                   The links are kept in <design>/.local.json, on this machine: never exported.
+                   specfit link <name> lists them; --remove PATH drops them (one branch with --branch).
   specfit skills install
                    copy the design-apply, design-chat and design-import skills into Claude
                    Code's skills folder (--claude, the default: ~/.claude/skills) or Codex's
                    (--codex: ~/.codex/skills). A different skill already there is kept unless
                    --force; links inside the skills folder are never followed.`;
 
-/** The repo path a person typed: ~ and relative paths written out, then checked to be a git work tree. */
-function repoArg(given: string): string {
+/** The repo path and branch a person typed: ~ and relative paths written out, then checked. */
+function linkArg(given: string, branch?: string): Link {
   try {
-    return checkRepoPath(resolve(expandTilde(given)));
+    return resolveLink(resolve(expandTilde(given)), branch);
   } catch (e) {
     if (e instanceof LinkError) die(e.message);
     throw e;
   }
 }
 
+/** Keeps `.local.json` out of git before it is first written (see ignoreChatLogs). */
+function ignoreLocal(home: string): void {
+  try {
+    ignoreChatLogs(home);
+  } catch (e) {
+    console.error(`specfit: could not write ${join(home, '.gitignore')}:`, e);
+  }
+}
+
 function linkCommand(argv: string[]): never {
   let name: string | undefined;
   let path: string | undefined;
+  let branch: string | undefined;
   let remove = false;
   let here = false;
-  for (const a of argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
     if (a === '-h' || a === '--help') {
       console.log(USAGE);
       process.exit(0);
     } else if (a === '--remove') remove = true;
     else if (a === '--here') here = true;
-    else if (a.startsWith('-')) die(`unknown option ${a}\n\n${USAGE}`);
+    else if (a === '--branch') {
+      branch = argv[++i];
+      if (!branch) die('--branch needs a branch name');
+    } else if (a.startsWith('-')) die(`unknown option ${a}\n\n${USAGE}`);
     else if (name === undefined) name = a.normalize('NFC');
     else if (path === undefined) path = a;
     else die(`one repo at a time\n\n${USAGE}`);
   }
   if (name === undefined) die(`which design?\n\n${USAGE}`);
-  if (remove && path !== undefined) die('--remove takes no path');
+  if (remove && path === undefined) die('--remove needs the path to drop');
+  if (path === undefined && branch !== undefined) die('--branch goes with a path');
   if (!isDesignName(name)) die(`"${name}" is not a design name: ${NAME_RULE}`);
   const home = homeFor(here);
   refuseUnmoved(migrate(home, here), name); // a design still in design/<name> comes up first
   const dir = join(home, name);
   if (!existsSync(join(dir, 'design.md'))) die(`no design called ${name} in ${tildePath(home)}`);
+  if (path === undefined) {
+    const { links, problem } = readLinksDetailed(dir);
+    if (problem) console.error(`The link file .local.json cannot be read as it is (${problem}).`);
+    console.log(links.length ? links.map(l => `${l.repo}  ${l.branch}`).join('\n') : `${name} is not linked to a repo.`);
+    process.exit(0);
+  }
+  if (liveHolder(dir)) die(`a round is running in ${name}; link or unlink when it ends`);
   if (remove) {
-    writeLink(dir, null);
-    console.log(`${name} is not linked to a repo.`);
-  } else if (path === undefined) {
-    const l = readLinkDetailed(dir);
-    if (l.problem) console.error(`The link file .local.json in ${tildePath(dir)} cannot be read (${l.problem}), so no repo is linked.`);
-    console.log(l.repo ?? `${name} is not linked to a repo.`);
+    const n = removeLinks(dir, resolve(expandTilde(path)), branch);
+    console.log(n ? `Removed ${n} link${n === 1 ? '' : 's'} from ${name}.` : `${name} had no such link.`);
   } else {
-    const repo = repoArg(path);
-    writeLink(dir, repo);
-    console.log(`${name} is linked to ${repo} (read only).`);
+    const link = linkArg(path, branch);
+    ignoreLocal(home);
+    console.log(addLink(dir, link) ? `${name} is linked to ${link.repo} on ${link.branch} (read only).` : `${name} was already linked to ${link.repo} on ${link.branch}.`);
   }
   process.exit(0);
 }
@@ -144,6 +164,7 @@ async function importCommand(argv: string[]): Promise<never> {
   let force = false;
   let here = false;
   let repoGiven: string | undefined;
+  let branch: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '-h' || a === '--help') {
@@ -152,6 +173,9 @@ async function importCommand(argv: string[]): Promise<never> {
     } else if (a === '--repo') {
       repoGiven = argv[++i];
       if (!repoGiven) die('--repo needs the path of a git repo');
+    } else if (a === '--branch') {
+      branch = argv[++i];
+      if (!branch) die('--branch needs a branch name');
     } else if (a === '--name') {
       name = argv[++i]?.normalize('NFC');
       if (!name) die('--name needs a design name');
@@ -164,7 +188,8 @@ async function importCommand(argv: string[]): Promise<never> {
   if (!file) die(`which file?\n\n${USAGE}`);
   const home = homeFor(here);
   refuseUnmoved(migrate(home, here), name);
-  const repo = repoGiven === undefined ? null : repoArg(repoGiven); // before anything is made
+  if (branch !== undefined && repoGiven === undefined) die('--branch goes with --repo');
+  const link = repoGiven === undefined ? null : linkArg(repoGiven, branch); // before anything is made
   const flag = here ? ' --here' : '';
   const t0 = performance.now();
   let prep: Prepared;
@@ -174,9 +199,10 @@ async function importCommand(argv: string[]): Promise<never> {
     die(e instanceof Error ? e.message : String(e));
   }
   const where = tildePath(join(prep.dir, 'design.md'));
-  if (repo !== null) {
-    writeLink(prep.dir, repo);
-    console.log(`Linked ${prep.name} to ${repo} (read only).`);
+  if (link !== null) {
+    ignoreLocal(home);
+    addLink(prep.dir, link);
+    console.log(`Linked ${prep.name} to ${link.repo} on ${link.branch} (read only).`);
   }
   console.log(`Converted ${basename(file)} into ${where} (v${prep.version}); the original is in ${tildePath(join(prep.dir, prep.source))}.`);
   console.log('The agent is adding the flow, sequence, ER and API…');

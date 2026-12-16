@@ -64,15 +64,15 @@ block or paragraph it belongs to, on its own line:
 
 ## Existing code
 
-When the prompt lists files under `repo/`, they are read-only copies of the repository this design lives in: its
-schema, migrations, routes or API description. Derive the ER and API from them where they cover what the document
+When the prompt lists files under `repo/`, they are read-only copies of files from the repositories this design describes (a folder
+named `<repo>@<branch>` when there are several): their schema, migrations, routes or API description. Derive the ER and API from them where they cover what the document
 describes, and mark every element you derived that way with the file it came from:
 
 - DBML: `[note: 'from: <path>']` on the table (`Table bookings [note: 'from: db/schema.sql'] {`) or the field.
 - OpenAPI: `x-from: <path>` on the operation.
 - Mermaid: `%% @from <path>` above the message (sequence), or `%% @from <node> <path>` (flow).
 
-`<path>` is the path after `repo/`, and it must be one of the files listed in the prompt. Elements the document asks
+`<path>` is the path after `repo/` (with the `<repo>@<branch>/` folder, when there is one), and it must be one of the files listed in the prompt. Elements the document asks
 for that the code does not have yet get no mark; with no files under `repo/`, mark nothing.
 
 ## The end of your reply

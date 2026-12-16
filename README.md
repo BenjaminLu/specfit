@@ -32,8 +32,8 @@ Run them from any folder. Designs live in `~/Specfit`; set `SPECFIT_HOME` to kee
 | --- | --- |
 | `specfit` | Opens the home page: every design, when it last changed and how many comments are open, with New and Import. |
 | `specfit <name>` | Opens `~/Specfit/<name>/design.md` in your browser, creating it from a one-line template if it is not there. `--port N` (default 4870), `--no-open`. Ctrl-C stops it. When the design is already open in another Specfit, it opens that one instead. |
-| `specfit import <file>` | Turns a `.md` or `.html` document into a design. `--name N`, else the document's first heading. `--force` replaces a design that already has blocks or open comments. `--repo PATH` links the design to a repo first (see below). |
-| `specfit link <name> [path]` | Links a design to a git repo on this machine, read-only. With no path it prints the current link; `--remove` drops it. A relative path or `~` is resolved from where you run it. |
+| `specfit import <file>` | Turns a `.md` or `.html` document into a design. `--name N`, else the document's first heading. `--force` replaces a design that already has blocks or open comments. `--repo PATH [--branch B]` links a repo and branch first (see below). |
+| `specfit link <name> [path]` | Links a design to a git repo and branch on this machine, read-only: `specfit link <name> <path> [--branch B]` adds one (the same repo and branch again changes nothing), `specfit link <name>` lists them, `specfit link <name> --remove <path> [--branch B]` removes one (without `--branch`, every branch of that path). A relative path or `~` is resolved from where you run it. Refused while a round is running in that design. |
 | `specfit export [name]` | Writes the exports to `~/Specfit/<name>/export/` and prints their paths. `--kind K` (repeatable), `--delta`, `--comments`. With no name it exports the only design, or lists them. |
 | `specfit skills install` | Copies Specfit's agent skills into Claude Code (`--claude`, the default) or Codex (`--codex`). `--force` replaces a different version. |
 
@@ -94,11 +94,11 @@ Or press Import on the home page and pick a file (the name is yours, or the docu
 
 Specfit converts the document to Markdown as it is and keeps the original in `~/Specfit/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open "To confirm" comment wherever the document does not say. Those are ordinary comments: answer them and apply, like any other.
 
-The agent also gets read-only copies of the repo files that describe the design's data and API: schemas, migrations, models, routes and OpenAPI files, tracked files only, at most 40 files and 400 KB. A file whose path contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is never copied, nor is a link that leads to such a file or out of the repo, or a file with another hard link. The repo is the one the design is linked to; with no link it is the git work tree the designs folder sits in (which `~/Specfit` does not, unless you made it one; `--here` does).
+The agent also gets read-only copies of the files that describe the design's data and API: schemas, migrations, models, routes and OpenAPI files, at most 40 files and 400 KB in all. A file whose path contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is never copied, nor is one that a link leads to. The files come from the repos the design is linked to, each at one branch; with no link they come from the tracked files of the git work tree the designs folder sits in (which `~/Specfit` does not, unless you made it one; `--here` does), as they are checked out.
 
-To link a design, run `specfit link booking ~/code/app`, pass `--repo ~/code/app` to `specfit import`, or fill in the repo field of Import on the home page (there the path must be absolute). The path must be a git work tree; a subfolder of one is fine, and then only what is tracked under it is read. The link is read-only: Specfit writes nothing in the repo, and the agent works on copies. It is used by import only, not by apply or chat. If the folder is gone when you import, the import goes on without it and says so.
+A repo is only reference context, and a spec may open out into several repos and branches, so a design keeps a small list of them. To link one, run `specfit link booking ~/code/app --branch feat/booking`, pass `--repo ~/code/app --branch feat/booking` to `specfit import`, or fill in the repo and branch fields of Import on the home page (there the path must be absolute). The path must be a git work tree; a subfolder of one is fine, and then only that subfolder is read. With no `--branch`, the branch checked out when you link is used; with a detached HEAD, or a branch that does not exist, you get an error. The same repo may be linked on two branches. What is read is each branch's latest commit, whatever is checked out: git is asked for the files directly, so no work tree is touched, a link inside the tree or a submodule is skipped, and the 40 files and 400 KB are shared evenly over the links. The link is read-only: Specfit writes nothing in a repo, and the agent works on copies. It is used by import only, not by apply or chat. If a repo or branch is gone when you import, the import says so in one line and still reads the others. The design page shows the links as `folder · branch`.
 
-The link is kept in `<home>/<name>/.local.json` on this machine: it is never exported, never in the handoff, never given to the agent, and `.gitignore` keeps it out of git.
+The links are kept in `<home>/<name>/.local.json` on this machine, as `{ "links": [{ "repo": "/path", "branch": "main" }] }`: never exported, never in the handoff, never given to the agent, and `.gitignore` keeps it out of git.
 
 Not yet: Word `.docx` and Confluence's `.doc` export. Paste their text instead.
 
@@ -131,7 +131,7 @@ Specfit writes only in your designs folder: `~/Specfit`, `$SPECFIT_HOME`, or wit
 | `<home>/<name>/export/` | The exports | your choice |
 | `<home>/<name>/specfit.json` | This design's agent settings; the page's model picker writes here | your choice |
 | `<home>/specfit.json` | Agent settings for every design; you write this one | your choice |
-| `<home>/<name>/.local.json` | The repo this design is linked to, on this machine only; never exported | ignored |
+| `<home>/<name>/.local.json` | The repos and branches this design is linked to, on this machine only; never exported | ignored |
 | `<home>/<name>/.chat/` | The chat, which stays on your machine | ignored |
 | `<home>/<name>/.round.lock` | Held while a round runs | ignored |
 | `<home>/<name>/.server.lock` | Held while Specfit has the design open, with its address | ignored |
@@ -200,7 +200,7 @@ Every field is optional. `<home>/<name>/specfit.json` overrides `<home>/specfit.
 | `agent.models` | What the page's model picker offers, as `{id, label, note}`. |
 | `agent.extraArgs` | Flags added after `command`, without replacing it. |
 | `agent.loginHint` | The login command to show when the CLI is not logged in. |
-| `lang` | `zh-TW` (the default), `zh-CN` or `en`: the language of the page, the agent's replies and the exports. With no `lang` written, the page follows your browser's language. The page's language menu (English, Traditional Chinese, Simplified Chinese) overrides it for that browser, and `?lang=en` on the address overrides both. |
+| `lang` | `zh-TW` (the default for the agent's replies and the exports), `zh-CN` or `en`: the language of the page, the agent's replies and the exports. With no `lang` written, the page follows your browser's language (English for any language but Chinese). The page's language menu (English, Traditional Chinese, Simplified Chinese) overrides it for that browser, and `?lang=en` on the address overrides both. |
 
 Refused in `extraArgs`, `modelFlag` and `model` (put it in `command` itself if you really mean it): `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--permission-mode bypassPermissions`, `Bash` in `--tools` or `--allowedTools`, and `--sandbox danger-full-access`. A flag that takes several values, such as `--tools`, cannot be the last one, where it would swallow a prompt passed as an argument.
 
