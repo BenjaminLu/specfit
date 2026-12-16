@@ -11,15 +11,16 @@
 // machine: nothing reads it but the page and the next prompt; never design.md, an
 // export or a handoff. 新對話 starts a new file; the newest file is the current one.
 
-import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cliName, collateralOf, DELETE_INTENT, editRound, roundRunning, skillText, type AgentConfig, type ApplyResult, type FailReason, type Lang, type RoundOpts, type Snapshot } from './agent.ts';
+import { cliName, collateralOf, DELETE_INTENT, editRound, nonceFor, roundRunning, skillText, type AgentConfig, type ApplyResult, type FailReason, type Lang, type RoundOpts, type Snapshot } from './agent.ts';
 import { checkDoc } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
 import type { DesignDoc } from './model.ts';
 import { atomicWrite, type DesignStore } from './store.ts';
+
+export { nonceFor };
 
 export const CHAT_DIR = '.chat';
 /** The page's views, as its URL hash names them. */
@@ -263,14 +264,6 @@ const flaggedOf = (start: Snapshot) =>
     .filter(i => !i.placeholderFor)
     .map(i => JSON.stringify({ target: i.target, issue: i.message.en }));
 
-/** A fence tag none of the round's text contains. */
-export function nonceFor(...texts: string[]): string {
-  const all = texts.join('\n');
-  for (;;) {
-    const n = randomBytes(8).toString('hex');
-    if (!all.includes(n)) return n;
-  }
-}
 
 /** The target strings in `reply` that resolve in `doc`, in the order they first appear. */
 export function linksIn(reply: string, doc: DesignDoc): string[] {
