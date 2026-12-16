@@ -256,6 +256,9 @@ function nameFor(home: string, md: string, filename: string): string {
   }
 }
 
+/** The name `prepareImport` would give a new design made from `input` in `home`. Throws ImportError for a file it cannot convert. */
+export const deriveName = (home: string, input: ImportInput): string => nameFor(home, toMarkdown(input.filename, input.bytes), input.filename);
+
 // ---------- source/ ----------
 
 /**

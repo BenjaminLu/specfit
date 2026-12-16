@@ -898,34 +898,56 @@ describe('specfit command', () => {
     expect(alive(child.pid!)).toBe(false);
   });
 
-  test('specfit with no name opens the only design', async () => {
+  const untilHome = async (o: { out: string }, ms = 8000) => {
+    const t0 = performance.now();
+    while (!/http:\/\/127\.0\.0\.1:\d+\/\s/.test(o.out) && performance.now() - t0 < ms) await Bun.sleep(20);
+    return /http:\/\/127\.0\.0\.1:(\d+)\//.exec(o.out)?.[0];
+  };
+
+  test('specfit with no name serves the home page, which lists every design', async () => {
+    mkdirSync(join(root, 'design', 'refunds'));
+    writeFileSync(join(root, 'design', 'refunds', 'design.md'), '# refunds\n');
     const child = cli(['--no-open', '--port', '0']);
     const o = collect(child);
-    const url = await untilUrl(o);
+    const url = await untilHome(o);
     expect(url).toBeDefined();
-    expect(o.out).toContain('coffee');
+    const list = (await (await fetch(`${url}api/designs`)).json()) as { designs: { name: string }[] };
+    expect(list.designs.map(d => d.name).sort()).toEqual(['coffee', 'refunds']);
     child.kill('SIGINT');
     expect(await exitsWithin(child, 5000)).toBe(0);
   });
 
-  test('specfit with no name and several designs lists them', async () => {
-    mkdirSync(join(root, 'design', 'refunds'));
-    writeFileSync(join(root, 'design', 'refunds', 'design.md'), '# refunds\n');
-    const child = cli(['--no-open']);
+  test('specfit with no name and no design opens an empty home and creates nothing', async () => {
+    rmSync(join(root, 'design'), { recursive: true });
+    const child = cli(['--no-open', '--port', '0']);
     const o = collect(child);
+    const url = await untilHome(o);
+    expect(url).toBeDefined();
+    expect(((await (await fetch(`${url}api/designs`)).json()) as { designs: unknown[] }).designs).toEqual([]);
+    expect(existsSync(join(root, 'design'))).toBe(false);
+    child.kill('SIGINT');
     expect(await exitsWithin(child, 5000)).toBe(0);
-    expect(o.out).toContain('coffee');
-    expect(o.out).toContain('refunds');
-    expect(o.out).not.toMatch(/http:\/\//);
   });
 
-  test('specfit with no name and no design says how to start one', async () => {
-    rmSync(join(root, 'design'), { recursive: true });
-    const child = cli(['--no-open']);
+  test('specfit moves designs an older build kept in <home>/design/<name> up one level, but not with --here', async () => {
+    const home = join(root, 'design');
+    mkdirSync(join(home, 'design'));
+    cpSync(join(home, 'coffee'), join(home, 'design', 'old'), { recursive: true });
+    rmSync(join(home, 'coffee'), { recursive: true });
+    const here = cli(['--here', '--no-open', '--port', '0'], root);
+    const oh = collect(here);
+    await untilHome(oh);
+    here.kill('SIGINT');
+    await exitsWithin(here, 5000);
+    // With --here the old nesting is left alone.
+    expect(existsSync(join(home, 'design', 'old', 'design.md'))).toBe(true);
+    const child = cli(['--no-open', '--port', '0']);
     const o = collect(child);
-    expect(await exitsWithin(child, 5000)).toBe(1);
-    expect(o.out).toContain('specfit <name>');
-    expect(existsSync(join(root, 'design'))).toBe(false);
+    await untilHome(o);
+    child.kill('SIGINT');
+    await exitsWithin(child, 5000);
+    expect(existsSync(join(home, 'old', 'design.md'))).toBe(true);
+    expect(o.out).toContain('Moved design/old');
   });
 
   test('specfit refuses a name that is not a plain directory name', async () => {

@@ -1,0 +1,173 @@
+// The home page, at /: every design in the designs folder, New and Import. Each design
+// opens at d/<name>/. The server owns every write; the page asks it and goes on to the
+// design it made.
+
+import { getLang, T, Tf } from './i18n.ts';
+import { langMenu, pickLang, wireLang } from './lang.ts';
+import { initTheme, themeButton, toggleTheme } from './theme.ts';
+import { $, esc, store } from './util.ts';
+
+interface DesignSummary {
+  name: string;
+  title: string;
+  version: number;
+  updated: string;
+  openComments: number;
+  error?: string;
+}
+interface Listing {
+  home: string;
+  lang: string;
+  designs: DesignSummary[];
+}
+
+const NOTE_KEY = 'sf-home-note';
+const pad = (n: number) => String(n).padStart(2, '0');
+/** Local time, minute precision, as the history shows it. */
+const when = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+const designUrl = (name: string) => `d/${encodeURIComponent(name)}/`;
+
+async function send<T>(path: string, body: BodyInit, json: boolean): Promise<T & { error?: string }> {
+  const r = await fetch(path, { method: 'POST', headers: json ? { 'content-type': 'application/json' } : {}, body });
+  const text = await r.text();
+  const j = (text ? JSON.parse(text) : {}) as T & { error?: string };
+  if (!r.ok) throw Object.assign(new Error(j.error ?? String(r.status)), { status: r.status });
+  return j;
+}
+
+/** What went wrong, in the page's language where the page knows the case. */
+function whyNot(e: unknown, name: string): string {
+  const status = (e as { status?: number }).status;
+  if (status === 409) return Tf('There is already a design called {name}.', '已經有一份叫 {name} 的設計了。', { name });
+  if (status === 400 && /not a design name/.test((e as Error).message)) {
+    return T('Use letters, digits, "-", "_" and ".", and do not start with ".".', '名稱只能用文字、數字、「-」、「_」和「.」，不能以「.」開頭。');
+  }
+  return (e as Error).message;
+}
+
+function row(d: DesignSummary): string {
+  if (d.error) {
+    return `<li class="hm-row bad"><span class="hm-main"><span class="hm-title">${esc(d.name)}</span><span class="hm-meta mono">${esc(d.error)}</span></span><span class="hm-tag bad">${esc(T('Cannot read', '讀不了'))}</span></li>`;
+  }
+  const open = d.openComments
+    ? `<span class="hm-tag open">${esc(Tf('{n} open', '{n} 則待處理', { n: d.openComments }))}</span>`
+    : `<span class="hm-tag">${esc(T('No open comments', '沒有待處理'))}</span>`;
+  return `<li><a class="hm-row" href="${esc(designUrl(d.name))}"><span class="hm-main"><span class="hm-title">${esc(d.title)}</span><span class="hm-meta mono">${esc(d.name)} · v${d.version} · ${esc(when(d.updated))}</span></span>${open}</a></li>`;
+}
+
+function render(root: HTMLElement, l: Listing): void {
+  const note = store.get(NOTE_KEY) !== 'off';
+  root.innerHTML = `<header class="top">
+  <div class="brand"><a class="wordmark" href="./"><span class="logo" aria-hidden="true"></span>Specfit</a></div>
+  <div class="status"></div>
+  <div class="actions">${langMenu(getLang())}${themeButton(esc(T('Light or dark', '切換深淺色')))}</div>
+</header>
+<main class="hm">
+  <div class="hm-head">
+    <h1>${esc(T('Designs', '設計'))}</h1>
+    <div class="hm-acts">
+      <button class="btn primary" id="btnNew">${esc(T('New', '新增'))}</button>
+      <button class="btn" id="btnImport">${esc(T('Import', '匯入'))}</button>
+    </div>
+  </div>
+  <div class="strip hm-note" id="note" role="note"${note ? '' : ' hidden'}>
+    <span>${esc(Tf('Your designs are in {home}. Nothing backs this folder up.', '設計都放在 {home}，這個資料夾沒有備份。', { home: l.home }))}</span>
+    <button class="btn sm" id="noteX" aria-label="${esc(T('Dismiss', '關閉'))}">✕</button>
+  </div>
+  <form class="hm-form" id="newForm" hidden>
+    <label class="hm-label" for="newName">${esc(T('Name of the new design', '新設計的名稱'))}</label>
+    <div class="hm-line"><input id="newName" class="hm-in mono" autocomplete="off" spellcheck="false" placeholder="coffee"><button class="btn primary" type="submit">${esc(T('Create', '建立'))}</button><button class="btn" type="button" data-cancel>${esc(T('Cancel', '取消'))}</button></div>
+    <div class="hm-err" id="newErr" role="alert"></div>
+  </form>
+  <form class="hm-form" id="impForm" hidden>
+    <label class="hm-label" for="impFile">${esc(T('A .md or .html document', '一份 .md 或 .html 文件'))}</label>
+    <div class="hm-line"><input id="impFile" class="hm-in" type="file" accept=".md,.markdown,.txt,.html,.htm"></div>
+    <label class="hm-label" for="impName">${esc(T('Name (optional: the document’s first heading by default)', '名稱（可不填，預設用文件的第一個標題）'))}</label>
+    <div class="hm-line"><input id="impName" class="hm-in mono" autocomplete="off" spellcheck="false"><button class="btn primary" type="submit">${esc(T('Import', '匯入'))}</button><button class="btn" type="button" data-cancel>${esc(T('Cancel', '取消'))}</button></div>
+    <div class="hm-err" id="impErr" role="alert"></div>
+  </form>
+  ${
+    l.designs.length
+      ? `<ul class="hm-list" id="list">${l.designs.map(row).join('')}</ul>`
+      : `<div class="hm-empty">${esc(T('No designs yet. Start one with New, or bring a document in with Import.', '還沒有設計。用「新增」開一份，或用「匯入」帶一份文件進來。'))}</div>`
+  }
+</main>`;
+}
+
+function wire(): void {
+  const form = (id: string) => $<HTMLFormElement>(`#${id}`);
+  const show = (which: 'newForm' | 'impForm' | null) => {
+    for (const id of ['newForm', 'impForm']) form(id).hidden = id !== which;
+    if (which) $<HTMLInputElement>(which === 'newForm' ? '#newName' : '#impFile').focus();
+  };
+  $('#btnNew').onclick = () => show('newForm');
+  $('#btnImport').onclick = () => show('impForm');
+  document.querySelectorAll<HTMLElement>('[data-cancel]').forEach(b => (b.onclick = () => show(null)));
+  $('#noteX').onclick = () => {
+    store.set(NOTE_KEY, 'off');
+    $('#note').hidden = true;
+  };
+  $('#btnTheme').onclick = toggleTheme;
+  wireLang();
+
+  const busy = (f: HTMLFormElement, on: boolean) => f.querySelectorAll('button,input').forEach(e => ((e as HTMLButtonElement).disabled = on));
+
+  form('newForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const name = $<HTMLInputElement>('#newName').value.trim().normalize('NFC');
+    $('#newErr').textContent = '';
+    busy(form('newForm'), true);
+    try {
+      const r = await send<{ name: string }>('api/designs', JSON.stringify({ name }), true);
+      location.href = designUrl(r.name);
+    } catch (e) {
+      $('#newErr').textContent = whyNot(e, name);
+      busy(form('newForm'), false);
+      $('#newName').focus();
+    }
+  };
+
+  form('impForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const file = $<HTMLInputElement>('#impFile').files?.[0];
+    const name = $<HTMLInputElement>('#impName').value.trim().normalize('NFC');
+    $('#impErr').textContent = '';
+    if (!file) {
+      $('#impErr').textContent = T('Choose a document to import.', '先選一份要匯入的文件。');
+      return;
+    }
+    const body = new FormData();
+    body.set('file', file);
+    if (name) body.set('name', name);
+    busy(form('impForm'), true);
+    try {
+      const r = await send<{ name: string }>('api/designs/import', body, false);
+      // The design opens on its import: the converted text now, the agent's blocks as they come.
+      location.href = designUrl(r.name);
+    } catch (e) {
+      $('#impErr').textContent = whyNot(e, name);
+      busy(form('impForm'), false);
+    }
+  };
+}
+
+async function boot(): Promise<void> {
+  initTheme();
+  const root = $('#home');
+  let l: Listing;
+  try {
+    l = (await (await fetch('api/designs')).json()) as Listing;
+  } catch (e) {
+    root.innerHTML = `<div class="empty-view"><b>Specfit</b>${esc((e as Error).message)}</div>`;
+    return;
+  }
+  pickLang(l.lang);
+  document.title = 'Specfit';
+  render(root, l);
+  wire();
+}
+
+void boot();

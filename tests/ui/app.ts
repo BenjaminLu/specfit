@@ -20,7 +20,7 @@ export interface App {
   external: string[];
 }
 
-async function serve(lang?: string, fixture?: 'empty'): Promise<{ child: ChildProcess; url: string; dir: string }> {
+async function serve(lang?: string, fixture?: 'empty' | 'home' | 'bare'): Promise<{ child: ChildProcess; url: string; dir: string }> {
   const child = spawn('bun', [join(here, 'serve.ts'), lang ?? '-', ...(fixture ? [fixture] : [])], { stdio: ['pipe', 'pipe', 'inherit'] });
   const line = await new Promise<string>((resolve, reject) => {
     createInterface({ input: child.stdout! }).once('line', resolve);
@@ -29,9 +29,9 @@ async function serve(lang?: string, fixture?: 'empty'): Promise<{ child: ChildPr
   return { child, ...(JSON.parse(line) as { url: string; dir: string }) };
 }
 
-export const test = base.extend<{ lang: string | undefined; fixture: 'empty' | undefined; app: App }>({
+export const test = base.extend<{ lang: string | undefined; fixture: 'empty' | 'home' | 'bare' | undefined; app: App }>({
   lang: [undefined, { option: true }],
-  /** `empty`: a design with only its title, as `specfit <new name>` makes it. */
+  /** `empty`: a design with only its title, as `specfit <new name>` makes it. `home`: the whole folder, `app.url` the home page. `bare`: a home that does not exist yet. */
   fixture: [undefined, { option: true }],
   app: async ({ page, context, lang, fixture }, use) => {
     const { child, url, dir } = await serve(lang, fixture);

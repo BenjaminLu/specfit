@@ -4,7 +4,7 @@
 
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
 const userHome = () => process.env.HOME || homedir();
 
@@ -20,6 +20,23 @@ export function designHome(opts: { here?: boolean; cwd: string; env: Record<stri
  * dot; and NFC, so two names that look the same are the same directory (`specfit` normalises what it is given).
  */
 export const isDesignName = (name: string) => /^[\p{L}\p{N}\p{M}_-][\p{L}\p{N}\p{M}_.-]*$/u.test(name) && name === name.normalize('NFC');
+
+/** What a design name may be, as a sentence for the person who typed one that is not. */
+export const NAME_RULE = 'use letters, digits, "-", "_" and ".", not starting with "."';
+
+/**
+ * `path` with every link in it resolved, also when the end of it does not exist yet: the
+ * nearest folder that exists is resolved and the rest put back. Two names for one home compare equal.
+ */
+export function realPath(path: string): string {
+  const p = resolve(path);
+  try {
+    return realpathSync(p);
+  } catch {
+    const up = dirname(p);
+    return up === p ? p : join(realPath(up), basename(p));
+  }
+}
 
 /**
  * `path`, absolute, with the user's home folder written `~`: what the page and messages

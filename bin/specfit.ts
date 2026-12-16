@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 // Designs are folders in ~/Specfit, in SPECFIT_HOME or, with --here, in ./design
 // (src/home.ts).
-// specfit [name]: opens that design in the browser. With no name it opens the only
-// design, or lists them. A missing design.md is created from a one-line template.
+// specfit [name]: opens that design in the browser, or with no name the home page that
+// lists them all. A missing design.md is created from a one-line template. A Specfit
+// already running for the same folder is reused, not started twice.
 // The process ends on Ctrl-C / SIGTERM, through process.exit.
 // specfit export [name]: writes the exports to the design's export/ and prints
 // their paths.
@@ -16,8 +17,9 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
-import { designHome, isDesignName, tildePath } from '../src/home.ts';
-import { DEFAULT_PORT, startServer } from '../src/server.ts';
+import { moveNested } from '../src/designs.ts';
+import { designHome, isDesignName, NAME_RULE, realPath, tildePath } from '../src/home.ts';
+import { DEFAULT_PORT, PORT_TRIES, startServer } from '../src/server.ts';
 import { takeRoundLock } from '../src/round-lock.ts';
 import { DesignStore } from '../src/store.ts';
 import { installSkills, skillsDir, SkillsInstallError, type SkillsAgent } from '../src/skills-install.ts';
@@ -31,7 +33,7 @@ Designs live in ~/Specfit, one folder each: ~/Specfit/<name>/design.md. Set SPEC
 keep them in another folder; --here uses design/ in the current folder instead.
 
   specfit <name>   open the design <name>, creating it if missing
-  specfit          open the only design, or list them
+  specfit          open the home page: every design, New and Import
   specfit export   write the design's export/: ${EXPORT_KINDS.join(', ')} (all by default);
                    --delta adds handoff-delta.md, the changes since the last handoff;
                    --comments adds design-with-comments.md
@@ -205,20 +207,20 @@ const opts = exporting ? { ...args([]), ...exportArgs(argv.slice(1)) } : { ...ar
 const home = homeFor(opts.here);
 const flag = opts.here ? ' --here' : '';
 let name = opts.name;
-if (name === undefined) {
+if (name === undefined && exporting) {
   const all = designs(home);
   if (!all.length) die(`no design in ${tildePath(home)} yet. Start one with: specfit <name>${flag}`);
   if (all.length > 1) {
-    console.log(`Designs in ${tildePath(home)}:\n${all.map(n => `  ${n}`).join('\n')}\n\n${exporting ? 'Export one with: specfit export <name>' : 'Open one with: specfit <name>'}${flag}`);
+    console.log(`Designs in ${tildePath(home)}:\n${all.map(n => `  ${n}`).join('\n')}\n\nExport one with: specfit export <name>${flag}`);
     process.exit(0);
   }
   name = all[0]!;
 }
-if (!isDesignName(name)) die(`"${name}" is not a design name: use letters, digits, "-", "_" and ".", not starting with "."`);
+if (name !== undefined && !isDesignName(name)) die(`"${name}" is not a design name: ${NAME_RULE}`);
 
-const dir = join(home, name);
-const mdPath = join(dir, 'design.md');
 if (exporting) {
+  const dir = join(home, name!);
+  const mdPath = join(dir, 'design.md');
   if (!existsSync(mdPath)) die(`no ${tildePath(mdPath)}`);
   // A round in another process (the page) would take these files for the agent's and fail.
   const lock = takeRoundLock(dir);
@@ -235,14 +237,45 @@ if (exporting) {
   process.exit(0);
 }
 
-if (!existsSync(mdPath)) {
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(mdPath, `# ${name}\n`);
-  console.log(`Created ${tildePath(mdPath)}`);
+if (name !== undefined) {
+  const mdPath = join(home, name, 'design.md');
+  if (!existsSync(mdPath)) {
+    mkdirSync(join(home, name), { recursive: true });
+    writeFileSync(mdPath, `# ${name}\n`);
+    console.log(`Created ${tildePath(mdPath)}`);
+  }
 }
 
+/** The address of a Specfit already serving this folder, from the first port on; null when there is none. */
+async function running(first: number): Promise<string | null> {
+  if (first === 0) return null;
+  const mine = realPath(home);
+  for (let p = first; p < first + PORT_TRIES && p <= 65535; p++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${p}/api/ping`, { signal: AbortSignal.timeout(1000) });
+      const j = (await r.json()) as { app?: string; home?: string };
+      if (j.app === 'specfit' && j.home === mine) return `http://127.0.0.1:${p}/`;
+    } catch {
+      // nothing there, or not Specfit
+    }
+  }
+  return null;
+}
+
+const base = await running(opts.port);
+if (base) {
+  const url = name === undefined ? base : `${base}d/${encodeURIComponent(name)}/`;
+  console.log(`Specfit is already running for ${tildePath(home)}: ${url}`);
+  if (opts.open) openBrowser(url);
+  process.exit(0);
+}
+
+if (!opts.here) {
+  // Designs an older build kept in <home>/design/<name> come up one level.
+  for (const moved of moveNested(home)) console.log(`Moved design/${moved} to ${tildePath(join(home, moved))}`);
+}
 const server = startServer({ home, name, port: opts.port, here: opts.here });
-console.log(`Specfit: ${name} at ${server.url}  (Ctrl-C to stop)`);
+console.log(`Specfit: ${name ?? tildePath(home)} at ${server.url}  (Ctrl-C to stop)`);
 if (opts.open) openBrowser(server.url);
 
 // `on`, not `once`: after a round, src/agent.ts's cleanup re-raises the signal when no

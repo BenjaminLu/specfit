@@ -51,7 +51,7 @@ describe('in a temp folder', () => {
       [['--here'], { SPECFIT_HOME: join(root, 'elsewhere') }, join(root, 'cwd', 'design'), join(root, 'cwd', 'design')],
     ];
     for (const [flags, env, home, shown] of places) {
-      const none = specfit([...flags, '--no-open'], env);
+      const none = specfit(['export', ...flags], env);
       expect(none.status).toBe(1);
       expect(none.stderr).toContain(`no design in ${shown} yet. Start one with: specfit <name>${flags.length ? ' --here' : ''}`);
       expect(existsSync(home)).toBe(false);

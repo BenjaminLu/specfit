@@ -30,7 +30,9 @@ import {
 } from './comment-mode.ts';
 import { curAgent, failureHTML, initChat, liveLine, loadChat, openChat, renderCtx, type RoundFailure } from './chat.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
-import { setLang, T, Tf } from './i18n.ts';
+import { getLang, T, Tf } from './i18n.ts';
+import { langMenu, pickLang, wireLang } from './lang.ts';
+import { initTheme, themeButton, toggleTheme } from './theme.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
 import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, noteText, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
@@ -57,7 +59,7 @@ function skeleton(d: DocView): string {
   return `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${['n', 'new', 'mod', 'bad'].map(marker).join('')}</defs></svg>
 <header class="top">
   <div class="brand">
-    <span class="wordmark"><span class="logo" aria-hidden="true"></span>Specfit</span>
+    <a class="wordmark" href="../../" title="${esc(T('All designs', '所有設計'))}"><span class="logo" aria-hidden="true"></span>Specfit</a>
     <span class="brand-sep" aria-hidden="true"></span>
     <div class="doc-id"><div class="title" id="docTitle">${esc(d.doc.title || d.name)}</div><div class="path">${esc(d.path)}</div></div>
   </div>
@@ -68,7 +70,8 @@ function skeleton(d: DocView): string {
     <button class="btn primary" id="btnApply" title="${esc(T('Hand the open comments to the agent (⇧A)', '把待套用的評論一次交給 agent（⇧A）'))}"><span class="bl">${T('Apply comments', '套用評論')}</span> <span class="count" id="applyCount"></span> <kbd>⇧A</kbd></button>
     <button class="btn" id="btnExport" title="${esc(T('Export (E)', '匯出（E）'))}">${T('Export', '匯出')} <kbd>E</kbd></button>
     <button class="btn icon" id="btnHelp" aria-label="${esc(T('Keys and how to', '快捷鍵與用法'))}" title="${esc(T('Keys and how to (?)', '快捷鍵與用法（?）'))}">?</button>
-    <button class="btn icon" id="btnTheme" aria-label="${esc(T('Light or dark', '切換深淺色'))}" title="${esc(T('Light or dark', '切換深淺色'))}"><span class="th th-l" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg></span><span class="th th-d" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg></span></button>
+    ${langMenu(getLang())}
+    ${themeButton(esc(T('Light or dark', '切換深淺色')))}
   </div>
 </header>
 <nav class="rail" id="rail" aria-label="${esc(T('Views', '視圖'))}"></nav>
@@ -942,18 +945,6 @@ function listen(): void {
   window.addEventListener('beforeunload', () => es?.close());
 }
 
-/* ================= theme ================= */
-
-function effectiveDark(): boolean {
-  const t = document.documentElement.dataset.theme;
-  return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-}
-
-function setTheme(t: 'light' | 'dark'): void {
-  document.documentElement.dataset.theme = t;
-  store.set('sf-theme', t);
-}
-
 /* ================= wiring ================= */
 
 function toggleHelp(force?: boolean): void {
@@ -1330,7 +1321,8 @@ function wire(): void {
     e.stopPropagation();
     toggleHelp();
   };
-  $('#btnTheme').onclick = () => setTheme(effectiveDark() ? 'light' : 'dark');
+  $('#btnTheme').onclick = toggleTheme;
+  wireLang();
   $('#coach').addEventListener('click', e => {
     if ((e.target as Element).closest('[data-coach-off]')) dismissCoach();
   });
@@ -1529,8 +1521,7 @@ function wire(): void {
 /* ================= boot ================= */
 
 async function boot(): Promise<void> {
-  const t = store.get('sf-theme');
-  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  initTheme();
   const root = $('#app');
   let d: DocView;
   try {
@@ -1539,7 +1530,7 @@ async function boot(): Promise<void> {
     root.innerHTML = `<div class="empty-view"><b>Specfit</b>${esc((e as Error).message)}</div>`;
     return;
   }
-  setLang(new URLSearchParams(location.search).get('lang') ?? d.config.lang);
+  pickLang(d.config.lang);
   S.data = d;
   root.innerHTML = skeleton(d);
   document.body.insertAdjacentHTML('beforeend', overlays());

@@ -86,23 +86,35 @@ function parseLayout(v: unknown): ErLayout {
 }
 
 const FONT_TYPE: Record<string, string> = { woff2: 'font/woff2', ttf: 'font/ttf' };
-/** A bundled font (ui/fonts); the route's pattern admits only plain file names in the two family folders. */
-async function fontFile(family: string, name: string, ext: string): Promise<Response> {
-  const f = Bun.file(join(UI_DIR, 'fonts', family, name));
-  if (!(await f.exists())) throw new HttpError(404, 'no such font');
-  return new Response(f, { headers: { 'content-type': FONT_TYPE[ext]!, 'cache-control': 'max-age=86400' } });
+/** The path of a bundled font (ui/fonts) the pattern admits: two family folders, plain file names. */
+export const FONT_PATH = /^\/fonts\/(geist|newsreader)\/([\w-]+\.(woff2|ttf))$/;
+/** A bundled font (ui/fonts) for a path FONT_PATH matched. */
+export async function fontFile(m: RegExpExecArray): Promise<Response> {
+  const f = Bun.file(join(UI_DIR, 'fonts', m[1]!, m[2]!));
+  if (!(await f.exists())) return fail(404, 'no such font');
+  return new Response(f, { headers: { 'content-type': FONT_TYPE[m[3]!]!, 'cache-control': 'max-age=86400' } });
 }
 
-let bundle: Promise<string> | undefined;
-/** ui/main.ts as one browser script. Built once per process. */
-function uiScript(): Promise<string> {
-  bundle ??= Bun.build({ entrypoints: [join(UI_DIR, 'main.ts')], target: 'browser', minify: true }).then(async r => {
-    if (!r.success) throw new Error(r.logs.map(l => String(l)).join('\n'));
-    return (await r.outputs[0]!.text()).replace(/<\/(script)/gi, '<\\/$1');
-  });
-  bundle.catch(() => (bundle = undefined));
-  return bundle;
+const bundles = new Map<string, Promise<string>>();
+/** A page's script: `ui/<entry>` as one browser script. Built once per process. */
+export function uiScript(entry = 'main.ts'): Promise<string> {
+  let b = bundles.get(entry);
+  if (!b) {
+    b = Bun.build({ entrypoints: [join(UI_DIR, entry)], target: 'browser', minify: true }).then(async r => {
+      if (!r.success) throw new Error(r.logs.map(l => String(l)).join('\n'));
+      return (await r.outputs[0]!.text()).replace(/<\/(script)/gi, '<\\/$1');
+    });
+    b.catch(() => bundles.delete(entry));
+    bundles.set(entry, b);
+  }
+  return b;
 }
+
+/** The stylesheet every page shares. */
+export const uiStyles = () => Bun.file(join(UI_DIR, 'styles.css')).text();
+
+/** HTML-safe text for a page's `<title>` or attribute. */
+export const escHtml = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export interface DesignApp {
   /** Answers a request for `path`, the part after `/d/<name>` (`/`, `/api/doc`). */
@@ -121,7 +133,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body, toJson), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
 export const fail = (status: number, error: string) => json({ error }, status);
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
@@ -197,16 +209,19 @@ function editProse(doc: DesignDoc, id: string, input: string): string {
 /** A design the page may import into: nothing structured in it yet (text alone is fine: an import that stopped early). */
 const importable = (doc: DesignDoc) => !doc.nodes.some(isBlock) && !doc.comments.length && !doc.questions.length;
 
-const IMPORT_STATUS: Record<ImportErrorCode, number> = { later: 415, unsupported: 415, tooLarge: 413, empty: 400, notFile: 400, busy: 409, name: 400, exists: 409 };
+export const IMPORT_STATUS: Record<ImportErrorCode, number> = { later: 415, unsupported: 415, tooLarge: 413, empty: 400, notFile: 400, busy: 409, name: 400, exists: 409 };
 
-/** The document in a POST /api/import body: its `file`, or pasted `text` (`format` html or markdown). Never a path. */
-async function importFormInput(req: Request): Promise<ImportInput> {
-  let form: FormData;
+/** The form of a POST /api/import body. */
+export async function importForm(req: Request): Promise<FormData> {
   try {
-    form = await req.formData();
+    return await req.formData();
   } catch {
     throw new HttpError(400, 'send the document as multipart/form-data: a file, or pasted text');
   }
+}
+
+/** The document in an import form: its `file`, or pasted `text` (`format` html or markdown). Never a path. */
+export async function importFormInput(form: FormData): Promise<ImportInput> {
   const file = form.get('file');
   if (file instanceof Blob && file.size) {
     return { filename: (file as File).name || 'upload', bytes: new Uint8Array(await file.arrayBuffer()) };
@@ -508,7 +523,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
 
   /** Imports a document into this (empty) design: stage 1 now, the agent stage as the round. See the file comment. */
   const startImport = async (req: Request) => {
-    const input = await importFormInput(req);
+    const input = await importFormInput(await importForm(req));
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; import when it is done`);
@@ -732,8 +747,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
   };
 
   const page = async () => {
-    const [js, css] = await Promise.all([uiScript(), Bun.file(join(UI_DIR, 'styles.css')).text()]);
-    const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    const [js, css] = await Promise.all([uiScript(), uiStyles()]);
+    const esc = escHtml;
     return new Response(
       `<!doctype html>\n<html lang="${esc(config().lang)}"><head><meta charset="utf-8">` +
         `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` +
@@ -746,7 +761,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
   type Handler = (req: Request, m: RegExpExecArray, srv: BunServer<undefined>) => Response | Promise<Response>;
   const routes: [RegExp, Partial<Record<string, Handler>>][] = [
     [/^\/$/, { GET: page }],
-    [/^\/fonts\/(geist|newsreader)\/([\w-]+\.(woff2|ttf))$/, { GET: (_, m) => fontFile(m[1]!, m[2]!, m[3]!) }],
+    [FONT_PATH, { GET: (_, m) => fontFile(m) }],
     [/^\/api\/doc$/, { GET: () => {
       const r = store.read();
       return json(view(r.md, r.version, store.history()));

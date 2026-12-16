@@ -56,10 +56,16 @@ test('a comment on the missing-operation placeholder is one plain token in desig
   expect(target).not.toMatch(/[%\s]/);
   await page.reload();
   await expect(page.locator('.pane.show .cdot')).toHaveCount(1);
-  const dot = (await page.locator('.pane.show .cdot').boundingBox())!;
-  const box = (await el(page, 'openapi:api#missing:GET:/classes/{id}/seats').boundingBox())!;
-  expect(dot.y + dot.height / 2).toBeGreaterThanOrEqual(box.y - 12);
-  expect(dot.y + dot.height / 2).toBeLessThanOrEqual(box.y + box.height);
+  // The dot is placed on the overlay once it has settled, so read its box until it lands on the element.
+  await expect
+    .poll(async () => {
+      const dot = await page.locator('.pane.show .cdot').boundingBox();
+      const box = await el(page, 'openapi:api#missing:GET:/classes/{id}/seats').boundingBox();
+      if (!dot || !box) return null;
+      const mid = dot.y + dot.height / 2;
+      return mid >= box.y - 12 && mid <= box.y + box.height;
+    })
+    .toBe(true);
 });
 
 test('the request body says the signature covers the compact JSON in the curl', async ({ page, app }) => {

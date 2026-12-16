@@ -1,0 +1,162 @@
+// The home page (spec §5.13): every design, New and Import, and the language and theme
+// that hold from one design to the next. Run: bunx playwright test tests/ui/home.spec.ts
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, useFake } from './app.ts';
+
+test.use({ fixture: 'home', lang: 'en' });
+
+test('lists every design with its open comments, opens one, and the mark comes back', async ({ page, app }) => {
+  await page.goto(app.url);
+  const rows = page.locator('.hm-row');
+  await expect(rows).toHaveCount(3);
+  const tea = page.locator('a.hm-row', { hasText: '紅茶研究' });
+  await expect(tea).toContainText('2 open');
+  await expect(tea).toContainText('tea · v1');
+  const coffee = page.locator('a.hm-row', { hasText: '咖啡手沖課程預約' });
+  await expect(coffee).toContainText('No open comments');
+  // Newest change first, and one that cannot be read last.
+  await expect(rows.first()).toContainText('紅茶研究');
+  await expect(rows.last()).toContainText('broken');
+  // A folder that cannot be read is listed, with why, and does not hide the rest.
+  const broken = page.locator('.hm-row.bad');
+  await expect(broken).toContainText('broken');
+  await expect(broken).toContainText('Cannot read');
+  await expect(broken.locator('a')).toHaveCount(0);
+  // The one line about the folder.
+  await expect(page.locator('#note')).toContainText(/Your designs are in .+\. Nothing backs this folder up\./);
+
+  await tea.click();
+  await expect(page).toHaveURL(/\/d\/tea\/$/);
+  await expect(page.locator('.pane.show .content')).not.toBeEmpty();
+  await page.locator('a.wordmark').click();
+  await expect(page).toHaveURL(app.url);
+  await expect(rows).toHaveCount(3);
+  expect(app.errors).toEqual([]);
+  expect(app.external).toEqual([]);
+});
+
+test('the note can be dismissed and stays dismissed', async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.locator('#noteX').click();
+  await expect(page.locator('#note')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('.hm-row').first()).toBeVisible();
+  await expect(page.locator('#note')).toBeHidden();
+});
+
+test('New: a taken name shows the error beside the field; a free one creates the design and opens it', async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.locator('#btnNew').click();
+  await page.locator('#newName').fill('tea');
+  await page.locator('#newForm [type=submit]').click();
+  await expect(page.locator('#newErr')).toContainText('There is already a design called tea');
+  await expect(page.locator('#newName')).toHaveValue('tea');
+  await page.locator('#newName').fill('.bad');
+  await page.locator('#newForm [type=submit]').click();
+  await expect(page.locator('#newErr')).toContainText('letters, digits');
+  await expect(page).toHaveURL(app.url);
+
+  await page.locator('#newName').fill('milk');
+  await page.locator('#newForm [type=submit]').click();
+  await expect(page).toHaveURL(/\/d\/milk\/$/);
+  await expect(page.locator('#docTitle')).toHaveText('milk');
+  expect(existsSync(join(app.dir, '..', 'milk', 'design.md'))).toBe(true);
+});
+
+test('Import: a refused document leaves nothing behind and the same name works next; a good one opens its import', async ({ page, app }) => {
+  useFake(app, 'import', { FAKE_STEP: '300' });
+  await page.goto(app.url);
+  await page.locator('#btnImport').click();
+  await page.locator('#impName').fill('prd');
+  await page.locator('#impFile').setInputFiles({ name: 'spec.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK') });
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page.locator('#impErr')).toContainText('Word files');
+  expect(existsSync(join(app.dir, '..', 'prd'))).toBe(false);
+
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page).toHaveURL(/\/d\/prd\/$/);
+  await expect(page.locator('.pane.show .content')).toContainText('A class holds 8.');
+  await expect(page.locator('#status .agent')).toHaveCount(0, { timeout: 20_000 });
+  expect(readdirSync(join(app.dir, '..', 'prd', 'source'))).toEqual(['spec.md']);
+});
+
+test('Import without a name takes it from the document', async ({ page, app }) => {
+  useFake(app, 'import', { FAKE_STEP: '300' });
+  await page.goto(app.url);
+  await page.locator('#btnImport').click();
+  await page.locator('#impFile').setInputFiles({ name: 'x.md', mimeType: 'text/markdown', buffer: Buffer.from('# Refund policy\n\ntext\n') });
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page).toHaveURL(/\/d\/Refund-policy\/$/);
+});
+
+test.describe('language and theme', () => {
+  test('the language chosen in a design holds on the home page, and back', async ({ page, app }) => {
+    await page.goto(`${app.url}d/coffee/`);
+    await expect(page.locator('#btnExport')).toContainText('Export');
+    await page.locator('#lang').selectOption('zh-TW');
+    await expect(page.locator('#btnExport')).toContainText('匯出');
+    await page.locator('a.wordmark').click();
+    await expect(page).toHaveURL(app.url);
+    await expect(page.locator('.hm-head h1')).toHaveText('設計');
+    await expect(page.locator('#note')).toContainText('設計都放在');
+    await page.locator('#lang').selectOption('zh-CN');
+    await expect(page.locator('#note')).toContainText('设计都放在');
+    await page.goto(`${app.url}d/tea/`);
+    await expect(page.locator('#btnExport')).toContainText('汇出');
+    // The choice is the browser's: no file was written for it.
+    expect(readFileSync(join(app.dir, '..', 'specfit.json'), 'utf8')).toBe('{"lang":"en"}');
+  });
+
+  test('?lang= comes before the saved choice, and the saved choice before specfit.json', async ({ page, app }) => {
+    await page.goto(app.url);
+    await expect(page.locator('.hm-head h1')).toHaveText('Designs');
+    await page.goto(`${app.url}?lang=zh-TW`);
+    await expect(page.locator('.hm-head h1')).toHaveText('設計');
+    await page.evaluate(() => localStorage.setItem('sf-lang', 'zh-CN'));
+    await page.goto(app.url);
+    await expect(page.locator('.hm-head h1')).toHaveText('设计');
+    await page.goto(`${app.url}?lang=en`);
+    await expect(page.locator('.hm-head h1')).toHaveText('Designs');
+  });
+
+  test('the theme chosen on one page holds on the other', async ({ page, app }) => {
+    await page.goto(app.url);
+    await page.locator('#btnTheme').click();
+    const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+    expect(['light', 'dark']).toContain(theme);
+    await page.goto(`${app.url}d/coffee/`);
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
+  });
+});
+
+test('no horizontal scroll at 390 px, in light or dark, with the forms open', async ({ page, app }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(app.url);
+    await page.locator('#btnImport').click();
+    await expect(page.locator('#impForm')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await page.goto(`${app.url}d/coffee/`);
+    await expect(page.locator('.pane.show .content')).not.toBeEmpty();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  }
+});
+
+test.describe('a home that does not exist yet', () => {
+  test.use({ fixture: 'bare' });
+
+  test('opens empty with New and Import, and nothing is made until a design is', async ({ page, app }) => {
+    await page.goto(`${app.url}?lang=en`);
+    await expect(page.locator('.hm-empty')).toContainText('No designs yet');
+    await expect(page.locator('#btnImport')).toBeVisible();
+    expect(existsSync(join(app.dir, '..'))).toBe(false);
+    await page.locator('#btnNew').click();
+    await page.locator('#newName').fill('first');
+    await page.locator('#newForm [type=submit]').click();
+    await expect(page).toHaveURL(/\/d\/first\/$/);
+    expect(existsSync(join(app.dir, '..', 'first', 'design.md'))).toBe(true);
+  });
+});
