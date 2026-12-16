@@ -63,10 +63,10 @@ export function labelsOf(doc: DesignDoc): Map<string, string> {
   return out;
 }
 
-const ORDER = { new: 0, mod: 1, del: 2 };
+const ORDER = { del: 0, new: 1, mod: 2 };
 
 /**
- * `changes` as lines, added first and removed last. `before`: the labels of the version they were made on, which
+ * `changes` as lines, removed first: what is gone is what a person would undo. `before`: the labels of the version they were made on, which
  * say whether a block is new or gone whole; without them every block's changes are listed by element.
  */
 export function foldChanges(changes: ChatChange[], before: Map<string, string> | null): ChangeRow[] {
@@ -118,6 +118,11 @@ export function foldChanges(changes: ChatChange[], before: Map<string, string> |
     if (owner === null) add(c.target, c);
     else {
       const t = `${block}#${owner}`;
+      // Removed from an element that stays: always a line of its own, never just "changed".
+      if (c.kind === 'del' && kinds.get(t) !== 'del') {
+        add(c.target, c);
+        continue;
+      }
       if (kinds.has(t)) parts.push([t, c]);
       else loose.set(t, [...(loose.get(t) ?? []), c]);
     }

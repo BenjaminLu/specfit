@@ -42,16 +42,24 @@ test('a block added or removed whole is one line', () => {
 });
 
 test('a renamed table is one added and one removed, with its fields and its relation under each', () => {
-  expect(rows(doc({}), doc({ table: 'orders' }))).toEqual(['new erd:core#orders 3', 'del erd:core#bookings 3']);
+  expect(rows(doc({}), doc({ table: 'orders' }))).toEqual(['del erd:core#bookings 3', 'new erd:core#orders 3']);
 });
 
 test('an edge goes with the step at its end, also when an id has a hyphen', () => {
-  expect(rows(doc({}), doc({ extra: 'x' }))).toEqual(['new flow:f#b-c 1', 'del flow:f#c 1']);
+  expect(rows(doc({}), doc({ extra: 'x' }))).toEqual(['del flow:f#c 1', 'new flow:f#b-c 1']);
 });
 
 test('one part of an element that stayed is named; several count under it', () => {
   expect(rows(doc({}), doc({ level: 'title text' }))).toEqual(['mod erd:core#classes.title 0']);
-  expect(rows(doc({}), doc({ level: 'name varchar' }))).toEqual(['mod erd:core#classes 2']);
+  expect(rows(doc({}), doc({ level: 'title varchar\n  a int\n  b int' }))).toEqual(['mod erd:core#classes 2']);
+});
+
+test('what is removed from an element that stays has its own line, first', () => {
+  expect(rows(doc({}), doc({ level: 'name varchar' }))).toEqual(['del erd:core#classes.title 0', 'new erd:core#classes.name 0']);
+  expect(rows(doc({ level: 'a int\n  b int' }), doc({ level: '' }))).toEqual(['del erd:core#classes.a 0', 'del erd:core#classes.b 0']);
+  const c = (target: string, kind: ChatChange['kind']): ChatChange => ({ target, kind, collateral: false });
+  const op = foldChanges([c('openapi:api#postBookings', 'mod'), c('openapi:api#postBookings@201', 'mod'), c('openapi:api#postBookings@409', 'del')], new Map([['openapi:api#postBookings', ''], ['openapi:api#postBookings@201', ''], ['openapi:api#postBookings@409', '']]));
+  expect(op.map(r => `${r.kind} ${r.target} ${r.parts}`)).toEqual(['del openapi:api#postBookings@409 0', 'mod openapi:api#postBookings 1']);
 });
 
 test('every element with an id has a label', () => {

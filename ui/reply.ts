@@ -74,7 +74,7 @@ export function replyHTML(text: string, links: string[]): string {
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (/^\s*```/.test(line)) {
+    if (/^\s*```[^`]*$/.test(line)) {
       flush();
       const from = ++i;
       while (i < lines.length && !/^\s*```\s*$/.test(lines[i]!)) i++;

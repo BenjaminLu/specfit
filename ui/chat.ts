@@ -15,7 +15,7 @@ import { replyHTML } from './reply.ts';
 import { KIND, renderSide, setSide, undo } from './side.ts';
 import { isWide, toggleWide } from './side-width.ts';
 import { api, counters, fullLabel, hooks, REG, S, SEEN, UI, VIEWS, viewName, viewOf, type ChatInfo, type DocView } from './state.ts';
-import { $, esc, isEnter, reduced, store, toast } from './util.ts';
+import { $, composing, esc, isEnter, reduced, store, toast } from './util.ts';
 
 /* ---------- the agent and its model ---------- */
 
@@ -543,7 +543,7 @@ export function initChat(): void {
     if (isEnter(e) && !e.shiftKey) {
       e.preventDefault();
       sendChat(input.value);
-    } else if (e.key === 'Escape' && !e.isComposing && !input.value && S.chat && !stopping()) {
+    } else if (e.key === 'Escape' && !composing(e) && !input.value && S.chat && !stopping()) {
       e.stopPropagation();
       void stopChat();
     }
