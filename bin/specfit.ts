@@ -18,7 +18,7 @@ import { DesignStore } from '../src/store.ts';
 
 const USAGE = `usage: specfit [name] [--port N] [--no-open]
        specfit export [name] [--kind K]... [--delta] [--comments]
-       specfit import <file> [--name N]
+       specfit import <file> [--name N] [--force]
 
   specfit <name>   open design/<name>/design.md, creating it if missing
   specfit          open the only design, or list them
@@ -27,20 +27,23 @@ const USAGE = `usage: specfit [name] [--port N] [--no-open]
                    --comments adds design-with-comments.md
   specfit import   turn a .md or .html document into design/<name>/design.md: the text as is,
                    then the agent adds the flow, sequence, ER and API and marks what it could
-                   not tell as 待確認. The name is --name, else the document's first heading.`;
+                   not tell as 待確認. The name is --name, else the document's first heading.
+                   --force replaces an existing design that has blocks or open comments.`;
 
 async function importCommand(argv: string[]): Promise<never> {
   let file: string | undefined;
   let name: string | undefined;
+  let force = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '-h' || a === '--help') {
       console.log(USAGE);
       process.exit(0);
     } else if (a === '--name') {
-      name = argv[++i];
+      name = argv[++i]?.normalize('NFC');
       if (!name) die('--name needs a design name');
-    } else if (a.startsWith('-')) die(`unknown option ${a}\n\n${USAGE}`);
+    } else if (a === '--force') force = true;
+    else if (a.startsWith('-')) die(`unknown option ${a}\n\n${USAGE}`);
     else if (file === undefined) file = a;
     else die(`one file at a time\n\n${USAGE}`);
   }
@@ -49,7 +52,7 @@ async function importCommand(argv: string[]): Promise<never> {
   const t0 = performance.now();
   let prep: Prepared;
   try {
-    prep = prepareImport(readSourceFile(resolve(file)), { root, name });
+    prep = prepareImport(readSourceFile(resolve(file)), { root, name, force });
   } catch (e) {
     die(e instanceof Error ? e.message : String(e));
   }
@@ -58,7 +61,12 @@ async function importCommand(argv: string[]): Promise<never> {
   console.log('The agent is adding the flow, sequence, ER and API…');
   let res: ImportResult;
   try {
-    res = await importStage(prep, { onLine: l => console.error(`  ${l.length > 200 ? `${l.slice(0, 200)}…` : l}`) });
+    res = await importStage(prep, {
+      onRepo: files => {
+        if (files.length) console.error(`Read-only copies of repo files given to the agent:\n${files.map(f => `  ${f.slice('repo/'.length)}`).join('\n')}`);
+      },
+      onLine: l => console.error(`  ${l.length > 200 ? `${l.slice(0, 200)}…` : l}`),
+    });
   } catch (e) {
     die(e instanceof Error ? e.message : String(e));
   }
@@ -89,7 +97,7 @@ function exportArgs(argv: string[]) {
       if (!isExportKind(k)) die(`--kind takes one of ${EXPORT_KINDS.join(', ')}`);
       kinds.push(k);
     } else if (a.startsWith('-')) die(`unknown option ${a}\n\n${USAGE}`);
-    else if (name === undefined) name = a;
+    else if (name === undefined) name = a.normalize('NFC');
     else die(`one design at a time\n\n${USAGE}`);
   }
   return { name, kinds: kinds.length ? kinds : [...EXPORT_KINDS], delta, comments };
@@ -109,7 +117,7 @@ function args(argv: string[]) {
       port = Number(argv[++i]);
       if (!Number.isInteger(port) || port < 0 || port > 65535) die('--port needs a port number');
     } else if (a.startsWith('-')) die(`unknown option ${a}\n\n${USAGE}`);
-    else if (name === undefined) name = a;
+    else if (name === undefined) name = a.normalize('NFC');
     else die(`one design at a time\n\n${USAGE}`);
   }
   return { name, port, open };

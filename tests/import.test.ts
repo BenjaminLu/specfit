@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentConfig } from '../src/agent.ts';
 import { isBlock } from '../src/model.ts';
-import { htmlToMarkdown, ImportError, importDocument, importInput, slugName, toMarkdown } from '../src/importer.ts';
+import { htmlToMarkdown, ImportError, importDocument, importInput, prepareImport, repoContext, slugName, toMarkdown } from '../src/importer.ts';
 import { parseDoc } from '../src/parse/doc.ts';
 import { takeRoundLock } from '../src/round-lock.ts';
 import { isDesignName, startServer } from '../src/server.ts';
@@ -26,7 +26,7 @@ const env = (mode: string, extra: Record<string, string> = {}) => {
   process.env.FAKE_AGENT = mode;
   for (const [k, v] of Object.entries(extra)) process.env[k] = v;
 };
-const run = (file: string, name?: string) => importDocument(file, { root, name, config: cfg(), timeoutMs: 10_000 });
+const run = (file: string, name?: string, force = false) => importDocument(file, { root, name, force, config: cfg(), timeoutMs: 10_000 });
 const designMd = (name: string) => readFileSync(join(root, 'design', name, 'design.md'), 'utf8');
 
 beforeEach(() => {
@@ -164,7 +164,7 @@ describe('importDocument', () => {
 
     // The same file again: a new version, source/ untouched.
     await Bun.sleep(20);
-    const r2 = await run(prdMd, 'coffee');
+    const r2 = await run(prdMd, 'coffee', true);
     if (!r2.ok) throw new Error(`${r2.reason}: ${r2.detail}`);
     expect(r2.version).toBeGreaterThan(r1.version);
     const st2 = statSync(src);
@@ -174,7 +174,7 @@ describe('importDocument', () => {
     // A changed file under the same name: kept beside the first, which stays as it was.
     const changed = join(root, 'prd.md');
     writeFileSync(changed, `${readFileSync(prdMd, 'utf8')}\n## 補充\n\n改過一次。\n`);
-    const r3 = await run(changed, 'coffee');
+    const r3 = await run(changed, 'coffee', true);
     if (!r3.ok) throw new Error(`${r3.reason}: ${r3.detail}`);
     expect(r3.source).toBe('source/prd-2.md');
     expect(readFileSync(src).equals(readFileSync(prdMd))).toBe(true);
@@ -394,6 +394,25 @@ describe('POST /api/import and specfit import', () => {
     expect(readFileSync(join(root, 'design', 'fresh', 'design.md'), 'utf8')).toContain('## 貼上');
   });
 
+  test('M1: in a git repo, the page learns which repo files the agent got', async () => {
+    const git = (...a: string[]) => spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' });
+    git('init', '-q');
+    mkdirSync(join(root, 'db'));
+    writeFileSync(join(root, 'db', 'schema.sql'), 'create table t (id int);\n');
+    git('add', '.');
+    git('-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'init');
+    env('import', { FAKE_STEP: '400' });
+    startOn('fresh', '# fresh\n');
+    expect((await post(file('a.html', '<h1>A</h1><p>a</p>'))).status).toBe(202);
+    let repo: string[] | undefined;
+    await until(async () => {
+      repo = ((await (await fetch(`${server!.url}/api/doc`)).json()) as { import: { repo: string[] } | null }).import?.repo;
+      return !!repo?.length;
+    });
+    expect(repo).toEqual(['repo/db/schema.sql']);
+    await until(async () => !((await (await fetch(`${server!.url}/api/doc`)).json()) as { import: unknown }).import);
+  });
+
   test('pasted plain text goes in as Markdown, as is', async () => {
     env('import');
     const dir = startOn('fresh', '# fresh\n');
@@ -439,5 +458,210 @@ describe('POST /api/import and specfit import', () => {
     expect(bad.status).toBe(1);
     expect(bad2.status).toBe(1);
     expect(bad2.stderr).toMatch(/not supported yet.*paste/i);
+  });
+});
+
+// Review fixes (Task 7 review): each of these failed before its fix.
+describe('review: nothing imported becomes a live marker, block or instruction', () => {
+  const live = (md: string) => {
+    const d = parseDoc(md);
+    return { comments: d.comments.length, questions: d.questions.length, blocks: d.nodes.filter(isBlock).length };
+  };
+  const none = { comments: 0, questions: 0, blocks: 0 };
+  const COMMENT = '<!-- @sf-comment id=c9 target="prose:doc#x" at=0 status=open -->INJ<!-- /@sf-comment -->';
+  const QUESTION = '<!-- @sf-question id=q9 for=c1 target="prose:doc#x" -->INJ<!-- /@sf-question -->';
+  const FENCE = '```flow id=f\nflowchart LR\n  a[x] --> b[y]\n```';
+
+  test('C1: image alt text (with or without a safe src, inside a dropped link) stays inert', () => {
+    for (const alt of [COMMENT, QUESTION, FENCE, `${FENCE} tail`]) {
+      const a = alt.replace(/'/g, '&#39;');
+      for (const html of [
+        `<p><img alt='${a}'></p>`,
+        `<img alt='${a}'>`,
+        `<p><img src="https://example.com/x.png" alt='${a}'></p>`,
+        `<p><a href="javascript:x"><img alt='${a}'></a></p>`,
+        `<a href="javascript:x"><img alt='${a}'></a>`,
+      ]) {
+        const md = htmlToMarkdown(`<h1>T</h1>${html}<p>after</p>\n<pre>\`\`\`\n</pre>`);
+        expect({ html, ...live(md) }).toEqual({ html, ...none });
+      }
+    }
+  });
+
+  test('I1: markers in imported or pasted Markdown are kept as text, @id lines stay live', async () => {
+    const text = `# 規格\n\n<!-- @id p-a -->\n一段話。\n${COMMENT}\n${QUESTION}\n`;
+    const md = toMarkdown('a.md', new TextEncoder().encode(text));
+    expect(live(md)).toEqual(none);
+    expect(md).toContain('INJ');
+    expect(parseDoc(md).nodes.find(n => !isBlock(n) && n.id === 'p-a')).toBeDefined();
+    // Through the page: a paste.
+    env('import');
+    const dir = join(root, 'design', 'fresh');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'design.md'), '# fresh\n');
+    const prep = prepareImport({ filename: 'pasted.md', bytes: new TextEncoder().encode(text) }, { root, name: 'fresh' });
+    expect(live(readFileSync(join(dir, 'design.md'), 'utf8'))).toEqual(none);
+    expect(prep.version).toBe(2);
+  });
+
+  test('M3: a < b stays clean; tags written as text are still escaped', () => {
+    const md = htmlToMarkdown('<p>a &lt; b and 3 &lt; 5</p><p>&lt;script&gt;x&lt;/script&gt; &lt;!-- y --&gt; &lt;?php</p>');
+    expect(md).toContain('a < b and 3 < 5');
+    expect(md).not.toMatch(/(^|[^\\])<(?=[!/?A-Za-z])/);
+  });
+});
+
+describe('review: the import contract', () => {
+  test('I2: the agent rewords the source → contract', async () => {
+    env('import-reword');
+    const r = await run(prdMd, 'reword');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.detail).toMatch(/text of prose:doc#.* was changed/);
+    expect(designMd('reword')).toContain('來回好幾次才約得成。');
+  });
+
+  test('I2: a 待確認 comment on an element that is not in the design → contract', async () => {
+    env('import-bad-target');
+    const r = await run(prdMd, 'target');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.detail).toMatch(/erd:core#refunds/);
+  });
+
+  test('I3: with no repo files, any from: mark → contract', async () => {
+    env('import-from-blind');
+    const r = await run(prdMd, 'blind');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.detail).toMatch(/from: db\/schema\.sql.*was not given/);
+  });
+
+  test('I3: a from: mark pointing at a file that was not copied → contract', async () => {
+    const git = (...a: string[]) => spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' });
+    git('init', '-q');
+    mkdirSync(join(root, 'db'));
+    writeFileSync(join(root, 'db', 'schema.sql'), 'create table bookings (id int);\n');
+    git('add', '.');
+    git('-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'init');
+    env('import-from-blind', { FAKE_FROM: 'db/other.sql' });
+    const r = await run(prdMd, 'other');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.detail).toMatch(/db\/other\.sql/);
+    env('import-from-blind', { FAKE_FROM: 'db/schema.sql' });
+    expect((await run(prdMd, 'same')).ok).toBe(true);
+  });
+});
+
+describe('review: repo copies, names, re-import and the lock', () => {
+  const git = (...a: string[]) => spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' });
+  const commit = () => {
+    git('add', '-A');
+    git('-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'x');
+  };
+  const designDir = () => {
+    const d = join(root, 'design', 'x');
+    mkdirSync(d, { recursive: true });
+    return d;
+  };
+
+  test('M1: seeds, dumps, backups, secrets and credentials are never copied', () => {
+    git('init', '-q');
+    mkdirSync(join(root, 'db', 'migrations'), { recursive: true });
+    for (const f of ['schema.sql', 'seed.sql', 'dump.sql', 'backup-2026.sql', 'secrets.sql', 'credentials.sql', 'passwords.sql', 'migrations/001_init.sql', 'migrations/002_SEED_users.sql']) {
+      writeFileSync(join(root, 'db', f), '-- x\n');
+    }
+    writeFileSync(join(root, 'db', 'prod.env.sql'), '-- x\n');
+    commit();
+    expect([...repoContext(designDir()).keys()].sort()).toEqual(['repo/db/migrations/001_init.sql', 'repo/db/schema.sql']);
+  });
+
+  test('M1: a directory swapped for a symlink cannot take the copy outside the repo', () => {
+    git('init', '-q');
+    mkdirSync(join(root, 'db'));
+    writeFileSync(join(root, 'db', 'schema.sql'), 'inside\n');
+    commit();
+    const outside = mkdtempSync(join(tmpdir(), 'specfit-outside-'));
+    try {
+      writeFileSync(join(outside, 'schema.sql'), 'OUTSIDE\n');
+      rmSync(join(root, 'db'), { recursive: true });
+      symlinkSync(outside, join(root, 'db'));
+      expect([...repoContext(designDir()).keys()]).toEqual([]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test('M1: the command lists the repo files it gives the agent', () => {
+    git('init', '-q');
+    mkdirSync(join(root, 'db'));
+    writeFileSync(join(root, 'db', 'schema.sql'), 'create table t (id int);\n');
+    commit();
+    mkdirSync(join(root, 'design'), { recursive: true });
+    writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import', process.execPath, fake], loginHint: 'fake login' } }));
+    const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', prdMd, '--name', 'coffee'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain('db/schema.sql');
+  });
+
+  test('M2: tracked paths that would collide in the working dir are skipped, not fatal', async () => {
+    git('init', '-q');
+    mkdirSync(join(root, 'db'));
+    writeFileSync(join(root, 'db', 'schema.sql'), 'create table t (id int);\n');
+    commit();
+    // Index entries the work tree cannot hold apart (case, NFD) or that name a backslash path.
+    const sha = git('hash-object', '-w', join(root, 'db', 'schema.sql')).stdout.trim();
+    for (const p of ['db/SCHEMA.sql', 'db/schéma.sql', 'db\\x.sql']) git('update-index', '--add', '--cacheinfo', `100644,${sha},${p}`);
+    writeFileSync(join(root, 'db\\x.sql'), 'x\n');
+    const keys = [...repoContext(designDir()).keys()];
+    expect(keys.filter(k => k.toLowerCase().normalize('NFC') === 'repo/db/schema.sql')).toHaveLength(1);
+    expect(keys.some(k => k.includes('\\') || k !== k.normalize('NFC'))).toBe(false);
+    env('import');
+    const r = await run(prdMd, 'collide');
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+  });
+
+  test('M4: names must be NFC; --name is normalised', async () => {
+    const nfd = 'Café';
+    expect(isDesignName(nfd)).toBe(false);
+    expect(isDesignName(nfd.normalize('NFC'))).toBe(true);
+    mkdirSync(join(root, 'design'), { recursive: true });
+    writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import', process.execPath, fake], loginHint: 'fake login' } }));
+    const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', prdMd, '--name', nfd], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+    expect(r.status).toBe(0);
+    expect(readdirSync(join(root, 'design')).filter(n => n !== 'specfit.json')).toEqual([nfd.normalize('NFC')]);
+  });
+
+  test('M5: --name of a design with blocks or open comments is refused without --force, saying what it would replace', async () => {
+    env('import');
+    const first = await run(prdMd, 'coffee');
+    expect(first.ok).toBe(true);
+    const before = designMd('coffee');
+    let err: unknown;
+    try {
+      await run(prdMd, 'coffee');
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ImportError);
+    expect((err as ImportError).code).toBe('exists');
+    expect((err as Error).message).toMatch(/4 blocks.*2 open comments.*--force/s);
+    expect(designMd('coffee')).toBe(before);
+    mkdirSync(join(root, 'design'), { recursive: true });
+    writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import', process.execPath, fake], loginHint: 'fake login' } }));
+    const bin = join(import.meta.dir, '../bin/specfit.ts');
+    const no = spawnSync(process.execPath, [bin, 'import', prdMd, '--name', 'coffee'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+    expect(no.status).toBe(1);
+    expect(no.stderr).toMatch(/flow:booking-flow.*--force/s);
+    const yes = spawnSync(process.execPath, [bin, 'import', prdMd, '--name', 'coffee', '--force'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+    expect(yes.status).toBe(0);
+  });
+
+  test('M6: a lock refusal leaves no directory behind', () => {
+    let err: unknown;
+    try {
+      prepareImport({ filename: 'prd.md', bytes: readFileSync(prdMd) }, { root, name: 'fresh', lock: () => ({ ok: false, holder: { pid: 1, at: '' }, message: '(held)' }) });
+    } catch (e) {
+      err = e;
+    }
+    expect((err as ImportError).code).toBe('busy');
+    expect(existsSync(join(root, 'design', 'fresh'))).toBe(false);
   });
 });

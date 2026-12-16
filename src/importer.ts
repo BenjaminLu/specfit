@@ -21,8 +21,8 @@
 // refused for now with a hint to paste the text instead.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { basename, extname, join, relative } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, extname, join, relative, sep } from 'node:path';
 import TurndownService from 'turndown';
 import {
   importRound,
@@ -58,7 +58,7 @@ const HTML_TYPES = ['.html', '.htm'];
 const LATER_TYPES = ['.docx', '.doc'];
 export const IMPORT_TYPES = [...MARKDOWN_TYPES, ...HTML_TYPES];
 
-export type ImportErrorCode = 'later' | 'unsupported' | 'tooLarge' | 'empty' | 'notFile' | 'busy' | 'name';
+export type ImportErrorCode = 'later' | 'unsupported' | 'tooLarge' | 'empty' | 'notFile' | 'busy' | 'name' | 'exists';
 
 /** Why a document was not imported; nothing was written. */
 export class ImportError extends Error {
@@ -94,7 +94,6 @@ function safeUrl(raw: string | null): string | null {
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
-const escAlt = (s: string) => s.replace(/([[\]\\])/g, '\\$1');
 
 interface DomNode {
   nodeName: string;
@@ -121,16 +120,17 @@ function turndown(): TurndownService {
   const td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-', emDelimiter: '*', hr: '---' });
   // Nothing that runs, loads or styles: its text is dropped with it.
   td.remove(['script', 'style', 'noscript', 'template', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'head', 'title', 'link', 'meta', 'base', 'svg', 'math', 'canvas', 'audio', 'video', 'source', 'track', 'input', 'select', 'textarea', 'button'] as TurndownService.Filter);
-  // Text that would read as HTML or a Specfit marker (`<!-- @sf-comment`) stays text.
+  // Text that would read as HTML or a Specfit marker (`<!-- @sf-comment`) stays text; `a < b` stays as it is.
   const escape = td.escape.bind(td);
-  td.escape = (s: string) => escape(s).replace(/</g, '\\<');
+  td.escape = (s: string) => escape(s).replace(/<(?=[!/?A-Za-z])/g, '\\<');
   td.addRule('image', {
     filter: 'img',
     replacement: (_c, node) => {
       const el = node as unknown as DomNode;
-      const alt = oneLine(el.getAttribute?.('alt') ?? '');
+      // Alt text is text: escaped like any other, so it cannot open a marker, a fence or a link.
+      const alt = td.escape(oneLine(el.getAttribute?.('alt') ?? ''));
       const src = safeUrl(el.getAttribute?.('src') ?? null);
-      return src ? `![${escAlt(alt)}](${src})` : escAlt(alt);
+      return src ? `![${alt}](${src})` : alt;
     },
   });
   td.addRule('link', {
@@ -196,11 +196,22 @@ function decodeHtml(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes);
 }
 
-/** The document as Markdown: `.md` as is (a BOM aside), `.html` through turndown. Throws ImportError for other types. */
+/**
+ * Comment and question markers in an imported document are the document's text, never
+ * live markers: Apply would hand a planted open comment to the agent as the captain's.
+ * A line that starts one gets `\<`, so it reads the same and parses as a paragraph.
+ * `<!-- @id … -->` lines stay as they are.
+ */
+export const inertMarkers = (md: string) => md.replace(/^<!-- @sf-/gm, '\\<!-- @sf-');
+
+/**
+ * The document as Markdown: `.md` as is (a BOM aside, and its comment markers made
+ * inert), `.html` through turndown. Throws ImportError for other types.
+ */
 export function toMarkdown(filename: string, bytes: Uint8Array): string {
   const type = checkType(filename);
   if (bytes.length > MAX_IMPORT_BYTES) throw new ImportError(`${basename(filename)} is larger than 2 MB`, 'tooLarge');
-  const md = type === 'markdown' ? new TextDecoder().decode(bytes) : htmlToMarkdown(decodeHtml(bytes));
+  const md = inertMarkers(type === 'markdown' ? new TextDecoder().decode(bytes) : htmlToMarkdown(decodeHtml(bytes)));
   if (!md.trim()) throw new ImportError(`${basename(filename)} has no text to import`, 'empty');
   if (Buffer.byteLength(md) > MAX_WORKING_BYTES) throw new ImportError(`${basename(filename)} is longer than ${MAX_WORKING_BYTES / 1024} KB as Markdown`, 'tooLarge');
   return md;
@@ -319,24 +330,48 @@ export function readSourceFile(path: string): ImportInput {
   return { filename: basename(path), bytes };
 }
 
+/** What importing over an existing design would replace: its blocks and open comments; null when it has neither. */
+function wouldReplace(mdPath: string, name: string, file: string): string | null {
+  const doc = parseDoc(readFileSync(mdPath, 'utf8'));
+  const blocks = doc.nodes.filter(isBlock).map(b => `${b.kind}:${b.id}`);
+  const open = doc.comments.filter(c => c.status === 'open');
+  if (!blocks.length && !open.length) return null;
+  return [
+    `design/${name} has ${blocks.length} blocks${blocks.length ? ` (${blocks.join(', ')})` : ''} and ${open.length} open comments${open.length ? ` (${open.map(c => c.id).join(', ')})` : ''}.`,
+    `Importing ${basename(file)} would replace them with the document's text (the current version stays in the history; undo brings it back).`,
+    'Add --force to replace them, or import into a new design with --name <new name>.',
+  ].join('\n');
+}
+
 /**
  * Stage 1: converts the document, keeps the original in source/ and writes the
  * Markdown (with ids) as a version of design/<name>/design.md: the first one of a new
  * design, the next one of an existing design. With `name`, the design is that one;
- * without, a new one named after the document's first heading. Takes the design's
- * round lock while it writes, so it never writes under a running round.
+ * without, a new one named after the document's first heading. An existing design
+ * with blocks or open comments is replaced only with `force`. Takes the design's
+ * round lock (`lock`, for tests) before it writes anything, so it never writes under
+ * a running round; a directory it made for a refused or failed import is removed.
  */
-export function prepareImport(input: ImportInput, opts: { root: string; name?: string }): Prepared {
+export function prepareImport(input: ImportInput, opts: { root: string; name?: string; force?: boolean; lock?: typeof takeRoundLock }): Prepared {
   const md = toMarkdown(input.filename, input.bytes);
-  if (opts.name !== undefined && !isDesignName(opts.name)) throw new ImportError(`"${opts.name}" is not a design name: use letters, digits, "-", "_" and ".", not starting with "."`, 'name');
-  const name = opts.name ?? nameFor(opts.root, md, input.filename);
+  const given = opts.name?.normalize('NFC');
+  if (given !== undefined && !isDesignName(given)) throw new ImportError(`"${given}" is not a design name: use letters, digits, "-", "_" and ".", not starting with "."`, 'name');
+  const name = given ?? nameFor(opts.root, md, input.filename);
   const dir = join(opts.root, 'design', name);
   const busy = (detail: string) => new ImportError(`a round is running in design/${name} ${detail}; import when it ends`, 'busy');
   if (roundRunning(dir)) throw busy('(in this Specfit)');
-  mkdirSync(dir, { recursive: true });
-  const lock = takeRoundLock(dir);
-  if (!lock.ok) throw busy(lock.message);
+  const made = !existsSync(dir);
+  if (made) mkdirSync(dir, { recursive: true });
+  const lock = (opts.lock ?? takeRoundLock)(dir);
+  if (!lock.ok) {
+    if (made) rmSync(dir, { recursive: true, force: true });
+    throw busy(lock.message);
+  }
+  let done = false;
   try {
+    const mdPath0 = join(dir, 'design.md');
+    const replace = !opts.force && existsSync(mdPath0) ? wouldReplace(mdPath0, name, input.filename) : null;
+    if (replace) throw new ImportError(replace, 'exists');
     const source = saveSource(dir, input.filename, input.bytes);
     const text = serializeDoc(assignIds(parseDoc(md)).doc);
     const mdPath = join(dir, 'design.md');
@@ -347,9 +382,11 @@ export function prepareImport(input: ImportInput, opts: { root: string; name?: s
     } else {
       version = new DesignStore(dir).writeMd(text, `import ${basename(source)} · text`);
     }
+    done = true;
     return { name, dir, source, version };
   } finally {
     lock.release();
+    if (made && !done) rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -357,13 +394,15 @@ export function prepareImport(input: ImportInput, opts: { root: string; name?: s
 
 const CODE = /\.(ts|tsx|js|mjs|cjs|py|rb|go|java|kt|rs|php|cs|ex|exs|scala|sql)$/i;
 const SKIP = /(^|\/)(node_modules|vendor|dist|build|\.[^/]+)\/|(\.|_)(test|spec)\.|(^|\/)__tests__\//i;
+/** Never copied, whatever the folder: data and secrets are not the schema. */
+const DENY = /seed|dump|backup|secret|credential|password|\.env/i;
 const MAX_REPO_FILES = 40;
 const MAX_REPO_FILE = 100 * 1024;
 const MAX_REPO_BYTES = 400 * 1024;
 
 /** How much a repo file tells about the ER and API: 3 a schema or API description, 2 models and migrations, 1 routes. */
 function repoRank(p: string): number {
-  if (SKIP.test(p)) return 0;
+  if (SKIP.test(p) || DENY.test(p)) return 0;
   if (/(^|\/)(openapi|swagger)[^/]*\.(ya?ml|json)$/i.test(p) || /\.(sql|prisma|dbml)$/i.test(p) || /(^|\/)schema\.(rb|graphql|gql)$/i.test(p)) return 3;
   if (CODE.test(p) && /(^|\/)(migrations?|migrate|db|schemas?|models?|entities|entity)\//i.test(p)) return 2;
   if (CODE.test(p) && (/(^|\/)(routes?|routers?|controllers?|handlers?|api|endpoints?)\//i.test(p) || /(^|\/)(routes?|router|controllers?|handlers?)\.[a-z]+$/i.test(p))) return 1;
@@ -391,17 +430,30 @@ export function repoContext(designDir: string): Map<string, Uint8Array> {
     .filter(x => x.rank > 0)
     .sort((a, b) => b.rank - a.rank || (a.p < b.p ? -1 : 1));
   let total = 0;
+  // Paths the working dir could not hold apart (case or Unicode normalisation on this disk), or that it would refuse.
+  const taken = new Set<string>();
+  const dirs = new Set<string>();
   for (const { p } of paths) {
     if (out.size >= MAX_REPO_FILES) break;
+    const segs = p.split('/');
+    if (p.includes('\\') || p !== p.normalize('NFC') || segs.some(x => !x || x === '.' || x === '..')) continue;
+    const key = p.toLowerCase();
+    const prefixes = segs.slice(0, -1).map((_, i) => segs.slice(0, i + 1).join('/').toLowerCase());
+    if (taken.has(key) || dirs.has(key) || prefixes.some(d => taken.has(d))) continue;
     let bytes: Buffer | null;
     try {
-      bytes = readRegularFile(join(root, p), MAX_REPO_FILE, p);
+      // A directory along the path swapped for a symlink must not take the read outside the repo.
+      const real = realpathSync(join(root, p));
+      if (!real.startsWith(root + sep)) continue;
+      bytes = readRegularFile(real, MAX_REPO_FILE, p);
     } catch {
       continue;
     }
     if (!bytes || total + bytes.length > MAX_REPO_BYTES) continue;
     out.set(`repo/${p}`, bytes);
     total += bytes.length;
+    taken.add(key);
+    for (const d of prefixes) dirs.add(d);
   }
   return out;
 }
@@ -461,6 +513,10 @@ export interface ImportOpts extends RoundOpts {
   config?: AgentConfig;
   /** Whether the agent gets the repo's schema and routes (default: when the design is in a git repo). */
   repo?: boolean;
+  /** Replace an existing design's blocks and open comments (see prepareImport). */
+  force?: boolean;
+  /** The repo files given to the agent (as `repo/<path>`), before it starts: the captain sees what it reads. */
+  onRepo?(files: string[]): void;
   onStart?(workPath: string): void;
 }
 
@@ -470,6 +526,7 @@ export async function importStage(prep: Prepared, opts: Omit<ImportOpts, 'root' 
   const config = opts.config ?? loadConfig(prep.dir);
   const files = opts.repo === false ? new Map<string, Uint8Array>() : repoContext(prep.dir);
   const repo = [...files.keys()];
+  opts.onRepo?.(repo);
   const file = basename(prep.source);
   const skillBytes = Buffer.byteLength(skillText('design-import'));
   const r = await importRound(store, config, {

@@ -807,7 +807,7 @@ export async function importRound(
       },
       check: (w, end) => {
         work = w;
-        return importProblems(w, end);
+        return importProblems(w, end, new Set(opts.files?.keys() ?? []));
       },
       finish: end => numberNewComments(work!, end, opts.firstComment),
     },
@@ -830,8 +830,31 @@ function newComments(work: DesignDoc, end: DesignDoc): { added: Comment[]; missi
   return { added, missing: [...pool.values()].flat() };
 }
 
-function importProblems(work: DesignDoc, end: DesignDoc): string[] {
+/** The paths a design's blocks say they were derived from: DBML `from:` notes, `x-from`, Mermaid `%% @from`. */
+export function fromMarks(doc: DesignDoc): string[] {
+  const out: string[] = [];
+  const all = (raw: string, re: RegExp) => {
+    for (const m of raw.matchAll(re)) out.push(m[1]!.replace(/^\.\//, '').replace(/^repo\//, ''));
+  };
+  for (const b of doc.nodes.filter(isBlock)) {
+    if (b.kind === 'erd') all(b.raw, /\bfrom:\s*([^\s'"\],]+)/g);
+    else if (b.kind === 'openapi') all(b.raw, /^\s*x-from:\s*['"]?([^\s'"#]+)/gm);
+    else if (b.kind === 'flow') all(b.raw, /^\s*%%\s*@from\s+\S+\s+(\S+)/gm);
+    else all(b.raw, /^\s*%%\s*@from\s+(\S+)/gm);
+  }
+  return out;
+}
+
+/** `given`: the repo files the agent got, as `repo/<path>`; a new `from:` mark must name one of them. */
+function importProblems(work: DesignDoc, end: DesignDoc, given: Set<string>): string[] {
   const problems = idProblems(work, end, []);
+  // The imported text is the source: kept word for word, under the same ids.
+  const endProse = new Map(end.nodes.flatMap(n => (!isBlock(n) && n.id ? [[n.id, n.text] as const] : [])));
+  for (const n of work.nodes) {
+    if (isBlock(n) || !n.id || !endProse.has(n.id)) continue;
+    if (endProse.get(n.id) !== n.text) problems.push(`the text of prose:doc#${n.id} was changed; keep the imported text as it is`);
+  }
+  const targets = targetsOf(end);
   const { added, missing } = newComments(work, end);
   for (const c of missing) problems.push(`comment ${c.id} was changed or removed`);
   for (const c of added) {
@@ -839,6 +862,16 @@ function importProblems(work: DesignDoc, end: DesignDoc): string[] {
     if (c.status !== 'open') problems.push(`${what} must have status=open`);
     if (!PENDING_RE.test(c.text)) problems.push(`${what} must start with 待確認：`);
     if (!c.target.length) problems.push(`${what} has no target`);
+    for (const t of c.target) if (!targets.has(t)) problems.push(`${what} points at ${t}, which is not in the design`);
+  }
+  const marked = new Map<string, number>();
+  for (const p of fromMarks(work)) marked.set(p, (marked.get(p) ?? 0) + 1);
+  for (const p of fromMarks(end)) {
+    if (marked.get(p)) {
+      marked.set(p, marked.get(p)! - 1);
+      continue;
+    }
+    if (!given.has(`repo/${p}`)) problems.push(`from: ${p} names a file that was not given to the agent (${given.size ? `given: ${[...given].map(g => g.slice(5)).join(', ')}` : 'no repo files were given'})`);
   }
   const qkey = (q: Question) => `${q.id}|${q.for}|${q.text}`;
   const endQ = new Set(end.questions.map(qkey));

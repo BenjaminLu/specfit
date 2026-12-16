@@ -514,7 +514,10 @@ function renderTop(): void {
       ? T(`The agent is applying ${S.round.ids.length} comment${S.round.ids.length === 1 ? '' : 's'}…`, `agent 正在套用 ${S.round.ids.length} 則評論…`)
       : Tf('The agent is drawing {f} as diagrams…', 'agent 正在把 {f} 畫成圖…', { f: S.imp!.file.replace(/^source\//, '') });
     showLine(run.lines.at(-1) ?? T('Starting…', '啟動中…'), false);
-    $('#agentQ').textContent = S.round && openN ? T(`+${openN} for the next round`, `+${openN} 排進下一輪`) : '';
+    const q = $('#agentQ');
+    const repo = S.imp?.repo ?? [];
+    q.textContent = S.round ? (openN ? T(`+${openN} for the next round`, `+${openN} 排進下一輪`) : '') : repo.length ? Tf('reads {n} code files', '參考 {n} 個程式檔', { n: repo.length }) : '';
+    q.title = S.round ? '' : repo.map(f => f.replace(/^repo\//, '')).join('\n');
     return;
   }
   const ni = issueCount(d);
@@ -905,7 +908,7 @@ function listen(): void {
       clearTimeout(t);
       onChatError(d);
     });
-    on<{ file: string; at: string }>('import:start', d => beginImport({ file: d.file, at: d.at, lines: S.imp?.lines ?? [] }));
+    on<{ file: string; repo: string[]; at: string }>('import:start', d => beginImport({ file: d.file, repo: d.repo, at: d.at, lines: S.imp?.lines ?? [] }));
     on<{ line: string }>('import:line', d => {
       if (!S.imp) return;
       S.imp.lines = [...S.imp.lines, d.line].slice(-40);

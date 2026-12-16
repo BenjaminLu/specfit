@@ -258,6 +258,17 @@ switch (mode) {
     // Rewrites the converted text: a heading loses its id line.
     write(`${read().replace(/<!-- @id [^>]+ -->\n(## )/, '$1')}\n${IMPORT_BLOCKS}`);
     break;
+  case 'import-reword':
+    // "Fixes" the source: a paragraph of the imported text is reworded.
+    write(`${read().replace('來回好幾次才約得成。', '來回很多次才約得成。')}\n${IMPORT_BLOCKS}`);
+    break;
+  case 'import-bad-target':
+    write(`${read()}\n${IMPORT_BLOCKS.replace('target="erd:core#bookings"', 'target="erd:core#refunds"')}`);
+    break;
+  case 'import-from-blind':
+    // Marks a table as derived from a file, whatever it was given.
+    write(`${read()}\n${IMPORT_BLOCKS.replace('Table bookings {', `Table bookings [note: 'from: ${process.env.FAKE_FROM ?? 'db/schema.sql'}'] {`)}`);
+    break;
   case 'import-nothing':
     console.log('Nothing to add.');
     break;

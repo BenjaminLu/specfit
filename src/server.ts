@@ -107,8 +107,11 @@ function uiScript(): Promise<string> {
   return bundle;
 }
 
-/** A design name is one plain path segment: letters (CJK too), digits, `_`, `.` and `-`; no separators, no leading dot. */
-export const isDesignName = (name: string) => /^[\p{L}\p{N}\p{M}_-][\p{L}\p{N}\p{M}_.-]*$/u.test(name);
+/**
+ * A design name is one plain path segment: letters (CJK too), digits, `_`, `.` and `-`; no separators, no leading
+ * dot; and NFC, so two names that look the same are the same directory (`specfit` normalises what it is given).
+ */
+export const isDesignName = (name: string) => /^[\p{L}\p{N}\p{M}_-][\p{L}\p{N}\p{M}_.-]*$/u.test(name) && name === name.normalize('NFC');
 
 export interface SpecfitServer {
   url: string;
@@ -199,7 +202,7 @@ function editProse(doc: DesignDoc, id: string, input: string): string {
 /** A design the page may import into: nothing structured in it yet (text alone is fine: an import that stopped early). */
 const importable = (doc: DesignDoc) => !doc.nodes.some(isBlock) && !doc.comments.length && !doc.questions.length;
 
-const IMPORT_STATUS: Record<ImportErrorCode, number> = { later: 415, unsupported: 415, tooLarge: 413, empty: 400, notFile: 400, busy: 409, name: 400 };
+const IMPORT_STATUS: Record<ImportErrorCode, number> = { later: 415, unsupported: 415, tooLarge: 413, empty: 400, notFile: 400, busy: 409, name: 400, exists: 409 };
 
 /** The document in a POST /api/import body: its `file`, or pasted `text` (`format` html or markdown). Never a path. */
 async function importFormInput(req: Request): Promise<ImportInput> {
@@ -255,8 +258,9 @@ export function startServer(opts: { root: string; name: string; port?: number })
   // The round in progress, if any: an apply round, a chat message or an import's agent stage.
   interface Round {
     kind: 'apply' | 'chat' | 'import';
-    /** The imported document, as kept in source/. */
+    /** The imported document, as kept in source/, and the repo files the agent got (`repo/<path>`). */
     file?: string;
+    repo?: string[];
     /** The chat message: its text, selected element, view and conversation. */
     msg?: { text: string; target?: string; view: string; conversation: string };
     ids: string[];
@@ -271,7 +275,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
   let round: Round | null = null;
   const roundState = () => (round?.kind === 'apply' ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
   const chatState = () => (round?.kind === 'chat' ? { ...round.msg!, known: [...round.known], at: round.at, lines: round.lines } : null);
-  const importState = () => (round?.kind === 'import' ? { file: round.file!, at: round.at, lines: round.lines } : null);
+  const importState = () => (round?.kind === 'import' ? { file: round.file!, repo: round.repo ?? [], at: round.at, lines: round.lines } : null);
   const doing = () => (round?.kind === 'chat' ? 'working on a chat message' : round?.kind === 'import' ? 'importing a document' : 'applying comments');
   const notDuringRound = (what: string) => {
     if (round) throw new HttpError(409, `the agent is ${doing()}; ${what} when the round ends`);
@@ -525,8 +529,9 @@ export function startServer(opts: { root: string; name: string; port?: number })
     importStage(prep, {
       config: cfg,
       signal: r.stop.signal,
+      onRepo: files => (r.repo = files),
       onStart: work => {
-        broadcast('import:start', { file: prep.source, at: r.at });
+        broadcast('import:start', { file: prep.source, repo: r.repo ?? [], at: r.at });
         watchWorkingCopy(r, work);
       },
       onLine: l => {

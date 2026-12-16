@@ -22,7 +22,8 @@ Edit only the file named on the "File to edit" line. It is in the current direct
 other file, here or anywhere else. Do not run commands and do not fetch anything. Make your edits with targeted
 replacements or insertions, and stop.
 
-- Keep every heading and paragraph, and every `<!-- @id … -->` line above one, exactly as it is. Add blocks after the
+- Keep every heading and paragraph, and every `<!-- @id … -->` line above one, exactly as it is: do not reword, fix
+  or reformat the imported text, even where it is wrong or contradicts itself (ask with 待確認 instead). Add blocks after the
   paragraph they illustrate; when nothing fits, add them at the end under a `## 設計` heading (or the captain's language).
 - Leave every `@sf-comment` and `@sf-question` marker that is already in the file exactly as it is.
 
@@ -55,7 +56,7 @@ block or paragraph it belongs to, on its own line:
 
 - The text starts with `待確認：` (`待确认：` when the captain's language is Simplified Chinese, `To confirm: ` when it is
   English), followed by one short question in the captain's language, named in the prompt.
-- `target` is the closest element, written `<kind>:<blockId>#<elementId>`: `prose:doc#<id>` for a heading or paragraph
+- `target` is the closest element, and it must exist in the file when you are done, written `<kind>:<blockId>#<elementId>`: `prose:doc#<id>` for a heading or paragraph
   (its `<!-- @id -->`), `flow:<block>#<node>`, `sequence:<block>#<id>`, `erd:<block>#<table>` or
   `#<table>.<field>`, `openapi:<block>#<operationId>` or `#<operationId>@<status>`.
 - Number them `c1`, `c2`, … in order; Specfit renumbers them and sets the time.
@@ -71,7 +72,8 @@ describes, and mark every element you derived that way with the file it came fro
 - OpenAPI: `x-from: <path>` on the operation.
 - Mermaid: `%% @from <path>` above the message (sequence), or `%% @from <node> <path>` (flow).
 
-`<path>` is the path after `repo/`. Elements the document asks for that the code does not have yet get no mark.
+`<path>` is the path after `repo/`, and it must be one of the files listed in the prompt. Elements the document asks
+for that the code does not have yet get no mark; with no files under `repo/`, mark nothing.
 
 ## The end of your reply
 

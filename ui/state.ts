@@ -50,6 +50,8 @@ export interface DocView {
 /** An import's agent stage: the document (as kept in source/), when it started, the agent's output so far. */
 export interface ImportRound {
   file: string;
+  /** The repo files the agent got, as `repo/<path>` (read-only copies). */
+  repo?: string[];
   at: string;
   lines: string[];
 }
