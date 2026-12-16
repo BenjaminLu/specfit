@@ -1,6 +1,6 @@
 // Prose: design.md as a document, with each diagram block as a chip that jumps to
 // its view. Ported from the prototype's renderProse. A heading or paragraph can be
-// edited in place (double-click); main.ts wires that to POST /api/prose/:id.
+// edited in place (double-click); main.ts wires that to POST api/prose/:id.
 
 import { isBlock, type Block, type SeqItem } from '../../src/model.ts';
 import { T } from '../i18n.ts';
@@ -27,7 +27,7 @@ function summary(b: Block): string {
 
 /**
  * The import panel of a design with nothing structured in it yet: drop or choose a
- * .md / .html file, or paste the text. main.ts wires it to POST /api/import.
+ * .md / .html file, or paste the text. main.ts wires it to POST api/import.
  */
 function importPanel(): string {
   return `<section class="import-zone" id="importZone" aria-label="${esc(T('Import a document', '匯入文件'))}">

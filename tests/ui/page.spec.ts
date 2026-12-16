@@ -270,9 +270,9 @@ test.describe('zh-CN', () => {
   });
 
   test('zh-CN converts the words around design names, never the names', async ({ page, app }) => {
-    await fetch(`${app.url}/api/comments`, {
+    await fetch(`${app.url}api/comments`, {
       method: 'POST',
-      headers: { origin: app.url, 'content-type': 'application/json' },
+      headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' },
       body: JSON.stringify({ target: ['sequence:booking#m1', 'flow:user-booking#submit'], text: '兩處一起改' }),
     });
     await open(page, app, 'sequence');

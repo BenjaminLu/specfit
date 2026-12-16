@@ -1,5 +1,5 @@
 // Apply comments through the agent CLI, on the page. Every round runs tests/fake-agent.ts
-// (configured in design/specfit.json); the real Claude Code never runs here.
+// (configured in the shared specfit.json); the real Claude Code never runs here.
 // Run: bunx playwright test tests/ui/apply.spec.ts
 import type { Page } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { type App, doc, el, expect, open, test, useFake } from './app.ts';
 /** Adds a comment the way the page does (same origin), without clicking. */
 async function seed(page: Page, target: string, text: string) {
   const r = await page.evaluate(
-    async ([target, text]) => (await fetch('/api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target, text }) })).status,
+    async ([target, text]) => (await fetch('api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target, text }) })).status,
     [target, text] as const,
   );
   expect(r).toBe(201);
@@ -167,7 +167,7 @@ test('a second ⇧A while a round runs starts nothing: the server says busy and 
   await seedTwo(page, app);
   await page.keyboard.press('Shift+A');
   await expect(strip(page)).toBeVisible();
-  const status = await page.evaluate(async () => (await fetch('/api/apply', { method: 'POST' })).status);
+  const status = await page.evaluate(async () => (await fetch('api/apply', { method: 'POST' })).status);
   expect(status).toBe(409);
   await page.keyboard.press('Shift+A');
   await expect(page.locator('.toast').last()).toContainText('這一輪還在跑');

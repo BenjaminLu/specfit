@@ -1,845 +1,72 @@
-// The local server for one design: JSON routes over DesignStore, a file watcher that
-// turns any change to design.md into an SSE `doc` event, and the page.
+// The local server: every design in the designs folder, each under /d/<name>/ on one
+// origin, so what the browser remembers (the theme) holds across designs.
 //
-// Local only: it binds 127.0.0.1, answers only requests addressed to the loopback
-// host (so a DNS-rebinding page cannot read it), and every write must come from the
-// server's own origin. The watcher compares design.md's hash with the last one it
-// announced, so a write the server made itself fires one event, not two, and a hand
-// edit becomes a "manual edit" version through DesignStore.read().
+// Local only: it binds 127.0.0.1, answers only requests addressed to the loopback host
+// (so a DNS-rebinding page cannot read it), and every write must come from the server's
+// own origin. Both checks come before any routing, so they cover every route.
 //
-// The page is ui/main.ts bundled by Bun.build on the first request, with
-// ui/styles.css inlined. The ER layout lives in .layout.json beside design.md and
-// never in the design itself.
-//
-// POST /api/apply starts one apply round (src/agent.ts) and answers 202 at once; a
-// second one while it runs is 409 busy. The round streams over SSE: `apply:start`
-// (its comment ids), `apply:line` (the agent's output), `apply:preview` (the working
-// copy as it changes, settled and throttled, never one that newly fails to parse),
-// then `apply:done` or `apply:error`. The agent only ever writes its working copy in
-// `.apply/`, which the watcher never reads, so the round makes exactly one version:
-// its final commit. While it runs, comments can still be added (they wait for the
-// next round); edits that would change what the round started from (undo, redo, a
-// prose edit, editing or deleting one of its comments) are refused 409.
-//
-// POST /api/chat sends one chat message (src/chat.ts) the same way: 202, then
-// `chat:start`, `chat:line`, `chat:preview`, then `chat:done` or `chat:error`. Chat
-// and apply share the one round: either is 409 busy while the other runs, and an
-// apply round goes into the conversation too. PUT /api/config picks the agent and its
-// model; any change to a specfit.json, from there or by hand, goes out as `config`.
-//
-// GET /api/export/:kind gives one export's text (src/export); POST /api/export/write
-// writes them to design/<name>/export/ and records the handoff version.
-//
-// POST /api/import (multipart: a `file`, or pasted `text` with `format` html|markdown)
-// imports a document into this design while it is still empty (no block, no comment):
-// the converted text is written at once as a version (src/importer.ts), and the answer
-// is 202. The design-import agent stage then runs as the one round, like apply and
-// chat: `import:start`, `import:line`, `import:preview`, then `import:done` or
-// `import:error`. The page sends the file's content; the server never reads a path it
-// is given.
+// A design is opened (src/design-app.ts) on the first request for it and stays open
+// until the server stops. The name in the address is checked before it is used as a
+// path, and only a folder that already holds a design.md is opened: no address makes one.
 
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Server as BunServer } from 'bun';
-import { applyRound, cliName, defaultConfig, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, type AgentConfig, type ApplyResult } from './agent.ts';
-import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
-import { checkDoc, relatedOf } from './check.ts';
-import { groupChanges } from './export/changes.ts';
-import { EXPORT_KINDS, ExportPathError, exportText, isExportKind, writeExports } from './export/index.ts';
-import { diffDocs } from './diff.ts';
-import { targetsOf } from './ids.ts';
-import { isBlock, type DesignDoc, type Prose } from './model.ts';
-import { parseDoc, serializeDoc } from './parse/doc.ts';
-import { ImportError, importStage, prepareImport, type ImportErrorCode, type ImportInput } from './importer.ts';
-import { atomicWrite, DesignStore, StaleError, type VersionEntry } from './store.ts';
-
-export { groupChanges, type ChangeGroup } from './export/changes.ts';
+import { fail, startDesign, type DesignApp } from './design-app.ts';
+import { isDesignName, tildePath } from './home.ts';
 
 export const DEFAULT_PORT = 4870;
 const PORT_TRIES = 20;
-const DEBOUNCE_MS = 80;
-/** A change is taken once two reads this far apart agree, so a half-written file is not recorded. */
-const SETTLE_MS = 50;
-/** The working copy is read this often during a round; a preview goes out once two reads agree, so at most ~3 a second. */
-const PREVIEW_POLL_MS = 300;
-const MAX_LINE = 400;
-const KEEP_LINES = 40;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const HOST = '127.0.0.1';
-const UI_DIR = join(import.meta.dir, '..', 'ui');
-
-/** blockId → table → top-left corner, as the page saved it. */
-export type ErLayout = Record<string, Record<string, { x: number; y: number }>>;
-
-function parseLayout(v: unknown): ErLayout {
-  const bad = () => new HttpError(400, 'layout must map block ids to tables to {x, y} numbers');
-  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad();
-  const out: ErLayout = {};
-  for (const [block, tables] of Object.entries(v)) {
-    if (!tables || typeof tables !== 'object' || Array.isArray(tables)) throw bad();
-    out[block] = {};
-    for (const [table, p] of Object.entries(tables as Record<string, unknown>)) {
-      const { x, y } = (p ?? {}) as { x?: unknown; y?: unknown };
-      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw bad();
-      out[block]![table] = { x: Math.round(x), y: Math.round(y) };
-    }
-  }
-  return out;
-}
-
-const FONT_TYPE: Record<string, string> = { woff2: 'font/woff2', ttf: 'font/ttf' };
-/** A bundled font (ui/fonts); the route's pattern admits only plain file names in the two family folders. */
-async function fontFile(family: string, name: string, ext: string): Promise<Response> {
-  const f = Bun.file(join(UI_DIR, 'fonts', family, name));
-  if (!(await f.exists())) throw new HttpError(404, 'no such font');
-  return new Response(f, { headers: { 'content-type': FONT_TYPE[ext]!, 'cache-control': 'max-age=86400' } });
-}
-
-let bundle: Promise<string> | undefined;
-/** ui/main.ts as one browser script. Built once per process. */
-function uiScript(): Promise<string> {
-  bundle ??= Bun.build({ entrypoints: [join(UI_DIR, 'main.ts')], target: 'browser', minify: true }).then(async r => {
-    if (!r.success) throw new Error(r.logs.map(l => String(l)).join('\n'));
-    return (await r.outputs[0]!.text()).replace(/<\/(script)/gi, '<\\/$1');
-  });
-  bundle.catch(() => (bundle = undefined));
-  return bundle;
-}
-
-/**
- * A design name is one plain path segment: letters (CJK too), digits, `_`, `.` and `-`; no separators, no leading
- * dot; and NFC, so two names that look the same are the same directory (`specfit` normalises what it is given).
- */
-export const isDesignName = (name: string) => /^[\p{L}\p{N}\p{M}_-][\p{L}\p{N}\p{M}_.-]*$/u.test(name) && name === name.normalize('NFC');
 
 export interface SpecfitServer {
+  /** Ends in `/d/<name>/` when it was started for one design. */
   url: string;
   stop(): Promise<void>;
 }
 
-const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+const designPath = (name: string) => `/d/${encodeURIComponent(name)}/`;
 
-// DesignDoc carries Sets (fromCode) and the diff is a Map; JSON has neither.
-const toJson = (_: string, v: unknown) => (v instanceof Set ? [...v] : v instanceof Map ? Object.fromEntries(v) : v);
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body, toJson), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
-const fail = (status: number, error: string) => json({ error }, status);
-
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-async function body(req: Request): Promise<Record<string, unknown>> {
-  let b: unknown;
+/** The design named by a path segment, or null when it names none. */
+function designName(segment: string): string | null {
   try {
-    b = await req.json();
+    const name = decodeURIComponent(segment);
+    return isDesignName(name) ? name : null;
   } catch {
-    throw new HttpError(400, 'body is not JSON');
-  }
-  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'body is not a JSON object');
-  return b as Record<string, unknown>;
-}
-
-const nonEmptyText = (v: unknown, field: string): string => {
-  if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `${field} must be a non-empty string`);
-  return v;
-};
-
-/** A path segment, decoded; a malformed escape (`%zz`) names nothing here, so 404. */
-function segment(raw: string): string {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    throw new HttpError(404, 'not found');
+    return null; // a malformed escape (`%zz`)
   }
 }
 
-/** A target is one token of the marker's space-separated, double-quoted `target` attribute. */
-function targets(v: unknown): string[] {
-  const list = typeof v === 'string' ? [v] : v;
-  if (!Array.isArray(list) || !list.every(t => typeof t === 'string' && /^[^\s"]+$/.test(t))) {
-    throw new HttpError(400, 'target must be a target string or a list of them');
-  }
-  return list as string[];
-}
-
-/** The doc with prose `id`'s text replaced, or an HttpError when that would change anything else. */
-function editProse(doc: DesignDoc, id: string, input: string): string {
-  const i = doc.parts.findIndex(p => p.type === 'node' && !isBlock(p.node) && p.node.id === id);
-  if (!id || i < 0) throw new HttpError(404, `no heading or paragraph ${id}`);
-  const node = (doc.parts[i] as { node: Prose }).node;
-  const text = input.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-  if (!text.trim()) throw new HttpError(400, 'text is empty');
-  const idLine = /^<!-- @id \S+ -->[ \t]*\r?\n/.exec(node.raw)?.[0] ?? '';
-  const eol = /\r?\n$/.exec(node.raw)?.[0] ?? '';
-  const raw = idLine + (node.type === 'h' ? `${'#'.repeat(node.depth ?? 2)} ${text}` : text) + eol;
-  const parts = [...doc.parts];
-  parts[i] = { type: 'node', node: { ...node, text, raw } };
-  const md = serializeDoc({ ...doc, parts });
-  // A blank line, a fence, a heading or a marker in the text would add or split
-  // nodes; that is not a small edit. Reparse and require the same shape.
-  const after = parseDoc(md);
-  const same = after.nodes.find(n => !isBlock(n) && n.id === id) as Prose | undefined;
-  if (
-    after.nodes.length !== doc.nodes.length ||
-    after.comments.length !== doc.comments.length ||
-    after.questions.length !== doc.questions.length ||
-    !same ||
-    same.type !== node.type ||
-    same.text !== text
-  ) {
-    throw new HttpError(400, node.type === 'h' ? 'a heading is one line of text' : 'the text would change the document structure');
-  }
-  return md;
-}
-
-/** A design the page may import into: nothing structured in it yet (text alone is fine: an import that stopped early). */
-const importable = (doc: DesignDoc) => !doc.nodes.some(isBlock) && !doc.comments.length && !doc.questions.length;
-
-const IMPORT_STATUS: Record<ImportErrorCode, number> = { later: 415, unsupported: 415, tooLarge: 413, empty: 400, notFile: 400, busy: 409, name: 400, exists: 409 };
-
-/** The document in a POST /api/import body: its `file`, or pasted `text` (`format` html or markdown). Never a path. */
-async function importFormInput(req: Request): Promise<ImportInput> {
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch {
-    throw new HttpError(400, 'send the document as multipart/form-data: a file, or pasted text');
-  }
-  const file = form.get('file');
-  if (file instanceof Blob && file.size) {
-    return { filename: (file as File).name || 'upload', bytes: new Uint8Array(await file.arrayBuffer()) };
-  }
-  const text = form.get('text');
-  if (typeof text === 'string' && text.trim()) {
-    const html = form.get('format') === 'html';
-    return { filename: html ? 'pasted.html' : 'pasted.md', bytes: new TextEncoder().encode(text) };
-  }
-  throw new HttpError(400, 'send a file, or the text to import');
-}
-
-export function startServer(opts: { root: string; name: string; port?: number }): SpecfitServer {
-  if (!isDesignName(opts.name)) throw new Error(`not a design name: ${opts.name}`);
-  const dir = join(opts.root, 'design', opts.name);
-  const mdPath = join(dir, 'design.md');
-  const store = new DesignStore(dir);
-  store.ensureIds();
-  try {
-    ignoreChatLogs(join(opts.root, 'design'));
-  } catch (e) {
-    console.error('specfit: could not write design/.gitignore:', e);
-  }
-
-  const config = (): AgentConfig & { configError?: string } => {
-    try {
-      return loadConfig(dir);
-    } catch (e) {
-      return { ...defaultConfig(), configError: e instanceof Error ? e.message : String(e) };
-    }
-  };
-  /** What the page needs to know about the agent: its name and CLI, its models, how to log in, and whether its command is sandboxed. */
-  const pageConfig = () => {
-    const c = config();
-    const cmd = cliName(c.agent.command);
-    // The model menu: Claude Code with its models (the captain's list when it runs Claude), and Codex, which runs its own default.
-    const agents = [
-      { cli: 'claude', name: 'Claude Code', models: (cmd === 'claude' ? c.agent.models : undefined) ?? defaultConfig('claude').agent.models ?? [] },
-      { cli: 'codex', name: 'Codex', models: (cmd === 'codex' ? c.agent.models : undefined) ?? [] },
-    ];
-    return { ...c, cli: cmd, agentName: cmd === 'claude' ? 'Claude Code' : cmd === 'codex' ? 'Codex' : cmd, unrestricted: unrestricted(c), agents };
-  };
-
-  // The round in progress, if any: an apply round, a chat message or an import's agent stage.
-  interface Round {
-    kind: 'apply' | 'chat' | 'import';
-    /** The imported document, as kept in source/, and the repo files the agent got (`repo/<path>`). */
-    file?: string;
-    repo?: string[];
-    /** The chat message: its text, selected element, view and conversation. */
-    msg?: { text: string; target?: string; view: string; conversation: string };
-    ids: string[];
-    /** Every comment in design.md when the round started: changing any of them makes the round stale. */
-    known: Set<string>;
-    at: string;
-    lines: string[];
-    poll?: ReturnType<typeof setInterval>;
-    /** Stops the agent: the preview found a working copy it will not read. */
-    stop: AbortController;
-  }
-  let round: Round | null = null;
-  const roundState = () => (round?.kind === 'apply' ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
-  const chatState = () => (round?.kind === 'chat' ? { ...round.msg!, known: [...round.known], at: round.at, lines: round.lines } : null);
-  const importState = () => (round?.kind === 'import' ? { file: round.file!, repo: round.repo ?? [], at: round.at, lines: round.lines } : null);
-  const doing = () => (round?.kind === 'chat' ? 'working on a chat message' : round?.kind === 'import' ? 'importing a document' : 'applying comments');
-  const notDuringRound = (what: string) => {
-    if (round) throw new HttpError(409, `the agent is ${doing()}; ${what} when the round ends`);
-  };
-  /** A comment the round started with is frozen until it ends; one added since is the captain's to change. */
-  const notInRound = (id: string, what: string) => {
-    if (round?.ids.includes(id)) throw new HttpError(409, `comment ${id} is being applied; ${what} it when the round ends`);
-    if (round?.known.has(id)) throw new HttpError(409, `comment ${id} was in design.md when the round started; ${what} it when the round ends`);
-  };
-
-  const layoutPath = join(dir, '.layout.json');
-  const readLayout = (): ErLayout => {
-    if (!existsSync(layoutPath)) return {};
-    try {
-      return parseLayout(JSON.parse(readFileSync(layoutPath, 'utf8')));
-    } catch {
-      return {};
-    }
-  };
-
-  const view = (md: string, version: number, history: VersionEntry[]) => {
-    const doc = parseDoc(md);
-    const at = history.findIndex(h => h.v === version);
-    const prev = at > 0 ? parseDoc(store.readVersion(history[at - 1]!.v)) : null;
-    const related: Record<string, string[]> = {};
-    for (const t of targetsOf(doc).keys()) {
-      const r = relatedOf(doc, t);
-      if (r.length) related[t] = r;
-    }
-    const diff = prev ? diffDocs(prev, doc) : new Map<string, 'new' | 'mod' | 'del'>();
-    return {
-      name: opts.name,
-      path: `design/${opts.name}/design.md`,
-      doc,
-      issues: checkDoc(doc),
-      version,
-      diff,
-      changes: at >= 0 ? groupChanges(doc, prev, diff, history[at]!.note) : null,
-      history,
-      config: pageConfig(),
-      related,
-      layout: readLayout(),
-      apply: roundState(),
-      chat: chatState(),
-      import: importState(),
-      importable: importable(doc),
-    };
-  };
-
-  /** The working copy as the page draws it: the doc, its issues and links, and what it changed so far. */
-  const previewOf = (base: DesignDoc, doc: DesignDoc) => {
-    const related: Record<string, string[]> = {};
-    for (const t of targetsOf(doc).keys()) {
-      const r = relatedOf(doc, t);
-      if (r.length) related[t] = r;
-    }
-    return { doc, issues: checkDoc(doc), diff: diffDocs(base, doc), related };
-  };
-  const blockKeys = (d: DesignDoc, broken: boolean) => new Set(d.nodes.filter(isBlock).filter(b => !broken || b.error).map(b => `${b.kind}:${b.id}`));
-  /**
-   * A working copy worth drawing: no block broken that parsed at the start, and no
-   * block gone. A file caught half-written fails one or the other; so does an agent
-   * midway through rewriting a block, or removing one (rare in a round). Either way
-   * the preview waits, and the round's result shows the final state.
-   */
-  const drawable = (doc: DesignDoc, base: { all: Set<string>; broken: Set<string> }) => {
-    const all = blockKeys(doc, false);
-    return [...blockKeys(doc, true)].every(b => base.broken.has(b)) && [...base.all].every(b => all.has(b));
-  };
-
-  /** Polls the working copy; a settled change that parses as well as the start did goes out as `apply:preview`. */
-  const watchWorkingCopy = (r: Round, work: string) => {
-    let sent: string;
-    let base: DesignDoc;
-    let blocks: { all: Set<string>; broken: Set<string> };
-    try {
-      sent = readWorking(work) ?? '';
-      base = parseDoc(sent);
-      blocks = { all: blockKeys(base, false), broken: blockKeys(base, true) };
-    } catch (e) {
-      console.error('specfit: no preview for this round:', e);
-      return;
-    }
-    let last = sent;
-    r.poll = setInterval(() => {
-      try {
-        let text: string | null;
-        try {
-          text = readWorking(work);
-        } catch (e) {
-          if (!(e instanceof WorkingCopyError)) return; // mid-replace, or the round just ended
-          clearInterval(r.poll);
-          r.stop.abort(e);
-          return;
-        }
-        if (text === null) return;
-        const settled = text === last;
-        last = text;
-        if (!settled || text === sent) return;
-        const doc = parseDoc(text);
-        if (!drawable(doc, blocks)) return;
-        sent = text;
-        if (round === r) broadcast(`${r.kind}:preview`, previewOf(base, doc));
-      } catch (e) {
-        console.error('specfit: preview failed:', e);
-      }
-    }, PREVIEW_POLL_MS);
-  };
-
-  /** Ends round `r` (once): the page reads the committed state, then hears how it ended. */
-  const endRound = (r: Round, event: string, data: unknown) => {
-    clearInterval(r.poll);
-    if (round !== r) return;
-    round = null;
-    try {
-      changed();
-    } catch (e) {
-      console.error('specfit:', e);
-    }
-    broadcast(event, data);
-  };
-  const trimLine = (l: string) => (l.length > MAX_LINE ? `${l.slice(0, MAX_LINE)}…` : l);
-  /** A log write that fails is said on stderr; it never fails the round. */
-  const log = (conversation: string, line: ChatLine) => {
-    try {
-      appendChat(dir, conversation, line);
-    } catch (e) {
-      console.error('specfit: could not write the chat log:', e);
-    }
-  };
-
-  const startRound = (): { ids: string[]; known: string[] } => {
-    const cfg = config();
-    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
-    if (round) throw new HttpError(409, `busy: ${round.kind === 'apply' ? 'a round is already running; new comments wait for the next one' : `the agent is ${doing()}; apply when it is done`}`);
-    const startDoc = store.read().doc;
-    if (!startDoc.comments.some(c => c.status === 'open')) throw new HttpError(409, 'no open comment to apply');
-    installCleanup();
-    const conversation = ensureConversation(dir);
-    const r: Round = { kind: 'apply', ids: [], known: new Set(startDoc.comments.map(c => c.id)), at: new Date().toISOString(), lines: [], stop: new AbortController() };
-    round = r;
-    let logged = false;
-    const end = (event: 'apply:done' | 'apply:error', data: unknown, res?: ApplyResult) => {
-      // The conversation is the record of what was done: the round's result goes in it too.
-      const { reason, detail } = data as { reason: string; detail: string };
-      if (logged && round === r) log(conversation, res ? applyEndLine(res, cfg, r.lines) : { role: 'agent', kind: 'apply', text: '', error: { reason, detail }, at: new Date().toISOString() });
-      endRound(r, event, data);
-    };
-    applyRound(store, cfg, {
-      signal: r.stop.signal,
-      onStart: (ids, work) => {
-        r.ids = ids;
-        log(conversation, applyStartLine(ids));
-        logged = true;
-        broadcast('apply:start', { ids, known: [...r.known], at: r.at });
-        watchWorkingCopy(r, work);
-      },
-      onLine: l => {
-        const line = trimLine(l);
-        r.lines = [...r.lines, line].slice(-KEEP_LINES);
-        broadcast('apply:line', { line });
-      },
-    })
-      .then((res: ApplyResult) => {
-        if (res.ok) {
-          end('apply:done', res, res);
-        } else {
-          end('apply:error', { reason: res.reason, detail: res.detail, loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), timing: res.timing }, res);
-        }
-      })
-      .catch((e: unknown) => {
-        console.error('specfit: the apply round failed:', e);
-        end('apply:error', { reason: 'internal', detail: e instanceof Error ? e.message : String(e), loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command) });
-      });
-    // applyRound runs synchronously up to the agent's start, so the ids are known here
-    // (empty when it ended before starting one; its result then follows over SSE).
-    return { ids: r.ids, known: [...r.known] };
-  };
-
-  const startChat = (b: Record<string, unknown>): { conversation: string; at: string; known: string[] } => {
-    const text = nonEmptyText(b.text, 'text');
-    if (text.length > 20_000) throw new HttpError(400, 'text is longer than 20000 characters');
-    const view = b.view;
-    if (typeof view !== 'string' || !(CHAT_VIEWS as readonly string[]).includes(view)) throw new HttpError(400, `view must be one of ${CHAT_VIEWS.join(', ')}`);
-    let target: string | undefined;
-    if (b.target !== undefined && b.target !== null && b.target !== '') {
-      if (typeof b.target !== 'string' || !/^[^\s"]+$/.test(b.target)) throw new HttpError(400, 'target must be one target string');
-      target = b.target;
-    }
-    const cfg = config();
-    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
-    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; send this when it is done`);
-    const conversation = ensureConversation(dir);
-    const startDoc = store.read().doc;
-    installCleanup();
-    const msg = { text, ...(target ? { target } : {}), view, conversation };
-    const r: Round = { kind: 'chat', msg, ids: [], known: new Set(startDoc.comments.map(c => c.id)), at: new Date().toISOString(), lines: [], stop: new AbortController() };
-    round = r;
-    const fail = { loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command) };
-    chatRound(store, cfg, msg, {
-      signal: r.stop.signal,
-      onStart: work => {
-        broadcast('chat:start', { ...msg, line: readChat(dir, conversation).at(-1) ?? null, known: [...r.known], at: r.at });
-        watchWorkingCopy(r, work);
-      },
-      onLine: l => {
-        const line = trimLine(l);
-        r.lines = [...r.lines, line].slice(-KEEP_LINES);
-        broadcast('chat:line', { line });
-      },
-    })
-      .then(res => {
-        if (res.ok) endRound(r, 'chat:done', { line: res.line, version: res.version, diff: res.diff, links: res.links, timing: res.timing });
-        else endRound(r, 'chat:error', { reason: res.reason, detail: res.detail, line: res.line ?? null, ...fail });
-      })
-      .catch((e: unknown) => {
-        console.error('specfit: the chat round failed:', e);
-        const detail = e instanceof Error ? e.message : String(e);
-        const line: ChatLine = { role: 'agent', text: '', error: { reason: 'internal', detail }, at: new Date().toISOString() };
-        if (round === r) log(conversation, line);
-        endRound(r, 'chat:error', { reason: 'internal', detail, line, ...fail });
-      });
-    return { conversation, at: r.at, known: [...r.known] };
-  };
-
-  /** Imports a document into this (empty) design: stage 1 now, the agent stage as the round. See the file comment. */
-  const startImport = async (req: Request) => {
-    const input = await importFormInput(req);
-    const cfg = config();
-    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
-    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; import when it is done`);
-    if (!importable(store.read().doc)) {
-      throw new HttpError(409, `design/${opts.name} already has diagrams or comments, so the page will not import over it; import into a new design with: specfit import <file> --name <new name>`);
-    }
-    let prep: ReturnType<typeof prepareImport>;
-    try {
-      prep = prepareImport(input, { root: opts.root, name: opts.name });
-    } catch (e) {
-      if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
-      throw e;
-    }
-    installCleanup();
-    const r: Round = { kind: 'import', file: prep.source, ids: [], known: new Set(), at: new Date().toISOString(), lines: [], stop: new AbortController() };
-    round = r;
-    try {
-      changed();
-    } catch (e) {
-      console.error('specfit:', e);
-    }
-    const fail = { loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), file: prep.source };
-    importStage(prep, {
-      config: cfg,
-      signal: r.stop.signal,
-      onRepo: files => (r.repo = files),
-      onStart: work => {
-        broadcast('import:start', { file: prep.source, repo: r.repo ?? [], at: r.at });
-        watchWorkingCopy(r, work);
-      },
-      onLine: l => {
-        const line = trimLine(l);
-        r.lines = [...r.lines, line].slice(-KEEP_LINES);
-        broadcast('import:line', { line });
-      },
-    })
-      .then(res => {
-        if (res.ok) endRound(r, 'import:done', { file: res.source, version: res.version, pending: res.pending, blocks: res.blocks, errors: res.errors, timing: res.timing });
-        else endRound(r, 'import:error', { reason: res.reason, detail: res.detail, version: res.version, ...fail });
-      })
-      .catch((e: unknown) => {
-        console.error('specfit: the import round failed:', e);
-        endRound(r, 'import:error', { reason: 'internal', detail: e instanceof Error ? e.message : String(e), ...fail });
-      });
-    return { name: prep.name, source: prep.source, version: prep.version, at: r.at };
-  };
-
-  /** Picks the agent and its model: writes design/<name>/specfit.json, only with a model the agent lists. */
-  const putConfig = (b: Record<string, unknown>) => {
-    const cli = b.cli;
-    if (cli !== 'claude' && cli !== 'codex') throw new HttpError(400, 'cli must be claude or codex');
-    const model = b.model === undefined || b.model === null || b.model === '' ? null : b.model;
-    if (model !== null && typeof model !== 'string') throw new HttpError(400, 'model must be a string');
-    const cur = config();
-    if (cur.configError) throw new HttpError(400, `specfit.json: ${cur.configError}`);
-    const same = cliName(cur.agent.command) === cli;
-    const models = (same ? cur : defaultConfig(cli)).agent.models ?? [];
-    if (models.length && !models.some(m => m.id === model)) throw new HttpError(400, `model must be one of ${models.map(m => m.id).join(', ')}`);
-    if (!models.length && model) throw new HttpError(400, `${cli} lists no models in specfit.json; it runs its own default`);
-    const p = join(dir, 'specfit.json');
-    const before = existsSync(p) ? readFileSync(p, 'utf8') : null;
-    let file: Record<string, unknown> = {};
-    if (before !== null) {
-      try {
-        file = JSON.parse(before) as Record<string, unknown>;
-      } catch {
-        throw new HttpError(400, `design/${opts.name}/specfit.json is not valid JSON; fix it by hand first`);
-      }
-    }
-    const agent: Record<string, unknown> = { ...((file.agent as Record<string, unknown> | undefined) ?? {}) };
-    /** What this write changed in the design's own file: `agent.x` set, `-agent.x` removed. */
-    const changed: string[] = [];
-    if (!same) {
-      // Another CLI: its own command. The old CLI's settings that this file itself set go; design/specfit.json's
-      // settings are left alone, not shadowed.
-      agent.command = defaultConfig(cli).agent.command;
-      changed.push('agent.command');
-      for (const k of ['model', 'modelFlag', 'models', 'extraArgs', 'loginHint']) {
-        if (k in agent) {
-          delete agent[k];
-          if (k !== 'model' || !model) changed.push(`-agent.${k}`);
-        }
-      }
-    }
-    if (model) {
-      if (agent.model !== model) changed.push('agent.model');
-      agent.model = model;
-    } else if ('model' in agent && same) {
-      delete agent.model;
-      changed.push('-agent.model');
-    }
-    const write = (a: Record<string, unknown>) => atomicWrite(p, `${JSON.stringify({ ...file, agent: a }, null, 2)}\n`);
-    write(agent);
-    try {
-      // A model inherited from design/specfit.json must not follow the agent to a CLI with no list.
-      if (!model && loadConfig(dir).agent.model) {
-        write({ ...agent, model: null });
-        changed.push('agent.model');
-      }
-      loadConfig(dir);
-    } catch (e) {
-      if (before === null) rmSync(p, { force: true });
-      else atomicWrite(p, before);
-      throw new HttpError(400, e instanceof Error ? e.message : String(e));
-    }
-    announceConfig();
-    return { ...pageConfig(), changed, file: `design/${opts.name}/specfit.json` };
-  };
-
-  // SSE clients, and the hash of design.md as last announced to them.
-  const enc = new TextEncoder();
-  const clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
-  const broadcast = (event: string, data: unknown) => {
-    const chunk = enc.encode(`event: ${event}\ndata: ${JSON.stringify(data, toJson)}\n\n`);
-    for (const c of clients) {
-      try {
-        c.enqueue(chunk);
-      } catch {
-        clients.delete(c);
-      }
-    }
-  };
-  let announced = store.read().hash;
-  /** Reads (and so records a hand edit as a version), then tells the page. */
-  const changed = () => {
-    const r = store.read();
-    announced = r.hash;
-    broadcast('doc', { version: r.version, hash: r.hash });
-    return r.version;
-  };
-
-  // Both specfit.json files, as last announced: a change to either goes out as `config`.
-  const configPaths = [join(dir, 'specfit.json'), join(opts.root, 'design', 'specfit.json')];
-  const configKey = () =>
-    configPaths
-      .map(p => {
-        try {
-          return readFileSync(p, 'utf8');
-        } catch {
-          return '';
-        }
-      })
-      .join('\0');
-  let configAnnounced = configKey();
-  function announceConfig(): void {
-    const k = configKey();
-    if (k === configAnnounced) return;
-    configAnnounced = k;
-    broadcast('config', pageConfig());
-  }
-  let configTimer: ReturnType<typeof setTimeout> | undefined;
-  const onConfigEvent = () => {
-    clearTimeout(configTimer);
-    configTimer = setTimeout(announceConfig, DEBOUNCE_MS);
-  };
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let candidate: string | undefined;
-  const onFileChange = () => {
-    timer = undefined;
-    let text: string;
-    try {
-      text = readFileSync(mdPath, 'utf8');
-    } catch {
-      return; // mid-replace by an editor; the next event brings it back
-    }
-    const h = sha(text);
-    if (h === announced) {
-      candidate = undefined;
-      return;
-    }
-    // A writer that truncates and then writes can be caught in between, and the
-    // event for its second half may never come: wait until the content holds still.
-    // A writer that pauses longer than SETTLE_MS between the two can still be recorded
-    // half-written as a "manual edit"; its finished write then becomes the next version.
-    // DesignStore.read() never writes design.md back, so the writer's content is not lost.
-    if (h !== candidate) {
-      candidate = h;
-      timer = setTimeout(onFileChange, SETTLE_MS);
-      return;
-    }
-    candidate = undefined;
-    try {
-      changed();
-    } catch (e) {
-      console.error(`specfit: could not read ${mdPath}:`, e);
-    }
-  };
-  const watcher = watch(dir, (_, file) => {
-    if (file === 'specfit.json' || file === null) onConfigEvent();
-    clearTimeout(timer);
-    timer = setTimeout(onFileChange, DEBOUNCE_MS);
+const homePage = () =>
+  new Response('<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Specfit</title></head><body><h1>Specfit</h1></body></html>\n', {
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
   });
-  watcher.on('error', e => console.error(`specfit: stopped watching ${dir}:`, e));
-  // design/specfit.json sits one level up, beside the other designs.
-  let parentWatcher: FSWatcher | undefined;
-  try {
-    parentWatcher = watch(join(opts.root, 'design'), (_, file) => {
-      if (file === 'specfit.json' || file === null) onConfigEvent();
-    });
-    parentWatcher.on('error', e => console.error('specfit: stopped watching design/specfit.json:', e));
-  } catch (e) {
-    console.error('specfit: cannot watch design/specfit.json:', e);
+
+export function startServer(opts: { home: string; name?: string; port?: number }): SpecfitServer {
+  // Keyed by the folder's real path: on a disk that ignores case, /d/Coffee/ and
+  // /d/coffee/ are one design and must share its one round.
+  const apps = new Map<string, DesignApp>();
+  const open = (name: string): DesignApp | null => {
+    let dir: string;
+    try {
+      dir = realpathSync(join(opts.home, name));
+    } catch {
+      return null;
+    }
+    let app = apps.get(dir);
+    if (!app) {
+      if (!existsSync(join(dir, 'design.md'))) return null;
+      app = startDesign({ home: opts.home, name });
+      apps.set(dir, app);
+    }
+    return app;
+  };
+
+  if (opts.name !== undefined) {
+    if (!isDesignName(opts.name)) throw new Error(`not a design name: ${opts.name}`);
+    if (!open(opts.name)) throw new Error(`no design at ${tildePath(join(opts.home, opts.name))}`);
   }
-
-  const events = (req: Request, srv: BunServer<undefined>) => {
-    srv.timeout(req, 0);
-    let ctl!: ReadableStreamDefaultController<Uint8Array>;
-    const stream = new ReadableStream<Uint8Array>({
-      start(c) {
-        ctl = c;
-        clients.add(c);
-        c.enqueue(enc.encode(': connected\n\n'));
-      },
-      cancel() {
-        clients.delete(ctl);
-      },
-    });
-    req.signal.addEventListener('abort', () => clients.delete(ctl));
-    return new Response(stream, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' } });
-  };
-
-  const page = async () => {
-    const [js, css] = await Promise.all([uiScript(), Bun.file(join(UI_DIR, 'styles.css')).text()]);
-    const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-    return new Response(
-      `<!doctype html>\n<html lang="${esc(config().lang)}"><head><meta charset="utf-8">` +
-        `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` +
-        `<title>Specfit · ${esc(opts.name)}</title><style>${css}</style></head>` +
-        `<body><div id="app"></div><script type="module">${js}</script></body></html>\n`,
-      { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
-    );
-  };
-
-  type Handler = (req: Request, m: RegExpExecArray, srv: BunServer<undefined>) => Response | Promise<Response>;
-  const routes: [RegExp, Partial<Record<string, Handler>>][] = [
-    [/^\/$/, { GET: page }],
-    [/^\/fonts\/(geist|newsreader)\/([\w-]+\.(woff2|ttf))$/, { GET: (_, m) => fontFile(m[1]!, m[2]!, m[3]!) }],
-    [/^\/api\/doc$/, { GET: () => {
-      const r = store.read();
-      return json(view(r.md, r.version, store.history()));
-    } }],
-    [/^\/api\/version\/(\d+)$/, { GET: (_, m) => {
-      const v = Number(m[1]);
-      const history = store.history();
-      if (!history.some(h => h.v === v)) throw new HttpError(404, `no version ${v}`);
-      return json(view(store.readVersion(v), v, history));
-    } }],
-    [/^\/api\/events$/, { GET: (req, _, srv) => events(req, srv) }],
-    [/^\/api\/layout$/, {
-      GET: () => json(readLayout()),
-      PUT: async req => {
-        const layout = parseLayout(await body(req));
-        atomicWrite(layoutPath, JSON.stringify(layout, null, 2) + '\n');
-        return json(layout);
-      },
-    }],
-    [/^\/api\/comments$/, { POST: async req => {
-      const b = await body(req);
-      const target = targets(b.target);
-      const text = nonEmptyText(b.text, 'text');
-      const comment = store.addComment(target, text);
-      return json({ comment, version: changed() }, 201);
-    } }],
-    [/^\/api\/comments\/([^/]+)$/, {
-      PATCH: async (req, m) => {
-        const text = nonEmptyText((await body(req)).text, 'text');
-        const id = segment(m[1]!);
-        if (!store.read().doc.comments.some(c => c.id === id)) throw new HttpError(404, `no comment ${id}`);
-        notInRound(id, 'edit');
-        store.updateComment(id, text);
-        return json({ version: changed() });
-      },
-      DELETE: (_, m) => {
-        const id = segment(m[1]!);
-        if (!store.read().doc.comments.some(c => c.id === id)) throw new HttpError(404, `no comment ${id}`);
-        notInRound(id, 'delete');
-        store.deleteComment(id);
-        return json({ version: changed() });
-      },
-    }],
-    [/^\/api\/undo$/, { POST: () => {
-      notDuringRound('undo');
-      if (store.undo() === null) throw new HttpError(409, 'nothing to undo');
-      return json({ version: changed() });
-    } }],
-    [/^\/api\/redo$/, { POST: () => {
-      notDuringRound('redo');
-      if (store.redo() === null) throw new HttpError(409, 'nothing to redo');
-      return json({ version: changed() });
-    } }],
-    [/^\/api\/prose\/([^/]+)$/, { POST: async (req, m) => {
-      const text = (await body(req)).text;
-      if (typeof text !== 'string') throw new HttpError(400, 'text must be a string');
-      const id = segment(m[1]!);
-      notDuringRound('edit the text');
-      const cur = store.read();
-      store.writeMd(editProse(cur.doc, id, text), `edit ${id}`, { expectHash: cur.hash });
-      return json({ version: changed() });
-    } }],
-    [/^\/api\/apply$/, { POST: () => json(startRound(), 202) }],
-    [/^\/api\/chat$/, {
-      GET: () => {
-        const conversation = currentConversation(dir);
-        return json({ conversation, lines: conversation ? readChat(dir, conversation) : [] });
-      },
-      POST: async req => json(startChat(await body(req)), 202),
-    }],
-    [/^\/api\/chat\/new$/, { POST: () => {
-      if (round) throw new HttpError(409, `busy: the agent is ${doing()}; start a new conversation when it is done`);
-      return json({ conversation: newConversation(dir) });
-    } }],
-    [/^\/api\/config$/, { GET: () => json(pageConfig()), PUT: async req => json(putConfig(await body(req))) }],
-    [/^\/api\/export\/write$/, { POST: async req => {
-      const b = await body(req);
-      const kinds = b.kinds === undefined ? [...EXPORT_KINDS] : b.kinds;
-      if (!Array.isArray(kinds) || !kinds.every(k => typeof k === 'string' && isExportKind(k))) {
-        throw new HttpError(400, `kinds must be a list of ${EXPORT_KINDS.join(', ')}`);
-      }
-      let paths: string[];
-      try {
-        paths = writeExports(store, kinds, { lang: config().lang, delta: b.delta === true, comments: b.comments === true });
-      } catch (e) {
-        if (e instanceof ExportPathError) throw new HttpError(409, e.message);
-        throw e;
-      }
-      return json({ paths: paths.map(p => relative(opts.root, p).split(sep).join('/')), lastHandoff: store.lastHandoff() });
-    } }],
-    [/^\/api\/export\/([^/]+)$/, { GET: (req, m) => {
-      const kind = segment(m[1]!);
-      if (!isExportKind(kind)) throw new HttpError(404, `no export ${kind}; there are ${EXPORT_KINDS.join(', ')}`);
-      const q = new URL(req.url).searchParams;
-      return json(exportText(store, kind, { lang: config().lang, delta: q.get('delta') === '1', comments: q.get('comments') === '1' }));
-    } }],
-    [/^\/api\/import$/, { POST: async req => json(await startImport(req), 202) }],
-  ];
 
   const handle = async (req: Request, srv: BunServer<undefined>): Promise<Response> => {
     const host = req.headers.get('host') ?? '';
@@ -847,25 +74,25 @@ export function startServer(opts: { root: string; name: string; port?: number })
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.get('origin') !== `http://${host}`) {
       return fail(403, 'writes must come from the Specfit page');
     }
-    const path = new URL(req.url).pathname;
-    for (const [re, methods] of routes) {
-      const m = re.exec(path);
-      if (!m) continue;
-      const h = methods[req.method];
-      if (!h) return new Response(JSON.stringify({ error: 'method not allowed' }), { status: 405, headers: { allow: Object.keys(methods).join(', '), 'content-type': 'application/json' } });
-      try {
-        return await h(req, m, srv);
-      } catch (e) {
-        if (e instanceof HttpError) return fail(e.status, e.message);
-        if (e instanceof StaleError) return fail(409, e.message);
-        console.error('specfit:', e);
-        return fail(500, e instanceof Error ? e.message : String(e));
-      }
+    const { pathname, search } = new URL(req.url);
+    if (pathname === '/' && req.method === 'GET') return homePage();
+    const m = /^\/d\/([^/]+)(\/.*)?$/.exec(pathname);
+    const name = m && designName(m[1]!);
+    if (!name) return fail(404, 'not found');
+    try {
+      const app = open(name);
+      if (!app) return fail(404, `no design ${name}`);
+      // The page's URLs are relative to /d/<name>/, so it needs the slash.
+      if (!m[2]) return new Response(null, { status: 302, headers: { location: designPath(name) + search } });
+      return await app.handle(req, m[2], srv);
+    } catch (e) {
+      console.error('specfit:', e);
+      return fail(500, e instanceof Error ? e.message : String(e));
     }
-    return fail(404, 'not found');
   };
 
   const serve = (port: number) => Bun.serve({ hostname: HOST, port, maxRequestBodySize: MAX_BODY_BYTES, fetch: handle });
+  const stopApps = () => Promise.all([...apps.values()].map(a => a.stop()));
   const first = opts.port ?? DEFAULT_PORT;
   let srv: BunServer<undefined> | undefined;
   for (let p = first; !srv; p++) {
@@ -874,7 +101,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
     } catch (e) {
       const taken = (e as { code?: string }).code === 'EADDRINUSE';
       if (!taken || first === 0 || p - first + 1 >= PORT_TRIES) {
-        watcher.close();
+        void stopApps();
         throw e;
       }
     }
@@ -882,21 +109,9 @@ export function startServer(opts: { root: string; name: string; port?: number })
   const server = srv;
 
   return {
-    url: `http://${HOST}:${server.port}`,
+    url: `http://${HOST}:${server.port}${opts.name === undefined ? '/' : designPath(opts.name)}`,
     async stop() {
-      watcher.close();
-      parentWatcher?.close();
-      clearTimeout(timer);
-      clearTimeout(configTimer);
-      clearInterval(round?.poll);
-      for (const c of clients) {
-        try {
-          c.close();
-        } catch {
-          // already closed
-        }
-      }
-      clients.clear();
+      await stopApps();
       await server.stop(true);
     },
   };

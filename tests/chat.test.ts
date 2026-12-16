@@ -9,6 +9,7 @@ import { applyRound, defaultConfig, loadConfig, type AgentConfig } from '../src/
 import { appendChat, chatRound, currentConversation, linksIn, newConversation, readChat } from '../src/chat.ts';
 import { startServer } from '../src/server.ts';
 import { DesignStore } from '../src/store.ts';
+import { at, originOf } from './urls.ts';
 
 const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
 const fake = join(import.meta.dir, 'fake-agent.ts');
@@ -311,13 +312,13 @@ describe('chat over the server', () => {
     await server?.stop();
     server = undefined;
   });
-  const start = () => (server = startServer({ root, name: 'coffee', port: 0 }));
+  const start = () => (server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0 }));
   const send = async (method: string, path: string, body?: unknown) => {
-    const r = await fetch(server!.url + path, { method, headers: { 'content-type': 'application/json', origin: server!.url }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const r = await fetch(at(server!.url, path), { method, headers: { 'content-type': 'application/json', origin: originOf(server!.url) }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await r.text();
     return { status: r.status, body: text ? (JSON.parse(text) as any) : null };
   };
-  const get = async (path: string) => (await (await fetch(server!.url + path)).json()) as any;
+  const get = async (path: string) => (await (await fetch(at(server!.url, path))).json()) as any;
   const useFake = (mode: string, extra: Record<string, string> = {}) =>
     writeFileSync(
       join(root, 'design', 'specfit.json'),
@@ -325,7 +326,7 @@ describe('chat over the server', () => {
     );
   async function subscribe() {
     const ac = new AbortController();
-    const res = await fetch(server!.url + '/api/events', { signal: ac.signal });
+    const res = await fetch(at(server!.url, '/api/events'), { signal: ac.signal });
     const events: { event: string; data: any }[] = [];
     const reader = res.body!.getReader();
     const dec = new TextDecoder();
@@ -426,6 +427,7 @@ describe('chat over the server', () => {
   });
 
   test('opening a design writes design/.gitignore with */.chat/ and */.round.lock (adding the lines one lacks), never the repo root', async () => {
+    spawnSync('git', ['init', '-q', root]);
     writeFileSync(join(root, 'design', '.gitignore'), 'export/\n');
     start();
     expect(readFileSync(join(root, 'design', '.gitignore'), 'utf8')).toBe('export/\n*/.chat/\n*/.round.lock\n');
@@ -442,6 +444,12 @@ describe('chat over the server', () => {
     expect(existsSync(join(root, '.gitignore'))).toBe(false);
   });
 
+  test('no .gitignore is written in a plain folder', () => {
+    start();
+    expect(existsSync(join(root, 'design', '.gitignore'))).toBe(false);
+  });
+
+
   test('PUT /api/config with a model not in models → 400; a listed one is written to specfit.json and pushed as a config event', async () => {
     start();
     const sub = await subscribe();
@@ -455,7 +463,7 @@ describe('chat over the server', () => {
     expect((await get('/api/doc')).config.agent.model).toBe('haiku');
     expect((await sub.until('config')).data.agent.model).toBe('haiku');
     // switching to Codex writes its command; Codex has no list, so no model. Keys the design's own
-    // file set for Claude go; design/specfit.json's settings are not shadowed.
+    // file set for Claude go; the shared specfit.json's settings are not shadowed.
     writeFileSync(join(dir, 'specfit.json'), JSON.stringify({ agent: { model: 'haiku', extraArgs: ['--verbose'] }, lang: 'en' }));
     writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { extraArgs: ['--name', 'x'] } }));
     expect((await send('PUT', '/api/config', { cli: 'codex', model: 'o4' })).status).toBe(400);
@@ -468,7 +476,7 @@ describe('chat over the server', () => {
     expect(after.config.cli).toBe('codex');
     expect(after.config.agent.extraArgs).toEqual(['--name', 'x']);
     rmSync(join(root, 'design', 'specfit.json'));
-    // a hand edit of design/specfit.json is pushed too
+    // a hand edit of the shared specfit.json is pushed too
     const n = sub.events.filter(e => e.event === 'config').length;
     writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ lang: 'en' }));
     const t0 = performance.now();

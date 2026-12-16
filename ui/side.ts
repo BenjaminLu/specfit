@@ -202,7 +202,7 @@ export async function undo(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));
   if (S.round || S.chat || S.imp) return busy();
   try {
-    const r = await api<{ version: number }>('POST', '/api/undo');
+    const r = await api<{ version: number }>('POST', 'api/undo');
     toast(T(`Undone · back to v${r.version}`, `已撤銷 · 回到 v${r.version}`));
     await hooks.reload();
   } catch {
@@ -214,7 +214,7 @@ export async function redo(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));
   if (S.round || S.chat || S.imp) return busy();
   try {
-    const r = await api<{ version: number }>('POST', '/api/redo');
+    const r = await api<{ version: number }>('POST', 'api/redo');
     toast(T(`Redone · v${r.version}`, `已重做 · v${r.version}`));
     await hooks.reload();
   } catch {

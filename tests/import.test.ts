@@ -8,11 +8,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentConfig } from '../src/agent.ts';
 import { isBlock } from '../src/model.ts';
+import { isDesignName } from '../src/home.ts';
 import { htmlToMarkdown, ImportError, importDocument, importInput, prepareImport, repoContext, slugName, toMarkdown } from '../src/importer.ts';
 import { parseDoc } from '../src/parse/doc.ts';
 import { takeRoundLock } from '../src/round-lock.ts';
-import { isDesignName, startServer } from '../src/server.ts';
+import { startServer } from '../src/server.ts';
 import { DesignStore } from '../src/store.ts';
+import { originOf } from './urls.ts';
 
 const fixtures = join(import.meta.dir, '../fixtures/import');
 const prdMd = join(fixtures, 'prd.md');
@@ -21,12 +23,14 @@ const fake = join(import.meta.dir, 'fake-agent.ts');
 const skill = readFileSync(join(import.meta.dir, '../skills/design-import/SKILL.md'), 'utf8');
 
 let root: string;
+/** The command on `root`/design, with a home folder of its own. */
+const cliEnv = () => ({ ...process.env, HOME: root, SPECFIT_HOME: join(root, 'design') });
 const cfg = (): AgentConfig => ({ agent: { command: [process.execPath, fake], loginHint: 'fake login' }, lang: 'zh-TW' });
 const env = (mode: string, extra: Record<string, string> = {}) => {
   process.env.FAKE_AGENT = mode;
   for (const [k, v] of Object.entries(extra)) process.env[k] = v;
 };
-const run = (file: string, name?: string, force = false) => importDocument(file, { root, name, force, config: cfg(), timeoutMs: 10_000 });
+const run = (file: string, name?: string, force = false) => importDocument(file, { home: join(root, 'design'), name, force, config: cfg(), timeoutMs: 10_000 });
 const designMd = (name: string) => readFileSync(join(root, 'design', name, 'design.md'), 'utf8');
 
 beforeEach(() => {
@@ -300,7 +304,7 @@ describe('importDocument', () => {
 
   test('pasted HTML is kept as source/pasted.html and converted', async () => {
     env('import');
-    const r = await importInput({ filename: 'pasted.html', bytes: new TextEncoder().encode('<h1>貼上的規格</h1><p>一段話。</p>') }, { root, config: cfg(), timeoutMs: 10_000 });
+    const r = await importInput({ filename: 'pasted.html', bytes: new TextEncoder().encode('<h1>貼上的規格</h1><p>一段話。</p>') }, { home: join(root, 'design'), config: cfg(), timeoutMs: 10_000 });
     if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
     expect(r.name).toBe('貼上的規格');
     expect(r.source).toBe('source/pasted.html');
@@ -349,11 +353,11 @@ describe('POST /api/import and specfit import', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'design.md'), md);
     writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: [process.execPath, fake], loginHint: 'fake login' } }));
-    server = startServer({ root, name, port: 0 });
+    server = startServer({ home: join(root, 'design'), name, port: 0 });
     return dir;
   };
-  const post = (form: FormData, origin: string | null = server!.url) =>
-    fetch(`${server!.url}/api/import`, { method: 'POST', headers: origin ? { origin } : {}, body: form });
+  const post = (form: FormData, origin: string | null = originOf(server!.url)) =>
+    fetch(`${server!.url}api/import`, { method: 'POST', headers: origin ? { origin } : {}, body: form });
   const file = (name: string, text: string, type = 'text/html') => {
     const f = new FormData();
     f.append('file', new File([text], name, { type }));
@@ -374,7 +378,7 @@ describe('POST /api/import and specfit import', () => {
     expect(r.status).toBe(202);
     expect(await r.json()).toMatchObject({ name: 'fresh', source: 'source/export.html' });
     await until(async () => {
-      const d = (await (await fetch(`${server!.url}/api/doc`)).json()) as { doc: { nodes: { kind?: string }[] }; import: unknown };
+      const d = (await (await fetch(`${server!.url}api/doc`)).json()) as { doc: { nodes: { kind?: string }[] }; import: unknown };
       return !d.import && d.doc.nodes.some(n => n.kind === 'openapi');
     });
     expect(readFileSync(join(dir, 'source', 'export.html'), 'utf8')).toBe(readFileSync(confluence, 'utf8'));
@@ -390,7 +394,7 @@ describe('POST /api/import and specfit import', () => {
     const r = await post(f);
     expect(r.status).toBe(202);
     expect(await r.json()).toMatchObject({ source: 'source/pasted.html' });
-    await until(async () => !((await (await fetch(`${server!.url}/api/doc`)).json()) as { import: unknown }).import);
+    await until(async () => !((await (await fetch(`${server!.url}api/doc`)).json()) as { import: unknown }).import);
     expect(readFileSync(join(root, 'design', 'fresh', 'design.md'), 'utf8')).toContain('## 貼上');
   });
 
@@ -406,11 +410,11 @@ describe('POST /api/import and specfit import', () => {
     expect((await post(file('a.html', '<h1>A</h1><p>a</p>'))).status).toBe(202);
     let repo: string[] | undefined;
     await until(async () => {
-      repo = ((await (await fetch(`${server!.url}/api/doc`)).json()) as { import: { repo: string[] } | null }).import?.repo;
+      repo = ((await (await fetch(`${server!.url}api/doc`)).json()) as { import: { repo: string[] } | null }).import?.repo;
       return !!repo?.length;
     });
     expect(repo).toEqual(['repo/db/schema.sql']);
-    await until(async () => !((await (await fetch(`${server!.url}/api/doc`)).json()) as { import: unknown }).import);
+    await until(async () => !((await (await fetch(`${server!.url}api/doc`)).json()) as { import: unknown }).import);
   });
 
   test('pasted plain text goes in as Markdown, as is', async () => {
@@ -422,7 +426,7 @@ describe('POST /api/import and specfit import', () => {
     const r = await post(f);
     expect(r.status).toBe(202);
     expect(await r.json()).toMatchObject({ source: 'source/pasted.md' });
-    await until(async () => !((await (await fetch(`${server!.url}/api/doc`)).json()) as { import: unknown }).import);
+    await until(async () => !((await (await fetch(`${server!.url}api/doc`)).json()) as { import: unknown }).import);
     expect(readFileSync(join(dir, 'design.md'), 'utf8')).toContain('<b>不是 HTML</b> 的一段話。');
   });
 
@@ -437,7 +441,7 @@ describe('POST /api/import and specfit import', () => {
     expect((await post(file('a.html', '<h1>A</h1><p>a</p>'))).status).toBe(202);
     const busy = await post(file('b.html', '<h1>B</h1>'));
     expect(busy.status).toBe(409);
-    await until(async () => !((await (await fetch(`${server!.url}/api/doc`)).json()) as { import: unknown }).import);
+    await until(async () => !((await (await fetch(`${server!.url}api/doc`)).json()) as { import: unknown }).import);
     // Now it has blocks: not empty any more.
     const again = await post(file('c.html', '<h1>C</h1>'));
     expect(again.status).toBe(409);
@@ -447,14 +451,14 @@ describe('POST /api/import and specfit import', () => {
   test('specfit import <file> --name prints where the design is', async () => {
     mkdirSync(join(root, 'design'), { recursive: true });
     writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import', process.execPath, fake], loginHint: 'fake login' } }));
-    const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', prdMd, '--name', 'coffee'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+    const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', prdMd, '--name', 'coffee'], { cwd: root, env: cliEnv(), encoding: 'utf8', timeout: 20_000 });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('design/coffee/design.md');
     expect(r.stdout).toMatch(/2 .*待確認/);
     expect(existsSync(join(root, 'design', 'coffee', 'source', 'prd.md'))).toBe(true);
-    const bad = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', join(root, 'x.docx')], { cwd: root, encoding: 'utf8' });
+    const bad = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', join(root, 'x.docx')], { cwd: root, env: cliEnv(), encoding: 'utf8' });
     writeFileSync(join(root, 'x.docx'), 'PK');
-    const bad2 = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', join(root, 'x.docx')], { cwd: root, encoding: 'utf8' });
+    const bad2 = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', join(root, 'x.docx')], { cwd: root, env: cliEnv(), encoding: 'utf8' });
     expect(bad.status).toBe(1);
     expect(bad2.status).toBe(1);
     expect(bad2.stderr).toMatch(/not supported yet.*paste/i);
@@ -499,7 +503,7 @@ describe('review: nothing imported becomes a live marker, block or instruction',
     const dir = join(root, 'design', 'fresh');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'design.md'), '# fresh\n');
-    const prep = prepareImport({ filename: 'pasted.md', bytes: new TextEncoder().encode(text) }, { root, name: 'fresh' });
+    const prep = prepareImport({ filename: 'pasted.md', bytes: new TextEncoder().encode(text) }, { home: join(root, 'design'), name: 'fresh' });
     expect(live(readFileSync(join(dir, 'design.md'), 'utf8'))).toEqual(none);
     expect(prep.version).toBe(2);
   });
@@ -596,7 +600,7 @@ describe('review: repo copies, names, re-import and the lock', () => {
     commit();
     mkdirSync(join(root, 'design'), { recursive: true });
     writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import', process.execPath, fake], loginHint: 'fake login' } }));
-    const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', prdMd, '--name', 'coffee'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+    const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', prdMd, '--name', 'coffee'], { cwd: root, env: cliEnv(), encoding: 'utf8', timeout: 20_000 });
     expect(r.status).toBe(0);
     expect(r.stderr).toContain('db/schema.sql');
   });
@@ -624,7 +628,7 @@ describe('review: repo copies, names, re-import and the lock', () => {
     expect(isDesignName(nfd.normalize('NFC'))).toBe(true);
     mkdirSync(join(root, 'design'), { recursive: true });
     writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import', process.execPath, fake], loginHint: 'fake login' } }));
-    const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', prdMd, '--name', nfd], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+    const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', prdMd, '--name', nfd], { cwd: root, env: cliEnv(), encoding: 'utf8', timeout: 20_000 });
     expect(r.status).toBe(0);
     expect(readdirSync(join(root, 'design')).filter(n => n !== 'specfit.json')).toEqual([nfd.normalize('NFC')]);
   });
@@ -647,17 +651,17 @@ describe('review: repo copies, names, re-import and the lock', () => {
     mkdirSync(join(root, 'design'), { recursive: true });
     writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import', process.execPath, fake], loginHint: 'fake login' } }));
     const bin = join(import.meta.dir, '../bin/specfit.ts');
-    const no = spawnSync(process.execPath, [bin, 'import', prdMd, '--name', 'coffee'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+    const no = spawnSync(process.execPath, [bin, 'import', prdMd, '--name', 'coffee'], { cwd: root, env: cliEnv(), encoding: 'utf8', timeout: 20_000 });
     expect(no.status).toBe(1);
     expect(no.stderr).toMatch(/flow:booking-flow.*--force/s);
-    const yes = spawnSync(process.execPath, [bin, 'import', prdMd, '--name', 'coffee', '--force'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+    const yes = spawnSync(process.execPath, [bin, 'import', prdMd, '--name', 'coffee', '--force'], { cwd: root, env: cliEnv(), encoding: 'utf8', timeout: 20_000 });
     expect(yes.status).toBe(0);
   });
 
   test('M6: a lock refusal leaves no directory behind', () => {
     let err: unknown;
     try {
-      prepareImport({ filename: 'prd.md', bytes: readFileSync(prdMd) }, { root, name: 'fresh', lock: () => ({ ok: false, holder: { pid: 1, at: '' }, message: '(held)' }) });
+      prepareImport({ filename: 'prd.md', bytes: readFileSync(prdMd) }, { home: join(root, 'design'), name: 'fresh', lock: () => ({ ok: false, holder: { pid: 1, at: '' }, message: '(held)' }) });
     } catch (e) {
       err = e;
     }

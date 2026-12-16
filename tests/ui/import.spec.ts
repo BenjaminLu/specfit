@@ -32,7 +32,7 @@ test.describe('an empty design', () => {
 
   test('dropping a .html on the empty page imports it and opens it', async ({ page, app }) => {
     useFake(app, 'import', { FAKE_STEP: '700' });
-    await page.goto(`${app.url}/`);
+    await page.goto(app.url);
     // With nothing to draw yet, the page opens on the prose view and offers the import.
     await expect(page.locator('.pane.show #importZone')).toBeVisible();
     await expect(page.locator('#importZone')).toContainText('從手上的文件開始');
@@ -70,7 +70,7 @@ test.describe('an empty design', () => {
 
   test('a .docx is not imported: the page says it is not supported yet and to paste the text', async ({ page, app }) => {
     useFake(app, 'import');
-    await page.goto(`${app.url}/`);
+    await page.goto(app.url);
     await drop(page, 'prd.docx', 'PK', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     await expect(page.locator('#importMsg')).toContainText('Word 檔（.docx、.doc）還不支援');
     await expect(page.locator('#importMsg')).toContainText('貼在這裡');
@@ -80,7 +80,7 @@ test.describe('an empty design', () => {
 
   test('pasted rich text goes in as HTML', async ({ page, app }) => {
     useFake(app, 'import');
-    await page.goto(`${app.url}/`);
+    await page.goto(app.url);
     // A paste with HTML on the clipboard (the browser then puts its plain text in the box).
     await expect(page.locator('#importPaste')).toBeVisible();
     // Found inside the call: the prose view may have been redrawn since the locator found it.
@@ -104,7 +104,7 @@ test.describe('an empty design', () => {
 
 test('a design with diagrams offers no import, and a dropped file is not imported', async ({ page, app }) => {
   useFake(app, 'import');
-  await page.goto(`${app.url}/#prose`);
+  await page.goto(`${app.url}#prose`);
   await expect(page.locator('.pane.show .chip').first()).toBeVisible();
   await expect(page.locator('#importZone')).toHaveCount(0);
   const before = app.md();
@@ -115,7 +115,7 @@ test('a design with diagrams offers no import, and a dropped file is not importe
 });
 
 test('elements derived from existing code are grey, with a legend entry', async ({ page, app }) => {
-  await page.goto(`${app.url}/#er`);
+  await page.goto(`${app.url}#er`);
   await expect(el(page, 'erd:core#bookings')).toBeVisible();
   await expect(page.locator('#lgFrom')).toBeHidden();
   app.write(app.md().replace('Table bookings {', "Table bookings [note: 'from: db/schema.sql'] {"));

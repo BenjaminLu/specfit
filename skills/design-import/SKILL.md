@@ -1,6 +1,6 @@
 ---
 name: design-import
-description: Turn an imported document (a PRD or spec, already converted to Markdown) into a Specfit design doc by adding its flow, sequence, ER and API blocks. Use when a prompt carries a Specfit import, or when asked to import a document into design/<name>/design.md.
+description: Turn an imported document (a PRD or spec, already converted to Markdown) into a Specfit design doc by adding its flow, sequence, ER and API blocks. Use when a prompt carries a Specfit import, or when asked to import a document into a Specfit design.
 ---
 
 # Import a document into a design

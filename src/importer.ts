@@ -2,7 +2,7 @@
 //
 // 1. A deterministic conversion to Markdown. `.md` (and `.markdown`, `.txt`) is taken
 //    as is; `.html` / `.htm`, and HTML pasted on the page, go through turndown. The
-//    original bytes go into `design/<name>/source/`, which is only ever added to: a
+//    original bytes go into the design's `source/`, which is only ever added to: a
 //    file there is never rewritten, and a changed file under the same name is kept
 //    beside it. The Markdown, with ids, becomes a version of design.md on its own.
 // 2. The design-import agent stage (src/agent.ts importRound): the agent adds the four
@@ -22,7 +22,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, extname, join, relative, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import TurndownService from 'turndown';
 import {
   importRound,
@@ -43,12 +43,12 @@ import {
   type RoundOpts,
 } from './agent.ts';
 import { nonceFor } from './chat.ts';
+import { isDesignName, tildePath } from './home.ts';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { takeRoundLock } from './round-lock.ts';
-import { isDesignName } from './server.ts';
-import { DesignStore } from './store.ts';
+import { DesignStore, recordWrite } from './store.ts';
 
 export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 const MAX_PROMPT_BYTES = 200 * 1024;
@@ -246,13 +246,13 @@ function sourceBase(filename: string): string {
 }
 
 /** The name for a design made from `md`: its first heading, else the file name; a suffix when that design exists. */
-function nameFor(root: string, md: string, filename: string): string {
+function nameFor(home: string, md: string, filename: string): string {
   const doc = parseDoc(md);
   const heading = doc.title || (doc.nodes.find(n => !isBlock(n) && n.type === 'h') as { text: string } | undefined)?.text || '';
   const base = slugName(heading) || slugName(basename(filename, extname(filename))) || 'design';
   for (let n = 1; ; n++) {
     const name = n === 1 ? base : `${base}-${n}`;
-    if (!existsSync(join(root, 'design', name))) return name;
+    if (!existsSync(join(home, name))) return name;
   }
 }
 
@@ -266,7 +266,7 @@ function nameFor(root: string, md: string, filename: string): string {
 function saveSource(dir: string, filename: string, bytes: Uint8Array): string {
   const srcDir = join(dir, 'source');
   try {
-    if (!lstatSync(srcDir).isDirectory()) throw new ImportError(`design/${basename(dir)}/source is not a folder`, 'notFile');
+    if (!lstatSync(srcDir).isDirectory()) throw new ImportError(`${tildePath(srcDir)} is not a folder`, 'notFile');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     mkdirSync(srcDir);
@@ -290,12 +290,13 @@ function saveSource(dir: string, filename: string, bytes: Uint8Array): string {
     }
     try {
       writeFileSync(p, bytes, { flag: 'wx' });
+      recordWrite(p, bytes);
       return `source/${name}`;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
     }
   }
-  throw new ImportError(`design/${basename(dir)}/source has too many files named like ${base}`, 'notFile');
+  throw new ImportError(`${tildePath(srcDir)} has too many files named like ${base}`, 'notFile');
 }
 
 // ---------- stage 1 ----------
@@ -331,13 +332,13 @@ export function readSourceFile(path: string): ImportInput {
 }
 
 /** What importing over an existing design would replace: its blocks and open comments; null when it has neither. */
-function wouldReplace(mdPath: string, name: string, file: string): string | null {
+function wouldReplace(mdPath: string, file: string): string | null {
   const doc = parseDoc(readFileSync(mdPath, 'utf8'));
   const blocks = doc.nodes.filter(isBlock).map(b => `${b.kind}:${b.id}`);
   const open = doc.comments.filter(c => c.status === 'open');
   if (!blocks.length && !open.length) return null;
   return [
-    `design/${name} has ${blocks.length} blocks${blocks.length ? ` (${blocks.join(', ')})` : ''} and ${open.length} open comments${open.length ? ` (${open.map(c => c.id).join(', ')})` : ''}.`,
+    `${tildePath(dirname(mdPath))} has ${blocks.length} blocks${blocks.length ? ` (${blocks.join(', ')})` : ''} and ${open.length} open comments${open.length ? ` (${open.map(c => c.id).join(', ')})` : ''}.`,
     `Importing ${basename(file)} would replace them with the document's text (the current version stays in the history; undo brings it back).`,
     'Add --force to replace them, or import into a new design with --name <new name>.',
   ].join('\n');
@@ -345,20 +346,20 @@ function wouldReplace(mdPath: string, name: string, file: string): string | null
 
 /**
  * Stage 1: converts the document, keeps the original in source/ and writes the
- * Markdown (with ids) as a version of design/<name>/design.md: the first one of a new
+ * Markdown (with ids) as a version of the design.md in `home`/<name>/: the first one of a new
  * design, the next one of an existing design. With `name`, the design is that one;
  * without, a new one named after the document's first heading. An existing design
  * with blocks or open comments is replaced only with `force`. Takes the design's
  * round lock (`lock`, for tests) before it writes anything, so it never writes under
  * a running round; a directory it made for a refused or failed import is removed.
  */
-export function prepareImport(input: ImportInput, opts: { root: string; name?: string; force?: boolean; lock?: typeof takeRoundLock }): Prepared {
+export function prepareImport(input: ImportInput, opts: { home: string; name?: string; force?: boolean; lock?: typeof takeRoundLock }): Prepared {
   const md = toMarkdown(input.filename, input.bytes);
   const given = opts.name?.normalize('NFC');
   if (given !== undefined && !isDesignName(given)) throw new ImportError(`"${given}" is not a design name: use letters, digits, "-", "_" and ".", not starting with "."`, 'name');
-  const name = given ?? nameFor(opts.root, md, input.filename);
-  const dir = join(opts.root, 'design', name);
-  const busy = (detail: string) => new ImportError(`a round is running in design/${name} ${detail}; import when it ends`, 'busy');
+  const name = given ?? nameFor(opts.home, md, input.filename);
+  const dir = join(opts.home, name);
+  const busy = (detail: string) => new ImportError(`a round is running in ${tildePath(dir)} ${detail}; import when it ends`, 'busy');
   if (roundRunning(dir)) throw busy('(in this Specfit)');
   const made = !existsSync(dir);
   if (made) mkdirSync(dir, { recursive: true });
@@ -370,7 +371,7 @@ export function prepareImport(input: ImportInput, opts: { root: string; name?: s
   let done = false;
   try {
     const mdPath0 = join(dir, 'design.md');
-    const replace = !opts.force && existsSync(mdPath0) ? wouldReplace(mdPath0, name, input.filename) : null;
+    const replace = !opts.force && existsSync(mdPath0) ? wouldReplace(mdPath0, input.filename) : null;
     if (replace) throw new ImportError(replace, 'exists');
     const source = saveSource(dir, input.filename, input.bytes);
     const text = serializeDoc(assignIds(parseDoc(md)).doc);
@@ -378,6 +379,7 @@ export function prepareImport(input: ImportInput, opts: { root: string; name?: s
     let version: number;
     if (!existsSync(mdPath)) {
       writeFileSync(mdPath, text, { flag: 'wx' });
+      recordWrite(mdPath, text);
       version = new DesignStore(dir).read().version;
     } else {
       version = new DesignStore(dir).writeMd(text, `import ${basename(source)} · text`);
@@ -507,9 +509,10 @@ export type ImportResult =
   | { ok: false; name: string; version: number; source: string; reason: FailReason; detail: string; timing: ApplyResult['timing'] };
 
 export interface ImportOpts extends RoundOpts {
-  root: string;
+  /** The designs folder. */
+  home: string;
   name?: string;
-  /** The agent; default: design/specfit.json and design/<name>/specfit.json, as for apply. */
+  /** The agent; default: the shared specfit.json and the design's own, as for apply. */
   config?: AgentConfig;
   /** Whether the agent gets the repo's schema and routes (default: when the design is in a git repo). */
   repo?: boolean;
@@ -521,7 +524,7 @@ export interface ImportOpts extends RoundOpts {
 }
 
 /** Stage 2 on a prepared import: the design-import agent round. */
-export async function importStage(prep: Prepared, opts: Omit<ImportOpts, 'root' | 'name'>): Promise<ImportResult> {
+export async function importStage(prep: Prepared, opts: Omit<ImportOpts, 'home' | 'name'>): Promise<ImportResult> {
   const store = new DesignStore(prep.dir);
   const config = opts.config ?? loadConfig(prep.dir);
   const files = opts.repo === false ? new Map<string, Uint8Array>() : repoContext(prep.dir);

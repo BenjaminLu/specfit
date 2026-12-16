@@ -19,9 +19,10 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { checkDoc, relatedOf, type Issue } from './check.ts';
 import { diffDocs } from './diff.ts';
+import { tildePath } from './home.ts';
 import { assignIds, targetsOf } from './ids.ts';
 import { isBlock, type Comment, type DesignDoc, type Part, type Question } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
@@ -161,7 +162,7 @@ export function defaultConfig(agent: 'claude' | 'codex' = 'claude', lang: Lang =
 const strings = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === 'string');
 
 /**
- * `design/specfit.json`, overridden by `design/<name>/specfit.json`, over the Claude
+ * The designs folder's `specfit.json`, overridden by the design's own, over the Claude
  * default. The model fields (`model`, `modelFlag`, `models`) default to the CLI the
  * command ends up running, so a Codex command never inherits Claude's `--model opus`,
  * and a command Specfit does not know gets no model flag unless the file sets one.
@@ -176,7 +177,7 @@ export function loadConfig(designDir: string): AgentConfig {
     if (!existsSync(p)) continue;
     const j = JSON.parse(readFileSync(p, 'utf8')) as Partial<AgentConfig>;
     const a = (j.agent ?? {}) as Partial<AgentConfig['agent']>;
-    const where = basename(join(p, '..')) === 'design' ? 'design/specfit.json' : `design/${basename(join(p, '..'))}/specfit.json`;
+    const where = tildePath(p);
     if (a.command !== undefined && (!strings(a.command) || !a.command.length || !a.command[0])) throw new Error(`${where}: agent.command must be a non-empty list of strings`);
     if (a.extraArgs !== undefined && !strings(a.extraArgs)) throw new Error(`${where}: agent.extraArgs must be a list of strings`);
     if (a.loginHint !== undefined && typeof a.loginHint !== 'string') throw new Error(`${where}: agent.loginHint must be a string`);
@@ -594,6 +595,7 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
       writeFileSync(p, bytes, { flag: 'wx' });
     }
     const gitBefore = gitState(store.dir);
+    const siblings = new Set(running);
     const filesBefore = designFiles(store.dir);
     opts.onStart?.(work);
 
@@ -603,7 +605,7 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     const touched = undoForeignChanges(store.dir, filesBefore);
     if (touched.length) return fail('contract', `the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
     // Before anything else: an answer (copy untouched) or a failed run must not hide a write past the design dir.
-    const outside = gitChanges(gitBefore, gitState(store.dir));
+    const outside = gitChanges(gitBefore, gitState(store.dir), store.dir, siblings);
     if (outside.length) return fail('contract', outside.map(p => `the agent wrote outside the design dir: ${p}`).join('; '));
     if (opts.signal?.aborted) return fail('contract', `${opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason)}; the agent was stopped and design.md is unchanged`);
     if (run.missing) return fail('missingCli', `${cmd} was not found. Install it, then log in: ${config.agent.loginHint}`);
@@ -1043,10 +1045,28 @@ function gitState(dir: string): GitState | null {
   return { root, designRel: relative(root, realpathSync(dir)), files };
 }
 
-function gitChanges(before: GitState | null, after: GitState | null): string[] {
+/**
+ * The repo files that changed during the round in `dir`, outside it, and that this Specfit
+ * did not write. One server has many designs open: what it wrote in another one meanwhile
+ * (a comment, a version, an export), and the working dir of a round there (`running`, the
+ * rounds at the start; those at the end are added), are not this agent's doing.
+ */
+function gitChanges(before: GitState | null, after: GitState | null, dir: string, runningBefore: Set<string>): string[] {
   if (!before || !after) return [];
+  const home = dirname(dir);
+  const homeRel = dirname(before.designRel);
+  const workDirs = [...runningBefore, ...running].map(d => join(d, APPLY_DIR) + sep);
+  const ours = (p: string) => {
+    const path = join(home, relative(homeRel, p)); // as the stores name it: the repo root is a resolved path
+    if (workDirs.some(d => path.startsWith(d))) return true;
+    try {
+      return storeWrote(path, createHash('sha256').update(readFileSync(join(before.root, p))).digest('hex'));
+    } catch {
+      return false; // gone, or not a file
+    }
+  };
   const paths = new Set([...before.files.keys(), ...after.files.keys()]);
-  return [...paths].filter(p => before.files.get(p) !== after.files.get(p) && !p.startsWith(`${before.designRel}/`)).sort();
+  return [...paths].filter(p => before.files.get(p) !== after.files.get(p) && !p.startsWith(`${before.designRel}/`) && !ours(p)).sort();
 }
 
 /** Every file in the design dir except `.apply/`, with its bytes. */

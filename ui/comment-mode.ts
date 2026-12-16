@@ -1,6 +1,6 @@
 // Comment mode, ported from the prototype: C toggles it; click an element or drag a
 // box over several; the popover sits below, above or beside what was circled, never
-// on it; Enter saves through POST /api/comments and the mode stays on for the next
+// on it; Enter saves through POST api/comments and the mode stays on for the next
 // one; Esc closes the popover, a second Esc leaves the mode. Numbered dots sit
 // beside an arrow's label or at an element's top-right corner.
 
@@ -246,11 +246,11 @@ async function saveComment(): Promise<void> {
   closePopover();
   try {
     if (edit) {
-      await api('PATCH', `/api/comments/${encodeURIComponent(edit)}`, { text });
+      await api('PATCH', `api/comments/${encodeURIComponent(edit)}`, { text });
       UI.focusComment = edit;
       toast(T(`Updated comment #${numOf(edit)}`, `已更新評論 #${numOf(edit)}`));
     } else {
-      const r = await api<{ comment: { id: string } }>('POST', '/api/comments', { target: targets, text });
+      const r = await api<{ comment: { id: string } }>('POST', 'api/comments', { target: targets, text });
       UI.fresh = r.comment.id;
       UI.focusComment = r.comment.id;
       UI.side = 'comments';
@@ -264,7 +264,7 @@ async function saveComment(): Promise<void> {
 
 export async function deleteComment(id: string): Promise<void> {
   try {
-    await api('DELETE', `/api/comments/${encodeURIComponent(id)}`);
+    await api('DELETE', `api/comments/${encodeURIComponent(id)}`);
     toast(T(`Deleted comment #${numOf(id)}`, `已刪除評論 #${numOf(id)}`));
     await hooks.reload();
   } catch (e) {
@@ -274,7 +274,7 @@ export async function deleteComment(id: string): Promise<void> {
 
 export async function updateComment(id: string, text: string): Promise<void> {
   try {
-    await api('PATCH', `/api/comments/${encodeURIComponent(id)}`, { text });
+    await api('PATCH', `api/comments/${encodeURIComponent(id)}`, { text });
     await hooks.reload();
   } catch (e) {
     toast(Tf('Not saved: {m}', '沒有存起來：{m}', { m: (e as Error).message }));

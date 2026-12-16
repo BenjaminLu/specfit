@@ -37,7 +37,7 @@ test('the 對話 tab is open on load; A focuses the input; ⇧A applies comments
   await input(page).press('Escape');
   await expect(input(page)).not.toBeFocused();
   await page.evaluate(async () => {
-    await fetch('/api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 'sequence:booking#m4', text: '送出前要先確認還有名額，滿了回 409' }) });
+    await fetch('api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 'sequence:booking#m4', text: '送出前要先確認還有名額，滿了回 409' }) });
   });
   await expect(page.locator('#applyCount')).toHaveText('1');
   await page.keyboard.press('Shift+A');
@@ -126,7 +126,7 @@ test('an apply round appears in the conversation', async ({ page, app }) => {
   useFake(app, 'happy');
   await open(page, app, 'sequence');
   await page.evaluate(async () => {
-    await fetch('/api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 'sequence:booking#m4', text: '送出前要先確認還有名額' }) });
+    await fetch('api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 'sequence:booking#m4', text: '送出前要先確認還有名額' }) });
   });
   await expect(page.locator('#applyCount')).toHaveText('1');
   await page.keyboard.press('Shift+A');
@@ -252,7 +252,7 @@ test('a redraw keeps the reader’s place and open step lists; a new turn brings
   await page.locator('#sideBody .msg-a details').first().locator('summary').click();
   // something else redraws the panel: a comment comes in
   await page.evaluate(async () => {
-    await fetch('/api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 'sequence:booking#m1', text: '顯示剩餘名額' }) });
+    await fetch('api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 'sequence:booking#m1', text: '顯示剩餘名額' }) });
   });
   await expect(page.locator('#tcComments')).toHaveText('1');
   expect(await body.evaluate(b => b.scrollTop)).toBe(0);

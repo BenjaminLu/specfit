@@ -6,11 +6,12 @@
 // unchanged is an answer and makes no version; an edit is committed as one version.
 //
 // The conversation is a log, one JSON object per line, in
-// `design/<name>/.chat/<conversation>.jsonl`: every message and reply, and every
+// `<design>/.chat/<conversation>.jsonl`: every message and reply, and every
 // apply round too (the conversation is the record of what was done). It stays on this
 // machine: nothing reads it but the page and the next prompt; never design.md, an
 // export or a handoff. 新對話 starts a new file; the newest file is the current one.
 
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -163,12 +164,14 @@ export function readChat(dir: string, conversation: string): ChatLine[] {
 }
 
 /**
- * Keeps the chat logs and the round lock out of git: `design/.gitignore` gets `*\/.chat/`
- * and `*\/.round.lock`, each added when the file lacks it. The repo's own .gitignore is
- * never touched.
+ * Keeps the chat logs and the round lock out of git, when the designs folder is in a git
+ * work tree: its `.gitignore` gets `*\/.chat/` and `*\/.round.lock`, each added when the
+ * file lacks it. The repo's own .gitignore is never touched, and a plain folder gets none.
  */
-export function ignoreChatLogs(designRoot: string): void {
-  const p = join(designRoot, '.gitignore');
+export function ignoreChatLogs(home: string): void {
+  const git = spawnSync('git', ['-C', home, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' });
+  if (git.status !== 0 || git.stdout.trim() !== 'true') return;
+  const p = join(home, '.gitignore');
   const cur = existsSync(p) ? readFileSync(p, 'utf8') : '';
   const have = new Set(cur.split(/\r?\n/).map(l => l.trim()));
   // The conversation logs, and the round lock (src/round-lock.ts), which a crash can leave behind.

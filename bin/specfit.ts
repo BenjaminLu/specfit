@@ -1,37 +1,43 @@
 #!/usr/bin/env bun
-// specfit [name]: opens design/<name>/ in the browser. With no name it opens the
-// only design, or lists them. A missing design.md is created from a one-line
-// template. The process ends on Ctrl-C / SIGTERM, through process.exit.
-// specfit export [name]: writes the exports to design/<name>/export/ and prints
+// Designs are folders in ~/Specfit, in SPECFIT_HOME or, with --here, in ./design
+// (src/home.ts).
+// specfit [name]: opens that design in the browser. With no name it opens the only
+// design, or lists them. A missing design.md is created from a one-line template.
+// The process ends on Ctrl-C / SIGTERM, through process.exit.
+// specfit export [name]: writes the exports to the design's export/ and prints
 // their paths.
-// specfit import <file> [--name n]: imports a .md or .html document into
-// design/<name>/ (src/importer.ts): the converted text, then the agent's blocks.
+// specfit import <file> [--name n]: imports a .md or .html document as a design
+// (src/importer.ts): the converted text, then the agent's blocks.
 // specfit skills install [--claude|--codex] [--force]: copies skills/* into the
 // agent's skills folder (src/skills-install.ts) and prints what it did.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
-import { DEFAULT_PORT, isDesignName, startServer } from '../src/server.ts';
+import { designHome, isDesignName, tildePath } from '../src/home.ts';
+import { DEFAULT_PORT, startServer } from '../src/server.ts';
 import { takeRoundLock } from '../src/round-lock.ts';
 import { DesignStore } from '../src/store.ts';
 import { installSkills, skillsDir, SkillsInstallError, type SkillsAgent } from '../src/skills-install.ts';
 
-const USAGE = `usage: specfit [name] [--port N] [--no-open]
-       specfit export [name] [--kind K]... [--delta] [--comments]
-       specfit import <file> [--name N] [--force]
+const USAGE = `usage: specfit [name] [--here] [--port N] [--no-open]
+       specfit export [name] [--here] [--kind K]... [--delta] [--comments]
+       specfit import <file> [--here] [--name N] [--force]
        specfit skills install [--claude|--codex] [--force]
 
-  specfit <name>   open design/<name>/design.md, creating it if missing
+Designs live in ~/Specfit, one folder each: ~/Specfit/<name>/design.md. Set SPECFIT_HOME to
+keep them in another folder; --here uses design/ in the current folder instead.
+
+  specfit <name>   open the design <name>, creating it if missing
   specfit          open the only design, or list them
-  specfit export   write design/<name>/export/: ${EXPORT_KINDS.join(', ')} (all by default);
+  specfit export   write the design's export/: ${EXPORT_KINDS.join(', ')} (all by default);
                    --delta adds handoff-delta.md, the changes since the last handoff;
                    --comments adds design-with-comments.md
-  specfit import   turn a .md or .html document into design/<name>/design.md: the text as is,
-                   then the agent adds the flow, sequence, ER and API and marks what it could
-                   not tell as 待確認. The name is --name, else the document's first heading.
+  specfit import   turn a .md or .html document into a design: the text as is, then the
+                   agent adds the flow, sequence, ER and API and marks what it could not
+                   tell as 待確認. The name is --name, else the document's first heading.
                    --force replaces an existing design that has blocks or open comments.
   specfit skills install
                    copy the design-apply, design-chat and design-import skills into Claude
@@ -73,6 +79,7 @@ async function importCommand(argv: string[]): Promise<never> {
   let file: string | undefined;
   let name: string | undefined;
   let force = false;
+  let here = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '-h' || a === '--help') {
@@ -82,21 +89,23 @@ async function importCommand(argv: string[]): Promise<never> {
       name = argv[++i]?.normalize('NFC');
       if (!name) die('--name needs a design name');
     } else if (a === '--force') force = true;
+    else if (a === '--here') here = true;
     else if (a.startsWith('-')) die(`unknown option ${a}\n\n${USAGE}`);
     else if (file === undefined) file = a;
     else die(`one file at a time\n\n${USAGE}`);
   }
   if (!file) die(`which file?\n\n${USAGE}`);
-  const root = process.cwd();
+  const home = homeFor(here);
+  const flag = here ? ' --here' : '';
   const t0 = performance.now();
   let prep: Prepared;
   try {
-    prep = prepareImport(readSourceFile(resolve(file)), { root, name, force });
+    prep = prepareImport(readSourceFile(resolve(file)), { home, name, force });
   } catch (e) {
     die(e instanceof Error ? e.message : String(e));
   }
-  const where = `design/${prep.name}/design.md`;
-  console.log(`Converted ${basename(file)} into ${where} (v${prep.version}); the original is in design/${prep.name}/${prep.source}.`);
+  const where = tildePath(join(prep.dir, 'design.md'));
+  console.log(`Converted ${basename(file)} into ${where} (v${prep.version}); the original is in ${tildePath(join(prep.dir, prep.source))}.`);
   console.log('The agent is adding the flow, sequence, ER and API…');
   let res: ImportResult;
   try {
@@ -111,11 +120,11 @@ async function importCommand(argv: string[]): Promise<never> {
   }
   const secs = Math.round((performance.now() - t0) / 1000);
   if (!res.ok) {
-    die(`the agent stage did not finish (${res.reason}): ${res.detail}\nThe converted text is kept in ${where} (v${res.version}). To try again: specfit import ${file} --name ${prep.name}`);
+    die(`the agent stage did not finish (${res.reason}): ${res.detail}\nThe converted text is kept in ${where} (v${res.version}). To try again: specfit import ${file} --name ${prep.name}${flag}`);
   }
   console.log(`${where} v${res.version}: ${res.blocks.length} blocks, ${res.pending} 待確認 to confirm, in ${secs} s.`);
   for (const e of res.errors) console.log(`  a block does not parse: ${e}`);
-  console.log(`Open it with: specfit ${prep.name}`);
+  console.log(`Open it with: specfit ${prep.name}${flag}`);
   process.exit(0);
 }
 
@@ -124,6 +133,7 @@ function exportArgs(argv: string[]) {
   const kinds: ExportKind[] = [];
   let delta = false;
   let comments = false;
+  let here = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '-h' || a === '--help') {
@@ -131,6 +141,7 @@ function exportArgs(argv: string[]) {
       process.exit(0);
     } else if (a === '--delta') delta = true;
     else if (a === '--comments') comments = true;
+    else if (a === '--here') here = true;
     else if (a === '--kind') {
       const k = argv[++i] ?? '';
       if (!isExportKind(k)) die(`--kind takes one of ${EXPORT_KINDS.join(', ')}`);
@@ -139,19 +150,21 @@ function exportArgs(argv: string[]) {
     else if (name === undefined) name = a.normalize('NFC');
     else die(`one design at a time\n\n${USAGE}`);
   }
-  return { name, kinds: kinds.length ? kinds : [...EXPORT_KINDS], delta, comments };
+  return { name, kinds: kinds.length ? kinds : [...EXPORT_KINDS], delta, comments, here };
 }
 
 function args(argv: string[]) {
   let name: string | undefined;
   let port = DEFAULT_PORT;
   let open = true;
+  let here = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '-h' || a === '--help') {
       console.log(USAGE);
       process.exit(0);
     } else if (a === '--no-open') open = false;
+    else if (a === '--here') here = true;
     else if (a === '--port') {
       port = Number(argv[++i]);
       if (!Number.isInteger(port) || port < 0 || port > 65535) die('--port needs a port number');
@@ -159,7 +172,7 @@ function args(argv: string[]) {
     else if (name === undefined) name = a.normalize('NFC');
     else die(`one design at a time\n\n${USAGE}`);
   }
-  return { name, port, open };
+  return { name, port, open, here };
 }
 
 function die(msg: string): never {
@@ -167,10 +180,12 @@ function die(msg: string): never {
   process.exit(1);
 }
 
-function designs(designRoot: string): string[] {
-  if (!existsSync(designRoot)) return [];
-  return readdirSync(designRoot, { withFileTypes: true })
-    .filter(d => d.isDirectory() && isDesignName(d.name) && existsSync(join(designRoot, d.name, 'design.md')))
+const homeFor = (here: boolean) => designHome({ here, cwd: process.cwd(), env: process.env });
+
+function designs(home: string): string[] {
+  if (!existsSync(home)) return [];
+  return readdirSync(home, { withFileTypes: true })
+    .filter(d => d.isDirectory() && isDesignName(d.name) && existsSync(join(home, d.name, 'design.md')))
     .map(d => d.name)
     .sort();
 }
@@ -187,23 +202,24 @@ if (argv[0] === 'import') await importCommand(argv.slice(1));
 if (argv[0] === 'skills') skillsCommand(argv.slice(1));
 const exporting = argv[0] === 'export';
 const opts = exporting ? { ...args([]), ...exportArgs(argv.slice(1)) } : { ...args(argv), kinds: [], delta: false, comments: false };
-const root = process.cwd();
-const designRoot = join(root, 'design');
+const home = homeFor(opts.here);
+const flag = opts.here ? ' --here' : '';
 let name = opts.name;
 if (name === undefined) {
-  const all = designs(designRoot);
-  if (!all.length) die('no design here yet. Start one with: specfit <name>');
+  const all = designs(home);
+  if (!all.length) die(`no design in ${tildePath(home)} yet. Start one with: specfit <name>${flag}`);
   if (all.length > 1) {
-    console.log(`Designs in ${designRoot}:\n${all.map(n => `  ${n}`).join('\n')}\n\n${exporting ? 'Export one with: specfit export <name>' : 'Open one with: specfit <name>'}`);
+    console.log(`Designs in ${tildePath(home)}:\n${all.map(n => `  ${n}`).join('\n')}\n\n${exporting ? 'Export one with: specfit export <name>' : 'Open one with: specfit <name>'}${flag}`);
     process.exit(0);
   }
   name = all[0]!;
 }
 if (!isDesignName(name)) die(`"${name}" is not a design name: use letters, digits, "-", "_" and ".", not starting with "."`);
 
+const dir = join(home, name);
+const mdPath = join(dir, 'design.md');
 if (exporting) {
-  if (!existsSync(join(designRoot, name, 'design.md'))) die(`no design/${name}/design.md`);
-  const dir = join(designRoot, name);
+  if (!existsSync(mdPath)) die(`no ${tildePath(mdPath)}`);
   // A round in another process (the page) would take these files for the agent's and fail.
   const lock = takeRoundLock(dir);
   if (!lock.ok) die(`a round is running; export when it ends ${lock.message}`);
@@ -215,18 +231,17 @@ if (exporting) {
     die(e instanceof Error ? e.message : String(e));
   }
   lock.release();
-  for (const p of paths) console.log(relative(root, p));
+  for (const p of paths) console.log(p);
   process.exit(0);
 }
 
-const mdPath = join(designRoot, name, 'design.md');
 if (!existsSync(mdPath)) {
-  mkdirSync(join(designRoot, name), { recursive: true });
+  mkdirSync(dir, { recursive: true });
   writeFileSync(mdPath, `# ${name}\n`);
-  console.log(`Created design/${name}/design.md`);
+  console.log(`Created ${tildePath(mdPath)}`);
 }
 
-const server = startServer({ root, name, port: opts.port });
+const server = startServer({ home, name, port: opts.port });
 console.log(`Specfit: ${name} at ${server.url}  (Ctrl-C to stop)`);
 if (opts.open) openBrowser(server.url);
 

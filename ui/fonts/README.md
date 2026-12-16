@@ -1,6 +1,6 @@
 # Fonts
 
-The page loads its fonts from the local Specfit server (`/fonts/…`), never from the network.
+The page loads its fonts from the local Specfit server (`fonts/…` under each design's address), never from the network.
 Each family keeps its licence beside it. The files are byte-for-byte the upstream releases, only renamed; none is subset.
 
 | Family | File | Version | Source | Licence |

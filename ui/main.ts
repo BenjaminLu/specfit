@@ -589,7 +589,7 @@ async function previewVersion(v: number): Promise<void> {
   if (!S.data || v === S.data.version) return exitPreview();
   const h = S.data.history.find(x => x.v === v);
   try {
-    const d = await api<DocView>('GET', `/api/version/${v}`);
+    const d = await api<DocView>('GET', `api/version/${v}`);
     setCommenting(false);
     S.preview = { ...d, note: h?.note ?? '', at: h?.at ?? '' };
     clearRel();
@@ -790,7 +790,7 @@ function editProse(el: HTMLElement): void {
       return;
     }
     try {
-      const r = await api<{ version: number }>('POST', `/api/prose/${encodeURIComponent(id)}`, { text });
+      const r = await api<{ version: number }>('POST', `api/prose/${encodeURIComponent(id)}`, { text });
       toast(T(`Saved as v${r.version}`, `已存成 v${r.version}`));
     } catch (e) {
       el.textContent = before;
@@ -830,7 +830,7 @@ async function reload(before?: DocView | null): Promise<void> {
   }
   loading = (async () => {
     try {
-      const d = await api<DocView>('GET', '/api/doc');
+      const d = await api<DocView>('GET', 'api/doc');
       const prev = before ?? S.data;
       S.data = d;
       // The server's word on the round wins: one that ended while the stream was down ends here too.
@@ -865,7 +865,7 @@ function listen(): void {
   let es: EventSource | null = null;
   let t: ReturnType<typeof setTimeout> | undefined;
   const connect = () => {
-    es = new EventSource('/api/events');
+    es = new EventSource('api/events');
     es.addEventListener('doc', () => {
       clearTimeout(t);
       t = setTimeout(() => void reload(), 20);
@@ -1086,7 +1086,7 @@ async function startApply(): Promise<void> {
   closePopover();
   const seen = counters.events;
   try {
-    const r = await api<{ ids: string[]; known: string[] }>('POST', '/api/apply');
+    const r = await api<{ ids: string[]; known: string[] }>('POST', 'api/apply');
     // The stream usually says so first; a round that already ended (a missing CLI) must not come back.
     if (counters.events === seen && r.ids.length) beginRound({ ids: r.ids, known: r.known, at: new Date().toISOString(), lines: [] });
   } catch (e) {
@@ -1196,7 +1196,7 @@ async function sendImport(form: FormData): Promise<void> {
   importMsg(T('Converting…', '轉換中…'), false);
   const seen = counters.events;
   try {
-    const r = await fetch('/api/import', { method: 'POST', body: form });
+    const r = await fetch('api/import', { method: 'POST', body: form });
     const j = (await r.json().catch(() => ({}))) as { error?: string; source?: string; at?: string };
     if (!r.ok) throw new Error(j.error ?? String(r.status));
     importDraft = '';
@@ -1532,7 +1532,7 @@ async function boot(): Promise<void> {
   const root = $('#app');
   let d: DocView;
   try {
-    d = await api<DocView>('GET', '/api/doc');
+    d = await api<DocView>('GET', 'api/doc');
   } catch (e) {
     root.innerHTML = `<div class="empty-view"><b>Specfit</b>${esc((e as Error).message)}</div>`;
     return;
@@ -1566,9 +1566,10 @@ async function boot(): Promise<void> {
   if (d.config.unrestricted) {
     const w = $('#agentWarn');
     w.hidden = false;
-    w.innerHTML = `<span>${T(
-      'The agent command in design/specfit.json has no <code>--restricted</code>, so the agent can read and edit past the design folder. Add it, or remove agent.command to use the default.',
-      'design/specfit.json 的 agent 指令沒有 <code>--restricted</code>，agent 能讀寫設計資料夾以外的檔案。加上它，或拿掉 agent.command 用預設的指令。',
+    w.innerHTML = `<span>${Tf(
+      'The agent command in {file} has no <code>--restricted</code>, so the agent can read and edit past the design folder. Add it, or remove agent.command to use the default.',
+      '{file} 的 agent 指令沒有 <code>--restricted</code>，agent 能讀寫設計資料夾以外的檔案。加上它，或拿掉 agent.command 用預設的指令。',
+      { file: esc(d.config.sharedFile) },
     )}</span>`;
   }
 }

@@ -6,16 +6,18 @@
 import type { ChatLine } from '../src/chat.ts';
 import type { Issue } from '../src/check.ts';
 import type { Comment, DesignDoc } from '../src/model.ts';
-import type { ChangeGroup, ErLayout } from '../src/server.ts';
+import type { ErLayout } from '../src/design-app.ts';
+import type { ChangeGroup } from '../src/export/changes.ts';
 import type { VersionEntry } from '../src/store.ts';
 import { T, Tf } from './i18n.ts';
 import { esc } from './util.ts';
 
 export type Mark = 'new' | 'mod' | 'del';
 
-/** GET /api/doc and GET /api/version/:v. */
+/** GET api/doc and GET api/version/:v. */
 export interface DocView {
   name: string;
+  /** Where its design.md is: from `~` under the home folder, else absolute. */
   path: string;
   doc: DesignDoc;
   issues: Issue[];
@@ -31,6 +33,8 @@ export interface DocView {
     cli: string;
     agentName: string;
     unrestricted: boolean;
+    /** The specfit.json every design shares, written like `path`. */
+    sharedFile: string;
     agent: { loginHint: string; command: string[]; model?: string; models?: { id: string; label: string; note: string }[] };
     /** The agents the model menu offers, with their models. */
     agents: { cli: string; name: string; models: { id: string; label: string; note: string }[] }[];
@@ -111,7 +115,7 @@ export const S: {
   chat: ChatRound | null;
   /** An import's agent stage in progress (the one round too). */
   imp: ImportRound | null;
-  /** The current conversation (GET /api/chat). */
+  /** The current conversation (GET api/chat). */
   log: { conversation: string | null; lines: ChatLine[] };
 } = { data: null, preview: null, live: null, round: null, chat: null, imp: null, log: { conversation: null, lines: [] } };
 
@@ -244,6 +248,7 @@ export const hooks = {
 };
 
 /** Same-origin JSON call; throws the server's error text. */
+/** A request to this design's server: `path` is relative (`api/doc`) to the page's address, /d/<name>/. */
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(path, {
     method,

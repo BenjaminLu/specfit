@@ -1,4 +1,4 @@
-// The whole loop through the `specfit` command, in a temp git repo, with
+// The whole loop through the `specfit` command with --here, in a temp git repo, with
 // tests/fake-agent.ts as the agent CLI: import a PRD, open the design, comment,
 // apply, chat (an answer, then an edit), export. Afterwards git sees changes only
 // under design/, the handoff carries what was applied, and nothing of the
@@ -9,6 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { at, originOf } from './urls.ts';
 
 const bin = join(import.meta.dir, '../bin/specfit.ts');
 const fake = join(import.meta.dir, 'fake-agent.ts');
@@ -19,11 +20,13 @@ const EDIT = 'EDIT-SENTINEL-77ad';
 const SAY = 'SAY-SENTINEL-b40e';
 
 let root: string;
+/** A home folder of its own: nothing here may touch the real ~/Specfit. */
+const env = { ...process.env, HOME: join(tmpdir(), 'specfit-e2e-no-home'), SPECFIT_HOME: '' };
 const design = (...p: string[]) => join(root, 'design', ...p);
 const md = () => readFileSync(design('coffee', 'design.md'), 'utf8');
 const git = (...a: string[]) => spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' });
 
-/** Points design/specfit.json at the fake agent in `mode`; extra env goes on the command line through env(1). */
+/** Points the shared specfit.json at the fake agent in `mode`; extra env goes on the command line through env(1). */
 const useFake = (mode: string, env: Record<string, string> = {}) =>
   writeFileSync(
     design('specfit.json'),
@@ -54,7 +57,7 @@ describe('end to end', () => {
     // 1. import
     mkdirSync(design(), { recursive: true });
     useFake('import');
-    const imp = spawnSync(process.execPath, [bin, 'import', prd, '--name', 'coffee'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+    const imp = spawnSync(process.execPath, [bin, 'import', prd, '--name', 'coffee', '--here'], { cwd: root, env, encoding: 'utf8', timeout: 20_000 });
     expect(imp.stderr + imp.stdout).toContain('2 待確認');
     expect(imp.status).toBe(0);
     expect(existsSync(design('coffee', 'source', 'prd.md'))).toBe(true);
@@ -63,25 +66,25 @@ describe('end to end', () => {
     expect(existsSync(design('coffee', 'history.json'))).toBe(true);
 
     // 2. open it
-    const child = spawn(process.execPath, [bin, 'coffee', '--no-open', '--port', '0'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [bin, 'coffee', '--here', '--no-open', '--port', '0'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout!.on('data', d => (out += d));
     child.stderr!.on('data', d => (out += d));
     const t0 = performance.now();
-    while (!/http:\/\/127\.0\.0\.1:\d+/.test(out) && performance.now() - t0 < 8000) await Bun.sleep(20);
-    const url = /http:\/\/127\.0\.0\.1:\d+/.exec(out)?.[0];
+    while (!/http:\/\/127\.0\.0\.1:\d+\/d\/coffee\//.test(out) && performance.now() - t0 < 8000) await Bun.sleep(20);
+    const url = /http:\/\/127\.0\.0\.1:\d+\/d\/coffee\//.exec(out)?.[0];
     expect(url).toBeDefined();
     const exited = new Promise<number | null>(res => child.on('exit', code => res(code)));
     try {
       expect(readFileSync(design('.gitignore'), 'utf8')).toBe('*/.chat/\n*/.round.lock\n');
       const send = async (method: string, path: string, body?: unknown) => {
-        const r = await fetch(url + path, { method, headers: { 'content-type': 'application/json', origin: url! }, body: body === undefined ? undefined : JSON.stringify(body) });
+        const r = await fetch(at(url!, path), { method, headers: { 'content-type': 'application/json', origin: originOf(url!) }, body: body === undefined ? undefined : JSON.stringify(body) });
         const text = await r.text();
         return { status: r.status, body: text ? (JSON.parse(text) as any) : null };
       };
       const events: { event: string; data: any }[] = [];
       const ac = new AbortController();
-      const res = await fetch(`${url}/api/events`, { signal: ac.signal });
+      const res = await fetch(`${url}api/events`, { signal: ac.signal });
       (async () => {
         const reader = res.body!.getReader();
         const dec = new TextDecoder();
@@ -168,7 +171,7 @@ describe('end to end', () => {
     expect(await exited).toBe(0);
 
     // 6. export
-    const exp = spawnSync(process.execPath, [bin, 'export', 'coffee'], { cwd: root, encoding: 'utf8' });
+    const exp = spawnSync(process.execPath, [bin, 'export', 'coffee', '--here'], { cwd: root, env, encoding: 'utf8' });
     expect(exp.status).toBe(0);
     const files = ['handoff.md', 'design.md', 'openapi.yaml', 'schema.dbml', 'changes.md'];
     for (const f of files) {

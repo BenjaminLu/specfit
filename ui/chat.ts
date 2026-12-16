@@ -63,7 +63,7 @@ function modelMenu(): string {
 async function pickModel(cli: string, model: string): Promise<void> {
   UI.modelOpen = false;
   try {
-    const { changed, file, ...config } = await api<DocView['config'] & { changed: string[]; file: string }>('PUT', '/api/config', { cli, model });
+    const { changed, file, ...config } = await api<DocView['config'] & { changed: string[]; file: string }>('PUT', 'api/config', { cli, model });
     if (S.data) S.data.config = config;
     renderSide();
     hooks.renderPill();
@@ -82,10 +82,10 @@ async function pickModel(cli: string, model: string): Promise<void> {
 
 /* ---------- the conversation ---------- */
 
-/** GET /api/chat: the current conversation. */
+/** GET api/chat: the current conversation. */
 export async function loadChat(): Promise<void> {
   try {
-    S.log = await api<typeof S.log>('GET', '/api/chat');
+    S.log = await api<typeof S.log>('GET', 'api/chat');
     if (UI.side === 'chat') renderSide();
   } catch (e) {
     toast(Tf('Could not read the conversation: {m}', '讀不到對話紀錄：{m}', { m: (e as Error).message }));
@@ -183,11 +183,12 @@ export function failureHTML(e: RoundFailure, kind: 'apply' | 'chat' | 'import' =
   const d = `<span class="detail">${esc(e.detail)}</span>`;
   const cli = esc(e.agent);
   const login = `<code>${esc(e.loginHint)}</code>`;
+  const file = esc(S.data?.config.sharedFile ?? 'specfit.json');
   if (kind === 'import') {
     const lead = T('The document went in as text, but the agent did not finish the diagrams. Drop the file again to retry.', '文件已經以原文放進來，但 agent 沒有畫完圖。再拖一次檔案就會重試。');
     if (e.reason === 'notLoggedIn') return `${lead} ${Tf('{cli} is not logged in. Log in yourself in a terminal: {login}.', '{cli} 沒有登入。請自己在終端機登入：{login}。', { cli, login })}`;
     if (e.reason === 'stale') return `${lead} ${T('You changed design.md meanwhile: your edit is kept.', '你在這段時間改了 design.md：你的修改保留了。')}`;
-    if (e.reason === 'missingCli') return `${lead} ${Tf('{cli} was not found. Install it and log in ({login}), or set agent.command in design/specfit.json.', '找不到 {cli}。安裝後登入（{login}），或在 design/specfit.json 設定 agent.command。', { cli, login })}`;
+    if (e.reason === 'missingCli') return `${lead} ${Tf('{cli} was not found. Install it and log in ({login}), or set agent.command in {file}.', '找不到 {cli}。安裝後登入（{login}），或在 {file} 設定 agent.command。', { cli, login, file })}`;
     return `${lead} ${d}`;
   }
   switch (e.reason) {
@@ -203,7 +204,7 @@ export function failureHTML(e: RoundFailure, kind: 'apply' | 'chat' | 'import' =
         ? Tf('{cli} is not logged in. Log in yourself in a terminal: {login}, then send the message again.', '{cli} 沒有登入。請自己在終端機登入：{login}，再送一次訊息。', { cli, login })
         : Tf('{cli} is not logged in. Log in yourself in a terminal: {login}, then press ⇧A again.', '{cli} 沒有登入。請自己在終端機登入：{login}，再按一次 ⇧A。', { cli, login });
     case 'missingCli':
-      return Tf('{cli} was not found. Install it and log in ({login}), or set agent.command in design/specfit.json.', '找不到 {cli}。安裝後登入（{login}），或在 design/specfit.json 設定 agent.command。', { cli, login });
+      return Tf('{cli} was not found. Install it and log in ({login}), or set agent.command in {file}.', '找不到 {cli}。安裝後登入（{login}），或在 {file} 設定 agent.command。', { cli, login, file });
     case 'timeout':
       return Tf('The agent took too long and was stopped; design.md is unchanged. {d}', 'agent 太久沒做完，已經停掉，design.md 沒變。{d}', { d });
     case 'contract':
@@ -354,7 +355,7 @@ async function sendChat(raw: string): Promise<void> {
   autosize();
   const seen = counters.events;
   try {
-    const r = await api<{ conversation: string; at: string; known: string[] }>('POST', '/api/chat', { text, target, view });
+    const r = await api<{ conversation: string; at: string; known: string[] }>('POST', 'api/chat', { text, target, view });
     // The stream usually says so first; a round that already ended must not come back.
     if (counters.events === seen) {
       hooks.beginChat({ text, target, view, conversation: r.conversation, at: r.at, known: r.known, lines: [] });
@@ -392,7 +393,7 @@ export function initChat(): void {
       input.focus();
     } else if (a === 'new') {
       if (busy()) return toast(T('The agent is still busy; start a new chat when the round ends', 'agent 還在忙，這一輪結束再開新對話'));
-      void api<{ conversation: string }>('POST', '/api/chat/new')
+      void api<{ conversation: string }>('POST', 'api/chat/new')
         .then(r => {
           S.log = { conversation: r.conversation, lines: [] };
           renderSide();

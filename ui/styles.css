@@ -2,9 +2,9 @@
    real model are at the end, after "specfit additions". The prototype's Google Fonts
    @import is replaced by the bundled fonts below. */
 /* Fonts come from the local server (ui/fonts, SIL OFL 1.1; see ui/fonts/README.md), never from the network. */
-@font-face{font-family:"Geist";src:url("/fonts/geist/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Geist Mono";src:url("/fonts/geist/GeistMono-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Newsreader";src:url("/fonts/newsreader/Newsreader-Variable.ttf") format("truetype");font-weight:200 800;font-style:normal;font-display:swap}
+@font-face{font-family:"Geist";src:url("fonts/geist/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Geist Mono";src:url("fonts/geist/GeistMono-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Newsreader";src:url("fonts/newsreader/Newsreader-Variable.ttf") format("truetype");font-weight:200 800;font-style:normal;font-display:swap}
 :root{
   --bg:#fbfaf7; --surface:#ffffff; --surface-2:#f6f4f0; --surface-3:#efece6;
   --line:#ece8e1; --line-strong:#d9d3ca;

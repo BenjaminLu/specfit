@@ -13,6 +13,7 @@
 // changes touch, and the blocks that changed.
 
 import { createHash, createHmac } from 'node:crypto';
+import { dirname } from 'node:path';
 import type { Lang } from '../agent.ts';
 import { checkDoc, type Issue } from '../check.ts';
 import { diffDocs } from '../diff.ts';
@@ -32,8 +33,10 @@ export interface Criterion {
 }
 
 export interface HandoffCtx {
-  /** The design's name: it lives in `design/<name>/`. */
+  /** The design's name, for a design with no title. */
   name: string;
+  /** Its design.md, as tildePath writes it. */
+  path: string;
   version: number;
   lang?: Lang;
 }
@@ -510,11 +513,11 @@ function locationLines(ctx: HandoffCtx, w: Words): string[] {
   return [
     `## ${T('Where the design is, and its version', '設計稿位置與版本')}`,
     '',
-    `- ${Tf('Design: {p} (folder {d})', '設計稿：{p}（目錄 {d}）', { p: code(`design/${ctx.name}/design.md`), d: code(`design/${ctx.name}/`) })}`,
+    `- ${Tf('Design: {p} (folder {d})', '設計稿：{p}（目錄 {d}）', { p: code(ctx.path), d: code(`${dirname(ctx.path)}/`) })}`,
     `- ${Tf('Version: v{v}', '版本：v{v}', { v: ctx.version })}`,
     `- ${T(
-      'In the same repository you can read the original directly. Its HTML comments (`<!-- … -->`) are review marks (element ids and comments), not part of what to build.',
-      '在同一個 repo 裡可以直接讀原文。原文裡的 HTML 註解（`<!-- … -->`）是審閱用的標記（元素 id 與評論），不是要實作的內容。',
+      'On the same machine you can read the original directly. Its HTML comments (`<!-- … -->`) are review marks (element ids and comments), not part of what to build.',
+      '在同一台機器上可以直接讀原文。原文裡的 HTML 註解（`<!-- … -->`）是審閱用的標記（元素 id 與評論），不是要實作的內容。',
     )}`,
     '',
   ];
@@ -537,7 +540,7 @@ export function handoffFull(doc: DesignDoc, ctx: HandoffCtx): string {
       'Build what this design describes. Every diagram is included as its source text (Mermaid, DBML, OpenAPI), so there is no picture to look at; the acceptance criteria come after the design.',
       '照這份設計實作。每張圖都以原文附上（Mermaid、DBML、OpenAPI），不必看圖；驗收條件在設計之後。',
     )}`,
-    `> ${Tf('Design: {p} · v{v}', '設計稿：{p} · v{v}', { p: code(`design/${ctx.name}/design.md`), v: ctx.version })}`,
+    `> ${Tf('Design: {p} · v{v}', '設計稿：{p} · v{v}', { p: code(ctx.path), v: ctx.version })}`,
   ];
   if (isUnsettled(u)) L.push(warnLine(u, w));
   L.push('', `## ${T('What to build and why', '要做什麼、為什麼')}`, '', proseText(why, 0) || T('(The design has no opening text.)', '（設計稿開頭沒有說明。）'), '');
@@ -686,7 +689,7 @@ export function handoffDelta(doc: DesignDoc, base: DesignDoc, ctx: DeltaCtx): st
       '已經照 v{a} 的派工開工的實作，請跟上下面這些改動；沒列到的部分不變。',
       { a: ctx.baseVersion },
     )}`,
-    `> ${Tf('Design: {p} · v{v}', '設計稿：{p} · v{v}', { p: code(`design/${ctx.name}/design.md`), v: ctx.version })}`,
+    `> ${Tf('Design: {p} · v{v}', '設計稿：{p} · v{v}', { p: code(ctx.path), v: ctx.version })}`,
   ];
   if (isUnsettled(u)) L.push(warnLine(u, w));
   L.push('', `## ${T('What changed, by comment', '改了什麼（依評論分組）')}`, '');

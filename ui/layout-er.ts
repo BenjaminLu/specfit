@@ -1,9 +1,9 @@
 // Where ER tables sit. The default is an automatic grid; a table the captain dragged
-// keeps its place, saved in design/<name>/.layout.json through PUT /api/layout and
+// keeps its place, saved in the design's .layout.json through PUT api/layout and
 // never in design.md. On a phone the tables stack so the diagram stays legible.
 
 import type { ErdBlock, ErdTable } from '../src/model.ts';
-import type { ErLayout } from '../src/server.ts';
+import type { ErLayout } from '../src/design-app.ts';
 import { api, S, UI } from './state.ts';
 import { $, toast, tw } from './util.ts';
 import { Tf } from './i18n.ts';
@@ -113,6 +113,6 @@ export function enableTableDrag(redraw: () => void): void {
       const all = (S.data.layout[d.block] ??= {});
       for (const [id, box] of boxes) all[id] ??= { x: box.x, y: box.y };
     }
-    api('PUT', '/api/layout', S.data.layout).catch(err => toast(Tf('Could not save the layout: {m}', '版面沒有存起來：{m}', { m: err.message })));
+    api('PUT', 'api/layout', S.data.layout).catch(err => toast(Tf('Could not save the layout: {m}', '版面沒有存起來：{m}', { m: err.message })));
   });
 }

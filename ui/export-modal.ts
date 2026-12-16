@@ -1,7 +1,7 @@
 // The export modal, ported from the prototype: the files on the left, the chosen one
 // on the right with a copy button, and one button that writes them all to
-// design/<name>/export/. The handoff prompt, the clean design.md, openapi.yaml,
-// schema.dbml and the change summary come from the server (GET /api/export/:kind),
+// the design's export/. The handoff prompt, the clean design.md, openapi.yaml,
+// schema.dbml and the change summary come from the server (GET api/export/:kind),
 // so what is copied here is byte for byte what is written there. Each Mermaid block
 // can be copied too, without its `%% @id` lines.
 
@@ -58,6 +58,9 @@ function entries(): Entry[] {
 const query = (kind: ExportKind) => (kind === 'handoff' && opt.delta ? '?delta=1' : kind === 'design' && opt.comments ? '?comments=1' : '');
 const cacheKey = (kind: ExportKind) => kind + query(kind);
 
+/** Where the files go, beside design.md. */
+const exportFolder = () => (S.data?.path ?? '').replace(/design\.md$/, 'export/');
+
 export const exportOpen = () => !!$('#scrim');
 
 export function openExport(): void {
@@ -66,7 +69,7 @@ export function openExport(): void {
   cache.clear();
   const list = entries();
   if (!list.some(x => x.id === UI.exportSel)) UI.exportSel = list[0]!.id;
-  const folder = `design/${S.data?.name ?? ''}/export/`;
+  const folder = exportFolder();
   $('#modalRoot').innerHTML = `<div class="scrim" id="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(T('Export', '匯出'))}"><div class="mlist"><h3>${T('Export', '匯出')}</h3><div class="msub">→ ${esc(folder)}</div>${list
     .map(
       x =>
@@ -96,10 +99,10 @@ async function writeAll(): Promise<void> {
   const btn = $<HTMLButtonElement>('#expAll');
   btn.disabled = true;
   try {
-    const r = await api<{ paths: string[]; lastHandoff: number | null }>('POST', '/api/export/write', { delta: opt.delta, comments: opt.comments });
+    const r = await api<{ paths: string[]; lastHandoff: number | null }>('POST', 'api/export/write', { delta: opt.delta, comments: opt.comments });
     lastHandoff = r.lastHandoff;
     cache.clear();
-    toast(Tf('Wrote {n} files to {dir}', '已寫入 {n} 個檔案到 {dir}', { n: r.paths.length, dir: `design/${S.data?.name ?? ''}/export/` }), 'ok');
+    toast(Tf('Wrote {n} files to {dir}', '已寫入 {n} 個檔案到 {dir}', { n: r.paths.length, dir: exportFolder() }), 'ok');
     if (exportOpen()) await renderExportView();
   } catch (e) {
     toast(Tf('Not written: {m}', '沒有寫入：{m}', { m: (e as Error).message }));
@@ -162,7 +165,7 @@ async function renderExportView(): Promise<void> {
   if (text !== undefined || !x.kind) return;
   const key = cacheKey(x.kind);
   try {
-    cache.set(key, await api<Exported>('GET', `/api/export/${x.kind}${query(x.kind)}`));
+    cache.set(key, await api<Exported>('GET', `api/export/${x.kind}${query(x.kind)}`));
   } catch (e) {
     if (exportOpen() && UI.exportSel === x.id) $<HTMLTextAreaElement>('#expText').value = Tf('Could not export: {m}', '無法匯出：{m}', { m: (e as Error).message });
     return;

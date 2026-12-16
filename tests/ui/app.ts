@@ -45,7 +45,7 @@ export const test = base.extend<{ lang: string | undefined; fixture: 'empty' | u
       const u = new URL(r.url());
       if (u.protocol !== 'data:' && u.hostname !== '127.0.0.1') external.push(r.url());
     });
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
     const mdPath = join(dir, 'design.md');
     await use({ url, dir, md: () => readFileSync(mdPath, 'utf8'), write: md => writeFileSync(mdPath, md), errors, external });
     child.stdin!.end();
@@ -55,15 +55,15 @@ export const test = base.extend<{ lang: string | undefined; fixture: 'empty' | u
 export { expect };
 
 export async function open(page: Page, app: App, hash = 'sequence', query = '') {
-  await page.goto(`${app.url}/${query}#${hash}`);
+  await page.goto(`${app.url}${query}#${hash}`);
   await expect(page.locator('.pane.show .content')).not.toBeEmpty();
 }
 
 export const el = (page: Page, target: string) => page.locator(`.pane.show [data-eid="${target}"]`);
-export const doc = async (app: App) => (await (await fetch(`${app.url}/api/doc`)).json()) as { version: number; history: { v: number; note: string }[] };
+export const doc = async (app: App) => (await (await fetch(`${app.url}api/doc`)).json()) as { version: number; history: { v: number; note: string }[] };
 
 /**
- * Points design/specfit.json at tests/fake-agent.ts in `mode`, through tests/bin/claude so
+ * Points the shared specfit.json at tests/fake-agent.ts in `mode`, through tests/bin/claude so
  * the page takes it for Claude Code (its models, `--model`); env goes on the command line
  * through env(1).
  */

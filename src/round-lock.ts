@@ -1,4 +1,4 @@
-// design/<name>/.round.lock: one round (apply or chat) or one command-line export
+// <design>/.round.lock: one round (apply or chat) or one command-line export
 // at a time across processes. The in-process `running` set in agent.ts cannot see a
 // `specfit export` run from a shell, whose files a round would otherwise take for
 // the agent writing outside its working copy, and fail on.
@@ -17,7 +17,8 @@
 
 import { spawnSync } from 'node:child_process';
 import { closeSync, linkSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
+import { tildePath } from './home.ts';
 
 export const ROUND_LOCK = '.round.lock';
 const STALE_UNREADABLE_MS = 2000;
@@ -87,7 +88,7 @@ const readOrNull = (p: string) => {
 
 /** Names the file, so the captain can clear a lock nothing holds. */
 export function lockMessage(dir: string, h: LockHolder): string {
-  return `(design/${basename(dir)}/${ROUND_LOCK}, pid ${h.pid}). If no Specfit is running, delete that file.`;
+  return `(${tildePath(join(dir, ROUND_LOCK))}, pid ${h.pid}). If no Specfit is running, delete that file.`;
 }
 
 function writeFresh(path: string, text: string): void {

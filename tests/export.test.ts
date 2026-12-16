@@ -14,6 +14,7 @@ import { formatComment, formatQuestion, parseDoc } from '../src/parse/doc.ts';
 import { exampleRequest, hmacHex, stringToSign } from '../src/request.ts';
 import { ROUND_LOCK, takeRoundLock } from '../src/round-lock.ts';
 import { atomicWrite, DesignStore } from '../src/store.ts';
+import { at, originOf } from './urls.ts';
 
 const fixture = readFileSync(join(import.meta.dir, '../fixtures/coffee/design.md'), 'utf8');
 /** The fixture without its one inconsistency (m2 calls GET /classes/{id}/seats, which the API lacks). */
@@ -22,6 +23,8 @@ const bin = join(import.meta.dir, '../bin/specfit.ts');
 
 let root: string;
 let dir: string;
+/** The command on `root`/design, with a home folder of its own. */
+const cliEnv = () => ({ ...process.env, HOME: root, SPECFIT_HOME: join(root, 'design') });
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'specfit-export-'));
   dir = join(root, 'design', 'coffee');
@@ -146,7 +149,7 @@ describe('criteria', () => {
 describe('handoff full', () => {
   test('handoff full on the fixture', async () => {
     const doc = parseDoc(fixture);
-    const h = handoffFull(doc, { name: 'coffee', version: 4 });
+    const h = handoffFull(doc, { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 4 });
     // The sections of spec §5.8, in order.
     const heads = [...h.matchAll(/^## (.*)$/gm)].map(m => m[1]);
     expect(heads).toEqual(['要做什麼、為什麼', '範圍外', '設計本體', '驗收條件', '已知限制與未解決的評論', '設計稿位置與版本']);
@@ -161,7 +164,8 @@ describe('handoff full', () => {
     expect(h).toContain('- [ ] `POST /bookings`');
     // The fixture's own inconsistency (m2) leaves the design unsettled.
     expect(h).toContain('> ⚠ 設計未完全確定：還有 1 處視圖之間不一致，見「已知限制與未解決的評論」。');
-    expect(h).not.toMatch(/specfit|claude|codex/i);
+    // Where the design is aside, it names no tool.
+    expect(h.replaceAll('~/Specfit/coffee/', '')).not.toMatch(/specfit|claude|codex/i);
     // What the captain added during design: params, response headers, signing, real examples.
     expect(h).toContain('- query `limit`（integer，選填，預設 20）：最多幾筆。例：`20`');
     expect(h).toContain('- header `Idempotency-Key`');
@@ -179,15 +183,15 @@ describe('handoff full', () => {
       expect(h).toContain(`X-Signature: ${await hmacHex('demo-secret', await stringToSign(op, doc, req))}`);
     }
     expect(section(h, '已知限制與未解決的評論')).toContain('API 檢視裡沒有 GET /classes/{id}/seats');
-    expect(section(h, '設計稿位置與版本')).toContain('`design/coffee/design.md`');
+    expect(section(h, '設計稿位置與版本')).toContain('設計稿：`~/Specfit/coffee/design.md`（目錄 `~/Specfit/coffee/`）');
     expect(section(h, '設計稿位置與版本')).toContain('版本：v4');
   });
 
   test('⚠ 設計未完全確定 appears exactly when comments or consistency issues are open, with each one and its question', () => {
     expect(consistent).not.toBe(fixture);
-    expect(handoffFull(parseDoc(consistent), { name: 'coffee', version: 5 })).not.toContain('⚠');
+    expect(handoffFull(parseDoc(consistent), { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 5 })).not.toContain('⚠');
     const open = consistent + '\n' + comment('c1', 'sequence:booking#m4', '滿了要回 409') + '\n' + formatQuestion({ id: 'q1', for: 'c1', target: ['sequence:booking#m4'], text: '回 409 還是 422？' }) + '\n' + comment('c2', '', '整體再簡單一點') + '\n';
-    const h = handoffFull(parseDoc(open), { name: 'coffee', version: 5 });
+    const h = handoffFull(parseDoc(open), { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 5 });
     expect(h).toContain('⚠ 設計未完全確定');
     const limits = section(h, '已知限制與未解決的評論');
     expect(limits).toContain('- c1，對象 App → Booking API: POST /bookings（`sequence:booking#m4`）：滿了要回 409');
@@ -195,24 +199,24 @@ describe('handoff full', () => {
     expect(limits).toContain('- c2，對象 還沒掛到元素上：整體再簡單一點');
     expect(h).toContain('> ⚠ 設計未完全確定：還有 2 則未解決的評論，見「已知限制與未解決的評論」。');
     const applied = open.replace(/status=open/g, 'status=applied');
-    expect(handoffFull(parseDoc(applied), { name: 'coffee', version: 5 })).not.toContain('⚠ 設計未完全確定');
+    expect(handoffFull(parseDoc(applied), { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 5 })).not.toContain('⚠ 設計未完全確定');
   });
 
   test('⚠ 設計未完全確定 also appears with no comment at all when the views disagree, and states both counts', () => {
-    const h = handoffFull(parseDoc(fixture), { name: 'coffee', version: 1 });
+    const h = handoffFull(parseDoc(fixture), { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 1 });
     expect(h).toContain('> ⚠ 設計未完全確定：還有 1 處視圖之間不一致');
     expect(section(h, '已知限制與未解決的評論')).toStartWith('## 已知限制與未解決的評論\n\n⚠ 設計未完全確定\n\n### 視圖之間不一致的地方');
-    const both = handoffFull(parseDoc(fixture + '\n' + comment('c1', '', 'x') + '\n'), { name: 'coffee', version: 1 });
+    const both = handoffFull(parseDoc(fixture + '\n' + comment('c1', '', 'x') + '\n'), { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 1 });
     expect(both).toContain('> ⚠ 設計未完全確定：還有 1 則未解決的評論、1 處視圖之間不一致，見「已知限制與未解決的評論」。');
-    const en = handoffFull(parseDoc(fixture), { name: 'coffee', version: 1, lang: 'en' });
+    const en = handoffFull(parseDoc(fixture), { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 1, lang: 'en' });
     expect(en).toContain('> ⚠ Design not fully settled: 1 inconsistency(ies) between the views; see');
   });
 
   test('the words follow the configured language; the design text is never converted', () => {
-    const en = handoffFull(parseDoc(fixture + '\n' + comment('c1', '', 'x') + '\n'), { name: 'coffee', version: 1, lang: 'en' });
+    const en = handoffFull(parseDoc(fixture + '\n' + comment('c1', '', 'x') + '\n'), { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 1, lang: 'en' });
     expect([...en.matchAll(/^## (.*)$/gm)].map(m => m[1])).toEqual(['What to build and why', 'Out of scope', 'The design', 'Acceptance criteria', 'Known limits and unresolved comments', 'Where the design is, and its version']);
     expect(en).toContain('⚠ Design not fully settled');
-    const cn = handoffFull(parseDoc(fixture), { name: 'coffee', version: 1, lang: 'zh-CN' });
+    const cn = handoffFull(parseDoc(fixture), { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 1, lang: 'zh-CN' });
     expect(cn).toContain('## 验收条件');
     expect(cn).toContain('讓想學手沖咖啡的人');
     // Design text that sits inside the words is put in after the conversion.
@@ -221,7 +225,7 @@ describe('handoff full', () => {
     expect(cn).toContain('預約已建立');
     expect(cn).not.toContain('预约已建立');
     const branchy = consistent.replace('  submit --> done\n', '  submit --> done\n  submit -->|名額已滿| full{{顯示額滿}}\n  full --> pick\n').replace('  app->>user: 顯示預約確認\n', '  app->>user: 顯示預約確認\n  Note over app: 預約後寄確認信\n');
-    const cn2 = handoffFull(parseDoc(branchy), { name: 'coffee', version: 1, lang: 'zh-CN' });
+    const cn2 = handoffFull(parseDoc(branchy), { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 1, lang: 'zh-CN' });
     expect(cn2).toContain('→（名額已滿）→');
     expect(cn2).toContain('（預約後寄確認信）');
     expect(cn2).toContain('（beginner | advanced，选填）');
@@ -290,7 +294,7 @@ describe('through the store', () => {
     expect(blocks).not.toContain('```dbml');
     expect(blocks).not.toContain('flowchart');
     expect(d).toContain('> ⚠ 設計未完全確定：還有 1 處視圖之間不一致');
-    expect(d).not.toMatch(/specfit|claude|codex/i);
+    expect(d.replaceAll(dir, '')).not.toMatch(/specfit|claude|codex/i);
   });
 
   test('a change touched by two rounds is listed once, under the last comment that changed it', () => {
@@ -364,8 +368,8 @@ describe('through the store', () => {
       cpSync(join(dir, 'design.md'), join(odir, 'design.md'));
       writeExports(new DesignStore(odir), ['design', 'openapi', 'dbml', 'handoff'], opts);
       for (const f of ['design.md', 'design-with-comments.md', 'openapi.yaml', 'schema.dbml']) expect(readFileSync(join(odir, 'export', f), 'utf8')).toBe(first[f]!);
-      // Only the version number differs between the two histories.
-      expect(readFileSync(join(odir, 'export', 'handoff.md'), 'utf8').replace(/v\d+/g, 'vN')).toBe(first['handoff.md']!.replace(/v\d+/g, 'vN'));
+      // Only the version number differs between the two histories, and where each design is.
+      expect(readFileSync(join(odir, 'export', 'handoff.md'), 'utf8').replaceAll(odir, dir).replace(/v\d+/g, 'vN')).toBe(first['handoff.md']!.replace(/v\d+/g, 'vN'));
     } finally {
       rmSync(other, { recursive: true, force: true });
     }
@@ -373,13 +377,39 @@ describe('through the store', () => {
     expect(exportText(store, 'handoff', { delta: true }).text).toBe(exportText(store, 'handoff', { delta: true }).text);
   });
 
+  test('the handoff names the design by its real path: absolute, or from ~ under the home folder', () => {
+    const home = join(root, 'me', 'Specfit');
+    mkdirSync(join(home, 'coffee'), { recursive: true });
+    writeFileSync(join(home, 'coffee', 'design.md'), fixture);
+    const store = new DesignStore(join(home, 'coffee'));
+    const texts = () => {
+      store.markHandoff(store.read().version);
+      return [exportText(store, 'handoff').text, exportText(store, 'handoff', { delta: true }).text];
+    };
+    for (const t of texts()) {
+      expect(t).toContain(`\`${join(home, 'coffee', 'design.md')}\``);
+      expect(t).not.toContain('design/coffee/');
+    }
+    const real = process.env.HOME;
+    process.env.HOME = join(root, 'me');
+    try {
+      for (const t of texts()) {
+        expect(t).toContain('`~/Specfit/coffee/design.md`');
+        expect(t).not.toContain('design/coffee/');
+        expect(t).not.toContain(root);
+      }
+    } finally {
+      process.env.HOME = real;
+    }
+  });
+
   test('specfit export writes the files and prints their paths', () => {
-    const r = spawnSync(process.execPath, [bin, 'export', 'coffee', '--kind', 'handoff', '--kind', 'openapi'], { cwd: root, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [bin, 'export', 'coffee', '--kind', 'handoff', '--kind', 'openapi'], { cwd: root, env: cliEnv(), encoding: 'utf8' });
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
-    expect(r.stdout.trim().split('\n')).toEqual(['design/coffee/export/handoff.md', 'design/coffee/export/openapi.yaml']);
+    expect(r.stdout.trim().split('\n')).toEqual([join(dir, 'export', 'handoff.md'), join(dir, 'export', 'openapi.yaml')]);
     expect(readFileSync(join(dir, 'export', 'handoff.md'), 'utf8')).toStartWith('# 派工：咖啡手沖課程預約');
-    const bad = spawnSync(process.execPath, [bin, 'export', 'coffee', '--kind', 'svg'], { cwd: root, encoding: 'utf8' });
+    const bad = spawnSync(process.execPath, [bin, 'export', 'coffee', '--kind', 'svg'], { cwd: root, env: cliEnv(), encoding: 'utf8' });
     expect(bad.status).toBe(1);
     expect(bad.stderr).toContain('--kind');
     expect(existsSync(join(dir, 'export', 'svg'))).toBe(false);
@@ -389,10 +419,10 @@ describe('through the store', () => {
 describe('server routes', () => {
   test('GET /api/export/:kind gives the text; POST /api/export/write writes from the page only', async () => {
     const { startServer } = await import('../src/server.ts');
-    const server = startServer({ root, name: 'coffee', port: 0 });
+    const server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0 });
     try {
       const get = async (p: string) => {
-        const r = await fetch(server.url + p);
+        const r = await fetch(at(server.url, p));
         return { status: r.status, body: (await r.json()) as any };
       };
       const h = await get('/api/export/handoff');
@@ -403,15 +433,15 @@ describe('server routes', () => {
       expect((await get('/api/export/svg')).status).toBe(404);
 
       const write = (origin: string | null, body: unknown) =>
-        fetch(server.url + '/api/export/write', { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) }, body: JSON.stringify(body) });
+        fetch(at(server.url, '/api/export/write'), { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) }, body: JSON.stringify(body) });
       expect((await write(null, {})).status).toBe(403);
       expect((await write('http://evil.example', {})).status).toBe(403);
       expect(existsSync(join(dir, 'export'))).toBe(false);
-      expect((await write(server.url, { kinds: ['svg'] })).status).toBe(400);
-      const ok = await write(server.url, {});
+      expect((await write(originOf(server.url), { kinds: ['svg'] })).status).toBe(400);
+      const ok = await write(originOf(server.url), {});
       expect(ok.status).toBe(200);
       expect(await ok.json()).toEqual({
-        paths: ['handoff.md', 'design.md', 'openapi.yaml', 'schema.dbml', 'changes.md'].map(f => `design/coffee/export/${f}`),
+        paths: ['handoff.md', 'design.md', 'openapi.yaml', 'schema.dbml', 'changes.md'].map(f => join(dir, 'export', f)),
         lastHandoff: 1,
       });
       expect(readFileSync(join(dir, 'export', 'handoff.md'), 'utf8')).toBe(h.body.text);
@@ -453,7 +483,7 @@ describe('review fixes', () => {
     const clean = cleanDesign(doc);
     expect(clean).not.toContain('@sf-');
     expect(clean).toContain('每堂課記錄標題、開課時間與名額；每筆預約');
-    expect(handoffFull(doc, { name: 'coffee', version: 1 })).not.toContain('@sf-');
+    expect(handoffFull(doc, { name: 'coffee', path: '~/Specfit/coffee/design.md', version: 1 })).not.toContain('@sf-');
     expect(cleanDesign(doc, { keepComments: true })).toContain('@sf-comment id=c9');
   });
 
@@ -466,11 +496,11 @@ describe('review fixes', () => {
     expect(readdirSync(outside)).toEqual([]);
     expect(store.lastHandoff()).toBe(null);
     const { startServer } = await import('../src/server.ts');
-    const server = startServer({ root, name: 'coffee', port: 0 });
+    const server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0 });
     try {
-      const r = await fetch(server.url + '/api/export/write', { method: 'POST', headers: { 'content-type': 'application/json', origin: server.url }, body: '{}' });
+      const r = await fetch(at(server.url, '/api/export/write'), { method: 'POST', headers: { 'content-type': 'application/json', origin: originOf(server.url) }, body: '{}' });
       expect(r.status).toBe(409);
-      expect(((await r.json()) as { error: string }).error).toContain('design/coffee/export is not a folder inside the design');
+      expect(((await r.json()) as { error: string }).error).toContain(`${join(dir, 'export')} is not a folder inside the design`);
     } finally {
       await server.stop();
     }
@@ -490,10 +520,10 @@ describe('review fixes', () => {
 
   test('a malformed %-escape in a path is 404, not 500', async () => {
     const { startServer } = await import('../src/server.ts');
-    const server = startServer({ root, name: 'coffee', port: 0 });
+    const server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0 });
     try {
       const call = (method: string, p: string, body?: unknown) =>
-        fetch(server.url + p, { method, headers: { 'content-type': 'application/json', origin: server.url }, body: body === undefined ? undefined : JSON.stringify(body) });
+        fetch(at(server.url, p), { method, headers: { 'content-type': 'application/json', origin: originOf(server.url) }, body: body === undefined ? undefined : JSON.stringify(body) });
       expect((await call('GET', '/api/export/%zz')).status).toBe(404);
       expect((await call('PATCH', '/api/comments/%zz', { text: 'x' })).status).toBe(404);
       expect((await call('DELETE', '/api/comments/%zz')).status).toBe(404);
@@ -506,7 +536,7 @@ describe('review fixes', () => {
 
 describe('the round lock across processes', () => {
   const cliExport = async () => {
-    const p = Bun.spawn([process.execPath, bin, 'export', 'coffee'], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+    const p = Bun.spawn([process.execPath, bin, 'export', 'coffee'], { cwd: root, env: cliEnv(), stdout: 'pipe', stderr: 'pipe' });
     const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
     return { code, out, err };
   };
@@ -638,10 +668,10 @@ describe('the round lock itself', () => {
     writeFileSync(lockPath(), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
     const l = takeRoundLock(dir);
     expect(l.ok).toBe(false);
-    if (!l.ok) expect(l.message).toBe(`(design/coffee/.round.lock, pid ${process.pid}). If no Specfit is running, delete that file.`);
-    const r = spawnSync(process.execPath, [bin, 'export', 'coffee'], { cwd: root, encoding: 'utf8' });
+    if (!l.ok) expect(l.message).toBe(`(${dir}/.round.lock, pid ${process.pid}). If no Specfit is running, delete that file.`);
+    const r = spawnSync(process.execPath, [bin, 'export', 'coffee'], { cwd: root, env: cliEnv(), encoding: 'utf8' });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`a round is running; export when it ends (design/coffee/.round.lock, pid ${process.pid}). If no Specfit is running, delete that file.`);
+    expect(r.stderr).toContain(`a round is running; export when it ends (~/design/coffee/.round.lock, pid ${process.pid}). If no Specfit is running, delete that file.`);
   });
 
   test('a process ended by a signal releases the lock it holds, and only that one', async () => {

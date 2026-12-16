@@ -1,13 +1,14 @@
 // The exports of one design, for the page (GET /api/export/:kind, POST
 // /api/export/write) and the `specfit export` command. Each is a pure function of
 // design.md, its version history and the configured language, so exporting the same
-// design twice gives the same bytes. Files go to design/<name>/export/. Writing
+// design twice gives the same bytes. Files go to the design's export/. Writing
 // handoff.md records that version as handed off; the next "changes only" handoff
 // starts from it.
 
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { loadConfig, type Lang } from '../agent.ts';
+import { tildePath } from '../home.ts';
 import type { DesignDoc } from '../model.ts';
 import { parseDoc } from '../parse/doc.ts';
 import { atomicWrite, type DesignStore } from '../store.ts';
@@ -60,6 +61,7 @@ interface Snapshot {
 function render(store: DesignStore, s: Snapshot, kind: ExportKind, opts: ExportOpts): Exported {
   const lang = langOf(store, opts);
   const name = basename(store.dir);
+  const path = tildePath(join(store.dir, 'design.md'));
   const out = (file: string, text: string, delta = false): Exported => ({ kind, file, text, version: s.version, lastHandoff: s.lastHandoff, delta });
   switch (kind) {
     case 'design':
@@ -73,10 +75,10 @@ function render(store: DesignStore, s: Snapshot, kind: ExportKind, opts: ExportO
     case 'handoff': {
       const base = s.lastHandoff;
       if (opts.delta && base !== null) {
-        const text = handoffDelta(s.doc, parseDoc(store.readVersion(base)), { name, version: s.version, lang, baseVersion: base, rounds: roundsBetween(store, base, s.version) });
+        const text = handoffDelta(s.doc, parseDoc(store.readVersion(base)), { name, path, version: s.version, lang, baseVersion: base, rounds: roundsBetween(store, base, s.version) });
         return out('handoff-delta.md', text, true);
       }
-      return out('handoff.md', handoffFull(s.doc, { name, version: s.version, lang }));
+      return out('handoff.md', handoffFull(s.doc, { name, path, version: s.version, lang }));
     }
   }
 }
@@ -93,12 +95,12 @@ export function exportText(store: DesignStore, kind: ExportKind, opts: ExportOpt
 export class ExportPathError extends Error {}
 
 /**
- * design/<name>/export/, made if missing. It must be a real folder inside the design:
+ * The design's export/, made if missing. It must be a real folder inside the design:
  * a symlink there (which an agent could plant) would send the files elsewhere.
  */
 function exportDir(store: DesignStore): string {
   const dir = join(store.dir, 'export');
-  const refuse = () => new ExportPathError(`design/${basename(store.dir)}/export is not a folder inside the design (a symlink?); remove it and export again`);
+  const refuse = () => new ExportPathError(`${tildePath(dir)} is not a folder inside the design (a symlink?); remove it and export again`);
   const st = lstatOrNull(dir);
   if (!st) mkdirSync(dir);
   else if (st.isSymbolicLink() || !st.isDirectory()) throw refuse();
@@ -116,7 +118,7 @@ const lstatOrNull = (p: string) => {
 };
 
 /**
- * Writes the exports to design/<name>/export/ and returns their paths. handoff
+ * Writes the exports to the design's export/ and returns their paths. handoff
  * always writes the full handoff.md, plus handoff-delta.md with `delta`; design
  * always writes the clean design.md, plus design-with-comments.md with `comments`.
  * A kind with nothing to export writes no file.

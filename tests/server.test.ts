@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer } from '../src/server.ts';
+import { at as pathAt, originOf } from './urls.ts';
 
 const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
 const bin = join(import.meta.dir, '../bin/specfit.ts');
@@ -25,23 +26,26 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const start = (port = 0) => (server = startServer({ root, name: 'coffee', port }));
+const start = (port = 0) => (server = startServer({ home: join(root, 'design'), name: 'coffee', port }));
+/** The open design's paths, and the origin of its page. */
+const at = (path: string) => pathAt(server!.url, path);
+const origin = () => originOf(server!.url);
 const get = async (path: string) => {
-  const r = await fetch(server!.url + path);
+  const r = await fetch(at(path));
   return { status: r.status, body: (await r.json()) as any };
 };
-const send = async (method: string, path: string, body?: unknown, origin: string | null = server!.url) => {
+const send = async (method: string, path: string, body?: unknown, from: string | null = origin()) => {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
-  if (origin !== null) headers.origin = origin;
-  const r = await fetch(server!.url + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (from !== null) headers.origin = from;
+  const r = await fetch(at(path), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await r.text();
   return { status: r.status, body: text ? (JSON.parse(text) as any) : null };
 };
 
 /** Subscribes to /api/events and collects the events as they arrive. */
-async function subscribe() {
+async function subscribe(url = server!.url) {
   const ac = new AbortController();
-  const res = await fetch(server!.url + '/api/events', { signal: ac.signal });
+  const res = await fetch(pathAt(url, '/api/events'), { signal: ac.signal });
   expect(res.headers.get('content-type')).toContain('text/event-stream');
   const events: { event: string; data: any; at: number }[] = [];
   const reader = res.body!.getReader();
@@ -123,7 +127,7 @@ describe('server', () => {
 
   test('a request whose Host is not the loopback address is refused 403 (DNS rebinding)', async () => {
     start();
-    const r = await fetch(server!.url + '/api/doc', { headers: { host: 'evil.example' } });
+    const r = await fetch(at('/api/doc'), { headers: { host: 'evil.example' } });
     expect(r.status).toBe(403);
   });
 
@@ -159,7 +163,7 @@ describe('server', () => {
     expect(r.body.comment.target).toEqual(['erd:core#bookings', 'openapi:api#postBookings']);
     expect((await send('POST', '/api/comments', { target: 'x', text: '' })).status).toBe(400);
     expect((await send('POST', '/api/comments', { text: 'no target' })).status).toBe(400);
-    const bad = await fetch(server!.url + '/api/comments', { method: 'POST', headers: { origin: server!.url }, body: '{nope' });
+    const bad = await fetch(at('/api/comments'), { method: 'POST', headers: { origin: origin() }, body: '{nope' });
     expect(bad.status).toBe(400);
   });
 
@@ -173,14 +177,14 @@ describe('server', () => {
 
   test('GET /fonts/… serves the bundled fonts and nothing else', async () => {
     start();
-    const woff = await fetch(server!.url + '/fonts/geist/Geist-Variable.woff2');
+    const woff = await fetch(at('/fonts/geist/Geist-Variable.woff2'));
     expect(woff.status).toBe(200);
     expect(woff.headers.get('content-type')).toBe('font/woff2');
     expect(new TextDecoder().decode((await woff.arrayBuffer()).slice(0, 4))).toBe('wOF2');
-    expect((await fetch(server!.url + '/fonts/newsreader/Newsreader-Variable.ttf')).headers.get('content-type')).toBe('font/ttf');
-    expect((await fetch(server!.url + '/fonts/geist/OFL.txt')).status).toBe(404);
-    expect((await fetch(server!.url + '/fonts/geist/nope.woff2')).status).toBe(404);
-    expect((await fetch(server!.url + '/fonts/../server.ts')).status).toBe(404);
+    expect((await fetch(at('/fonts/newsreader/Newsreader-Variable.ttf'))).headers.get('content-type')).toBe('font/ttf');
+    expect((await fetch(at('/fonts/geist/OFL.txt'))).status).toBe(404);
+    expect((await fetch(at('/fonts/geist/nope.woff2'))).status).toBe(404);
+    expect((await fetch(at('/fonts/../server.ts'))).status).toBe(404);
   });
 
   test("the server's own write fires one doc event and is not recorded as a manual edit", async () => {
@@ -281,7 +285,7 @@ describe('server', () => {
 
   test('GET / serves the page', async () => {
     start();
-    const r = await fetch(server!.url + '/');
+    const r = await fetch(at('/'));
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toContain('text/html');
     const html = await r.text();
@@ -333,7 +337,7 @@ describe('server', () => {
   });
 
   test('stop() lets the process end by itself', async () => {
-    const child = spawn(process.execPath, [join(import.meta.dir, 'server-child.ts'), root, 'coffee'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn(process.execPath, [join(import.meta.dir, 'server-child.ts'), join(root, 'design'), 'coffee'], { stdio: ['ignore', 'pipe', 'inherit'] });
     let out = '';
     child.stdout!.on('data', d => (out += d));
     expect(await exitsWithin(child, 8000)).toBe(0);
@@ -348,7 +352,7 @@ describe('server', () => {
 
 describe('apply over the server', () => {
   const fake = join(import.meta.dir, 'fake-agent.ts');
-  /** Points design/specfit.json at the fake agent in `mode`; extra env goes on the command line through env(1). */
+  /** Points the shared specfit.json at the fake agent in `mode`; extra env goes on the command line through env(1). */
   const useFake = (mode: string, env: Record<string, string> = {}) =>
     writeFileSync(
       join(root, 'design', 'specfit.json'),
@@ -564,9 +568,159 @@ describe('apply over the server', () => {
   });
 });
 
+describe('many designs on one server', () => {
+  const fake = join(import.meta.dir, 'fake-agent.ts');
+  const home = () => join(root, 'home');
+  const put = (name: string, md: string) => {
+    mkdirSync(join(home(), name), { recursive: true });
+    writeFileSync(join(home(), name, 'design.md'), md);
+  };
+  const file = (name: string) => readFileSync(join(home(), name, 'design.md'), 'utf8');
+  /** Design `name`'s own agent: the fake one in `mode`. */
+  const agent = (name: string, mode: string, env: Record<string, string> = {}) =>
+    writeFileSync(
+      join(home(), name, 'specfit.json'),
+      JSON.stringify({ agent: { command: ['env', `FAKE_AGENT=${mode}`, ...Object.entries(env).map(([k, v]) => `${k}=${v}`), process.execPath, fake], loginHint: 'fake login' } }),
+    );
+  const open = () => (server = startServer({ home: home(), port: 0 }));
+  /** The server's address for one design. */
+  const on = (name: string) => `${origin()}/d/${encodeURIComponent(name)}/`;
+  const call = async (name: string, method: string, path: string, body?: unknown) => {
+    const r = await fetch(pathAt(on(name), path), { method, headers: { origin: origin(), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, body: (await r.json()) as any };
+  };
+  const ended = async (sub: Awaited<ReturnType<typeof subscribe>>) => {
+    const t0 = performance.now();
+    const found = () => sub.events.find(e => e.event === 'apply:done' || e.event === 'apply:error');
+    while (!found() && performance.now() - t0 < 10_000) await Bun.sleep(20);
+    if (!found()) throw new Error(`the round did not end; got ${sub.events.map(e => e.event).join(', ')}`);
+    return found()!;
+  };
+  const text = readFileSync(fixture, 'utf8');
+
+  beforeEach(() => {
+    put('a', text.replace('咖啡手沖課程預約', 'Design A'));
+    put('b', text.replace('咖啡手沖課程預約', 'Design B'));
+  });
+
+  test('two designs on one server', async () => {
+    open();
+    expect((await call('a', 'GET', '/api/doc')).body).toMatchObject({ name: 'a', path: join(home(), 'a', 'design.md'), doc: { title: 'Design A' } });
+    expect((await call('b', 'GET', '/api/doc')).body).toMatchObject({ name: 'b', path: join(home(), 'b', 'design.md'), doc: { title: 'Design B' } });
+    const before = file('b');
+    expect((await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: 'only in a' })).status).toBe(201);
+    expect(file('a')).toContain('only in a');
+    expect(file('b')).toBe(before);
+    expect((await call('b', 'GET', '/api/doc')).body.version).toBe(1);
+  });
+
+  test('events stay with their design', async () => {
+    agent('a', 'comment-meanwhile', { FAKE_WAIT: '800' });
+    open();
+    const [a, b] = [await subscribe(on('a')), await subscribe(on('b'))];
+    await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下這步' });
+    expect((await call('a', 'POST', '/api/apply', {})).status).toBe(202);
+    await Bun.sleep(300); // the round is well under way
+    expect(b.events).toEqual([]);
+    expect((await call('b', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: 'meanwhile' })).status).toBe(201);
+    expect((await call('b', 'POST', '/api/undo')).status).toBe(200); // a's round freezes nothing here
+    expect((await ended(a)).event).toBe('apply:done');
+    await Bun.sleep(200);
+    a.close();
+    b.close();
+    expect(new Set(b.events.map(e => e.event))).toEqual(new Set(['doc']));
+    expect(file('b')).not.toContain('(seats checked)');
+  });
+
+  test('in a git repo, work on one design does not fail the round running in another; an agent writing there does', async () => {
+    spawnSync('git', ['init', '-q', root]);
+    agent('a', 'comment-meanwhile', { FAKE_WAIT: '1200' });
+    agent('b', 'happy');
+    put('c', '# c\n');
+    agent('c', 'import-nothing');
+    open();
+    const [a, b] = [await subscribe(on('a')), await subscribe(on('b'))];
+    for (const n of ['a', 'b']) await call(n, 'POST', '/api/comments', { target: 'sequence:booking#m4', text: '改一下這步' });
+    expect((await call('a', 'POST', '/api/apply', {})).status).toBe(202);
+    expect((await call('b', 'POST', '/api/apply', {})).status).toBe(202);
+    const form = new FormData();
+    form.set('text', '# c\n\nA document.\n');
+    form.set('format', 'markdown');
+    expect((await fetch(`${on('c')}api/import`, { method: 'POST', headers: { origin: origin() }, body: form })).status).toBe(202);
+    expect((await ended(b)).data).toMatchObject({ ok: true });
+    expect((await call('b', 'POST', '/api/export/write', {})).status).toBe(200);
+    expect((await ended(a)).data).toMatchObject({ ok: true });
+    a.close();
+    b.close();
+
+    writeFileSync(join(home(), 'a', 'specfit.json'), JSON.stringify({ agent: { command: ['sh', '-c', 'echo planted >> ../../b/design.md'], loginHint: '' } }));
+    const again = await subscribe(on('a'));
+    await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: '再改一下' });
+    await call('a', 'POST', '/api/apply', {});
+    const err = await ended(again);
+    again.close();
+    expect(err.data.reason).toBe('contract');
+    expect(err.data.detail).toContain('home/b/design.md');
+  });
+
+  test('unknown or invalid design is 404', async () => {
+    open();
+    const before = readdirSync(home());
+    for (const p of ['/d/nope/api/doc', '/d/..%2Fx/api/doc', '/d/%2e%2e%2fx/', '/d/.git/', '/d/%zz/', '/d/nope', '/d/..%2Fx', '/d//api/doc', '/api/doc']) {
+      expect([p, (await fetch(origin() + p, { redirect: 'manual' })).status]).toEqual([p, 404]);
+    }
+    // A folder with no design.md is not a design, and opening it makes none.
+    mkdirSync(join(home(), 'notes'));
+    expect((await fetch(`${on('notes')}api/doc`)).status).toBe(404);
+    expect(readdirSync(join(home(), 'notes'))).toEqual([]);
+    expect(readdirSync(home()).sort()).toEqual([...before, 'notes'].sort());
+    expect(existsSync(join(root, 'x'))).toBe(false);
+  });
+
+  test('the host check covers every route', async () => {
+    open();
+    for (const p of ['/', '/d/a', '/d/a/', '/d/a/api/doc', '/d/nope/']) {
+      expect((await fetch(origin() + p, { headers: { host: 'evil.example' }, redirect: 'manual' })).status).toBe(403);
+      expect((await fetch(origin() + p, { method: 'POST', redirect: 'manual' })).status).toBe(403);
+    }
+    const r = await fetch(origin() + '/');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toContain('text/html');
+  });
+
+  test('/d/<name> goes to /d/<name>/; a name outside ASCII is encoded in the address', async () => {
+    put('咖啡預約', '# 咖啡\n');
+    open();
+    const r = await fetch(`${origin()}/d/${encodeURIComponent('咖啡預約')}?lang=en`, { redirect: 'manual' });
+    expect(r.status).toBe(302);
+    expect(r.headers.get('location')).toBe(`/d/${encodeURIComponent('咖啡預約')}/?lang=en`);
+    expect((await call('咖啡預約', 'GET', '/api/doc')).body.name).toBe('咖啡預約');
+    await server!.stop();
+    server = startServer({ home: home(), name: '咖啡預約', port: 0 });
+    expect(server.url).toBe(on('咖啡預約'));
+    expect((await get('/api/doc')).body.doc.title).toBe('咖啡');
+  });
+
+  test('one folder is one design, whatever the case of the name in the address', async () => {
+    open();
+    if (!existsSync(join(home(), 'A'))) return; // a case-sensitive disk: A is another, missing, design
+    const sub = await subscribe(on('A'));
+    await call('a', 'POST', '/api/comments', { target: 'sequence:booking#m4', text: 'x' });
+    expect(await sub.waitFor(1, 1000)).toHaveLength(1);
+    sub.close();
+    expect((await call('A', 'GET', '/api/doc')).body.name).toBe((await call('a', 'GET', '/api/doc')).body.name);
+  });
+
+  test('startServer refuses a design that is not there, and makes no folder', () => {
+    expect(() => startServer({ home: home(), name: 'nope', port: 0 })).toThrow('nope');
+    expect(() => startServer({ home: home(), name: '../x', port: 0 })).toThrow('not a design name');
+    expect(existsSync(join(home(), 'nope'))).toBe(false);
+  });
+});
+
 describe('groupChanges', () => {
   test('a change goes to the comment it is on, in, or beside; a linked one is collateral, to the comment that names it', async () => {
-    const { groupChanges } = await import('../src/server.ts');
+    const { groupChanges } = await import('../src/export/changes.ts');
     const { parseDoc } = await import('../src/parse/doc.ts');
     const base = readFileSync(fixture, 'utf8');
     const c = (id: string, target: string, text: string) => `<!-- @sf-comment id=${id} target="${target}" at=2026-12-16T10:00 status=applied -->${text}<!-- /@sf-comment -->\n`;
@@ -590,7 +744,7 @@ describe('groupChanges', () => {
 
 describe('specfit command', () => {
   const cli = (args: string[], cwd = root) =>
-    spawn(process.execPath, [bin, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } });
+    spawn(process.execPath, [bin, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HOME: root, SPECFIT_HOME: join(root, 'design') } });
   const collect = (child: ReturnType<typeof spawn>) => {
     const o = { out: '' };
     child.stdout!.on('data', d => (o.out += d));
@@ -599,8 +753,8 @@ describe('specfit command', () => {
   };
   const untilUrl = async (o: { out: string }, ms = 8000) => {
     const t0 = performance.now();
-    while (!/http:\/\/127\.0\.0\.1:\d+/.test(o.out) && performance.now() - t0 < ms) await Bun.sleep(20);
-    return /http:\/\/127\.0\.0\.1:\d+/.exec(o.out)?.[0];
+    while (!/http:\/\/127\.0\.0\.1:\d+\/d\/\S+\//.test(o.out) && performance.now() - t0 < ms) await Bun.sleep(20);
+    return /http:\/\/127\.0\.0\.1:\d+\/d\/\S+\//.exec(o.out)?.[0];
   };
 
   test('specfit <name> creates design.md from a one-line template, serves it, and exits on SIGTERM', async () => {
@@ -609,7 +763,7 @@ describe('specfit command', () => {
     const url = await untilUrl(o);
     expect(url).toBeDefined();
     expect(readFileSync(join(root, 'design', 'booking', 'design.md'), 'utf8')).toBe('# booking\n');
-    const r = await fetch(`${url}/api/doc`);
+    const r = await fetch(`${url}api/doc`);
     expect(((await r.json()) as any).doc.title).toBe('booking');
     child.kill('SIGTERM');
     expect(await exitsWithin(child, 5000)).toBe(0);

@@ -38,14 +38,17 @@ const maxCommentN = (text: string) => {
   return n;
 };
 
-const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+const sha = (s: string | Uint8Array) => createHash('sha256').update(s).digest('hex');
 
-// The hash of the last text this process's stores wrote to each file, so an apply
+// The hash of what this process's stores last wrote to each file, so an apply
 // round can tell the store's own writes during an agent run from anyone else's.
 const lastWrite = new Map<string, string>();
 
 /** True when `hash` is what a DesignStore in this process last wrote to `path`. */
 export const storeWrote = (path: string, hash: string) => lastWrite.get(resolve(path)) === hash;
+
+/** Records a write Specfit made to `path` itself. */
+export const recordWrite = (path: string, data: string | Uint8Array) => void lastWrite.set(resolve(path), sha(data));
 
 /** Writes through a temp file and records the write, so an agent round does not take it for the agent's. */
 export function atomicWrite(path: string, text: string): void {
@@ -58,7 +61,7 @@ export function atomicWrite(path: string, text: string): void {
   } finally {
     closeSync(fd);
   }
-  lastWrite.set(resolve(path), sha(text));
+  recordWrite(path, text);
   renameSync(tmp, path);
 }
 

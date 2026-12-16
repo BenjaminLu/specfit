@@ -13,7 +13,7 @@ if (process.argv[3] === 'empty') writeFileSync(join(dir, 'design.md'), '# coffee
 else cpSync(join(import.meta.dir, '../../fixtures/coffee/design.md'), join(dir, 'design.md'));
 const lang = process.argv[2] === '-' ? undefined : process.argv[2];
 if (lang) writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ lang }));
-const server = startServer({ root, name: 'coffee', port: 0 });
+const server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0 });
 console.log(JSON.stringify({ url: server.url, dir }));
 
 let done = false;
