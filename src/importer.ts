@@ -419,7 +419,8 @@ function repoRank(p: string): number {
 /**
  * Read-only copies of the repo files that describe its data and API, as
  * `repo/<path>` → bytes: tracked files only (`git ls-files`, so nothing ignored or
- * untracked), none under design/, each a regular file of at most 100 KB, at most 40
+ * untracked), none under design/, the skip and deny rules applied to both the tracked
+ * path and the file it resolves to, each a regular file of at most 100 KB, at most 40
  * files and 400 KB in all, the schemas first. Empty outside git.
  */
 export function repoContext(designDir: string): Map<string, Uint8Array> {
@@ -452,6 +453,9 @@ export function repoContext(designDir: string): Map<string, Uint8Array> {
       // A directory along the path swapped for a symlink must not take the read outside the repo.
       const real = realpathSync(join(root, p));
       if (!real.startsWith(root + sep)) continue;
+      // A tracked link (or a dir along the path) may lead to a secret or a vendored file: the rules hold for where it leads.
+      const rel = relative(root, real).split(sep).join('/');
+      if (SKIP.test(rel) || DENY.test(rel)) continue;
       bytes = readRegularFile(real, MAX_REPO_FILE, p);
     } catch {
       continue;

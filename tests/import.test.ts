@@ -3,10 +3,10 @@
 // Claude Code never runs here. .docx and Confluence's .doc are v1.1: refused with a hint.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentConfig } from '../src/agent.ts';
+import { readRegularFile, type AgentConfig } from '../src/agent.ts';
 import { isBlock } from '../src/model.ts';
 import { htmlToMarkdown, ImportError, importDocument, importInput, importStage, prepareImport, repoContext, slugName, toMarkdown } from '../src/importer.ts';
 import { parseDoc } from '../src/parse/doc.ts';
@@ -607,6 +607,21 @@ describe('review: repo copies, names, re-import and the lock', () => {
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+
+  test('#9 a tracked link to a secret is judged by where it leads, and a hard-linked file is refused', () => {
+    git('init', '-q');
+    mkdirSync(join(root, 'db'));
+    mkdirSync(join(root, 'config'));
+    writeFileSync(join(root, 'config', 'secrets.sql'), 'password = hunter2\n');
+    symlinkSync('../config/secrets.sql', join(root, 'db', 'schema.sql'));
+    writeFileSync(join(root, 'config', 'other.txt'), 'x\n');
+    mkdirSync(join(root, 'models'));
+    linkSync(join(root, 'config', 'other.txt'), join(root, 'models', 'user.sql'));
+    writeFileSync(join(root, 'db', 'tables.sql'), 'create table t (id int);\n');
+    commit();
+    expect([...repoContext(designDir()).keys()]).toEqual(['repo/db/tables.sql']);
+    expect(() => readRegularFile(join(root, 'models', 'user.sql'), 1024, 'user.sql')).toThrow('user.sql is not a regular file (it has another hard link)');
   });
 
   test('M1: the command lists the repo files it gives the agent', () => {

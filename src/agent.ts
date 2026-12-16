@@ -90,8 +90,8 @@ export class UnsafeFileError extends Error {
 
 /**
  * Reads a regular file of at most `maxBytes`, or null when it is not there. The open
- * neither follows a symlink (O_NOFOLLOW) nor waits on a named pipe (O_NONBLOCK), and
- * the type is checked on the open descriptor, so a file swapped for a link to
+ * neither follows a symlink (O_NOFOLLOW) nor waits on a named pipe (O_NONBLOCK), a file
+ * with another hard link is refused, and the type is checked on the open descriptor, so a file swapped for a link to
  * /dev/zero or a FIFO cannot block Specfit, whose timeouts run on the same event
  * loop. `name` is how messages call the file.
  */
@@ -109,6 +109,8 @@ export function readRegularFile(path: string, maxBytes: number, name: string): B
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) throw new UnsafeFileError(`${name} is not a regular file`, 'notFile');
+    // A second name for the file (a hard link) can be one to anything the process can read: refused like a symlink.
+    if (st.nlink > 1) throw new UnsafeFileError(`${name} is not a regular file (it has another hard link)`, 'notFile');
     if (st.size > maxBytes) throw tooLarge();
     const bytes = readFileSync(fd);
     if (bytes.length > maxBytes) throw tooLarge();
