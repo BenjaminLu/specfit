@@ -72,7 +72,8 @@ Targets have the form `<kind>:<blockId>#<elementId>`, and must be in the current
   question that names both in plain words.
 - A skipped question stays skipped.
 - A question that became open again, because the person reopened it or something it depended on: ask it again under the
-  same id when it still makes sense.
+  same id when it still makes sense. Its earlier answer may already be a comment, or in the design: ask anyway, and
+  later draft what to change from there.
 - When the person asks what something means, or wants to know more before deciding: explain it in text, in plain words,
   with a small example when it helps. Do not press for a decision. Then call `ask_round` with the same question under
   the same id, reworded if your explanation changed it.

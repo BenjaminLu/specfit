@@ -52,11 +52,16 @@ interface Turn {
   notes: string[];
   text: string[];
 }
-/** The open session. `native`: the id of its last good turn; `seen`: the design's version the agent has. */
+/**
+ * The open session. `native`: the id of its last good turn; `seen`: the design's version the agent has;
+ * `behind`: the last turn failed, so the agent does not have all the answers.
+ */
 interface Live {
   session: Session;
+  model: string | undefined;
   native: string | null;
   seen: number | null;
+  behind: boolean;
 }
 
 const REPO_LIMIT = { files: 40, bytes: 100 * 1024 };
@@ -121,9 +126,10 @@ export function discussController(o: {
   const openLive = (native: string | null): Live => {
     /** A session that was replaced has no say any more. */
     const here = (f: () => string | null) => (live === me ? f() : CLOSED);
+    const model = discussModel(o.config());
     const session = agent.open({
       system: skillText('design-discuss'),
-      model: discussModel(o.config()),
+      model,
       resume: native,
       handlers: {
         onRound: questions =>
@@ -147,7 +153,7 @@ export function discussController(o: {
         },
       },
     });
-    const me: Live = { session, native, seen: null };
+    const me: Live = { session, model, native, seen: null, behind: false };
     return me;
   };
 
@@ -166,7 +172,7 @@ export function discussController(o: {
       const issues = checkDoc(doc).filter(i => !i.placeholderFor).map(i => `${i.target}: ${i.message.en}`);
       const comments = doc.comments.filter(c => c.status === 'open' || c.status === 'applying').map(c => `${c.target.join(' ')}: ${c.text}`);
       out.push(firstMessage(d, { md, version, issues, comments }, lang, repo.files));
-    } else if (t.want.t !== 'ask' || l.seen !== version) {
+    } else if (t.want.t !== 'ask' || l.seen !== version || l.behind) {
       out.push(answersMessage(d, l.seen === version ? null : { md, version }, lang));
     }
     if (t.want.t === 'ask') out.push(askedBack(t.want.id, t.want.text));
@@ -177,6 +183,12 @@ export function discussController(o: {
 
   const send = (t: Turn): Promise<TurnEnd> => {
     live ??= openLive(currentDiscussion(o.dir)!.session);
+    if (live.model !== discussModel(o.config())) {
+      // Another model was picked: the same native session goes on with it.
+      const { session, native, seen, behind } = live;
+      session.close();
+      live = Object.assign(openLive(native), { seen, behind });
+    }
     return live.session.send(compose(t, live), { askedBack: t.want.t === 'ask' });
   };
 
@@ -197,10 +209,14 @@ export function discussController(o: {
         const d = currentDiscussion(o.dir)!;
         live!.native = end.session;
         live!.seen = t.version;
+        live!.behind = false;
         if (d.session !== end.session) append(o.dir, d.id, { t: 'session', id: end.session });
         const text = t.text.join('\n\n');
         if (text) append(o.dir, d.id, { t: 'say', role: 'agent', text, ...(t.want.t === 'ask' ? { question: t.want.id } : {}) });
-      } else err = failure(end.reason, end.detail);
+      } else {
+        if (live) live.behind = true;
+        err = failure(end.reason, end.detail);
+      }
     } catch (e) {
       console.error('specfit: the discussion turn failed:', e);
       err = failure('internal', messageOf(e));
@@ -362,11 +378,17 @@ export function discussController(o: {
         if (lost !== undefined) throw new HttpError(409, `${lost} is no longer in the design (draft ${id}); no comment was added`);
         return { id, text, targets };
       });
-      const made = ready.map(x => ({ draft: x.id, comment: o.store.addComment(x.targets, x.text).id }));
-      write(d, { t: 'confirmed', made });
-      const version = made.length ? o.changed() : o.store.read().version;
+      const comments = ready.length ? o.store.addComments(ready.map(x => ({ target: x.targets, text: x.text }))).map(c => c.id) : [];
+      try {
+        write(d, { t: 'confirmed', made: ready.map((x, i) => ({ draft: x.id, comment: comments[i]! })) });
+      } catch (e) {
+        // The drafts are still there to confirm again, so the comments must not be.
+        if (comments.length) o.store.undo();
+        throw e;
+      }
+      const version = comments.length ? o.changed() : o.store.read().version;
       announce();
-      return { comments: made.map(m => m.comment), version };
+      return { comments, version };
     },
 
     /** The design closes, or is gone: the session ends, and nothing more is written. */

@@ -214,14 +214,14 @@ function apply(prev: Discussion, e: Event): Discussion {
       return d;
     case 'reopen': {
       const root = find(e.id) ?? fail(`no question ${e.id}`);
-      if (root.commentId) fail(`question ${e.id} became a comment already`);
       if (root.status === 'open') fail(`question ${e.id} is open already`);
       const gone = dependents(d.decisions, e.id);
       for (const x of d.decisions) {
-        // A dependent that became a comment stays: that comment is in design.md.
-        if (!gone.has(x.question.id) || x.commentId) continue;
+        if (!gone.has(x.question.id)) continue;
         x.status = 'open';
         x.answer = null;
+        // What its comment is or did in design.md stays; the next draft goes on from there.
+        delete x.commentId;
       }
       // The drafts were made from decisions that are now withdrawn.
       d.drafts = null;

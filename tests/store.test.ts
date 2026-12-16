@@ -78,6 +78,17 @@ describe('DesignStore', () => {
     expect(file()).toBe(orig + 'hand\n');
   });
 
+  test('addComments adds them all as one version', () => {
+    const s = mk();
+    const before = s.read().version;
+    const made = s.addComments([{ target: ['prose:doc#p-goal'], text: 'one' }, { target: ['sequence:booking#m1'], text: 'two' }]);
+    expect(made.map(c => c.id)).toEqual(['c1', 'c2']);
+    expect(s.read().version).toBe(before + 1);
+    expect(s.read().doc.comments.map(c => c.text).sort()).toEqual(['one', 'two']);
+    s.undo();
+    expect(s.read().doc.comments).toEqual([]);
+  });
+
   test('comments write markers next to their first target', () => {
     const s = mk();
     s.ensureIds();

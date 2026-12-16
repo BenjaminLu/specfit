@@ -184,7 +184,7 @@ interface Live { push(text: string): void; close(): void }
 export function openSdkSession(...[{ system, model, resume, handlers }]: Parameters<OpenSession>): Session {
   let session = resume; // the native session of the last turn that ended well
   let live: Live | null = null;
-  let turn: { resolve(e: TurnEnd): void; ended: Promise<TurnEnd>; askedBack: boolean; spoke: boolean; asked: boolean } | null = null;
+  let turn: { resolve(e: TurnEnd): void; ended: Promise<TurnEnd>; askedBack: boolean; asked: boolean } | null = null;
   let closed = false;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let silent: ReturnType<typeof setTimeout> | undefined;
@@ -269,11 +269,10 @@ export function openSdkSession(...[{ system, model, resume, handlers }]: Paramet
         // With `error` set, the text is the CLI's, not the agent's; it comes again in the result.
         if (m.error) login ||= m.error === 'authentication_failed' || m.error === 'oauth_org_not_allowed';
         // After a round, text only says that the cards are there, which the skill asks it not to write;
-        // unless the person asked something and this is the first text of the turn: then it is the answer.
-        else if (turn && (!turn.asked || (turn.askedBack && !turn.spoke))) {
+        // unless the person asked something: then it may be the answer.
+        else if (turn && (!turn.asked || turn.askedBack)) {
           for (const b of m.message?.content ?? []) {
             if (b.type !== 'text' || !b.text?.trim()) continue;
-            if (!turn.asked) turn.spoke = true;
             handlers.onText(b.text);
           }
         }
@@ -311,7 +310,7 @@ export function openSdkSession(...[{ system, model, resume, handlers }]: Paramet
         const state = sdkState();
         if (state !== 'ready') return resolve({ ok: false, reason: 'missing', detail: state === 'noCli' ? 'claude is not on the PATH' : 'the Claude Agent SDK is not installed' });
         const { promise: ended, resolve: end } = Promise.withResolvers<TurnEnd>();
-        const mine = (turn = { resolve: end, ended, askedBack, spoke: false, asked: false });
+        const mine = (turn = { resolve: end, ended, askedBack, asked: false });
         resolve(ended);
         clearTimeout(idle);
         heard();

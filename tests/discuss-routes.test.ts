@@ -2,7 +2,7 @@
 // (tests/fake-session.ts): never the real CLI, never the network.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DiscussAgent } from '../src/discuss/controller.ts';
@@ -132,7 +132,7 @@ describe('discuss', () => {
     expect(md()).toBe(before);
 
     const c = await post('discuss/confirm', { drafts: [{ id: 'd1', text: 'edited one' }, { id: 'd2', text: 'edited two' }] });
-    expect(c).toEqual({ status: 201, body: { comments: ['c1', 'c2'], version: 3 } });
+    expect(c).toEqual({ status: 201, body: { comments: ['c1', 'c2'], version: 2 } });
     const doc = await get('/api/doc');
     expect(doc.doc.comments.map((x: any) => [x.id, x.target, x.text, x.status])).toEqual(
       expect.arrayContaining([['c1', [M4], 'edited one', 'open'], ['c2', [BOOKINGS, M4], 'edited two', 'open']]),
@@ -207,6 +207,79 @@ describe('discuss', () => {
     const { discussion } = await get();
     expect(discussion.decisions.map((d: any) => [d.status, d.commentId])).toEqual([['decided', 'c1'], ['decided', undefined]]);
     expect((await post('discuss/confirm', both)).status).toBe(409); // twice
+  });
+
+  test('a confirm that cannot be saved in the log adds no comment, and the next one adds each once', async () => {
+    start([ask(q('A'), q('B')), says('ok'), propose([draft('d1', ['A']), draft('d2', ['B'], { targets: [BOOKINGS] })])]);
+    await post('discuss/start', {});
+    await settled();
+    await post('discuss/answers', { round: 1, answers: { A: { pick: 'a' }, B: { pick: 'a' } } });
+    await settled();
+    await post('discuss/drafts');
+    await settled();
+    const before = md();
+    const body = { drafts: [{ id: 'd1', text: 'one' }, { id: 'd2', text: 'two' }] };
+    chmodSync(join(dir, '.discuss'), 0o500);
+    const no = await post('discuss/confirm', body);
+    chmodSync(join(dir, '.discuss'), 0o700);
+    expect(no.status).toBe(500);
+    expect(md()).toBe(before);
+    expect((await get()).discussion.drafts).toHaveLength(2);
+    expect((await post('discuss/confirm', body)).status).toBe(201);
+    expect((await get('/api/doc')).doc.comments.map((c: any) => c.text).sort()).toEqual(['one', 'two']);
+  });
+
+  test('retry uses the model picked since, on the same native session', async () => {
+    const pick = (model: string) => fetch(pathAt(server!.url, '/api/config'), { method: 'PUT', headers: { origin: originOf(server!.url) }, body: JSON.stringify({ cli: 'claude', model }) });
+    start([ask(q('A')), failed('agent', 'usage limit reached'), says('ok'), says('again')]);
+    await post('discuss/start', {});
+    await settled();
+    await post('discuss/answers', { round: 1, answers: { A: { own: 'kept' } } });
+    await settled();
+    expect((await pick('sonnet')).status).toBe(200);
+    await post('discuss/retry');
+    const s = await settled();
+    expect(s.error).toBeUndefined();
+    expect(s.discussion.said.map((x: any) => x.text)).toEqual(['ok']);
+    expect(fake.opened.map(o => [o.model, o.resume])).toEqual([['opus', null], ['sonnet', 'fake-1']]);
+    expect(fake.closed).toBe(1);
+    expect(fake.sent[2]).toContain('kept');
+    expect(fake.sent[2]).not.toContain(md().trim()); // the native session has the design
+    await post('discuss/retry');
+    await settled();
+    expect(fake.opened).toHaveLength(2); // the same model: the same session
+  });
+
+  test('asking back after a failed answers turn also sends the answers the agent never got', async () => {
+    start([ask(q('A'), q('B')), failed('timeout'), says('because'), says('more')]);
+    await post('discuss/start', {});
+    await settled();
+    await post('discuss/answers', { round: 1, answers: { A: { own: 'never arrived' } } });
+    await settled();
+    await post('discuss/ask', { question: 'B', text: 'Why?' });
+    await settled();
+    expect(fake.sent[2]).toContain('never arrived');
+    expect(fake.sent[2]).toContain('the person asks about question B: "Why?"');
+    await post('discuss/ask', { question: 'B', text: 'And?' });
+    await settled();
+    expect(fake.sent[3]).not.toContain('never arrived'); // it has them now
+  });
+
+  test('a decision that became a comment can be reopened, and the spec stays as it is', async () => {
+    start([ask(q('A')), says('ok'), propose([draft('d1', ['A'])]), ask(q('A'))]);
+    await post('discuss/start', {});
+    await settled();
+    await post('discuss/answers', { round: 1, answers: { A: { pick: 'a' } } });
+    await settled();
+    await post('discuss/drafts');
+    await settled();
+    await post('discuss/confirm', { drafts: [{ id: 'd1', text: 'one' }] });
+    const before = md();
+    const r = await post('discuss/reopen', { id: 'A' });
+    expect(r.status).toBe(202);
+    expect(r.body.discussion.decisions[0].commentId).toBeUndefined();
+    expect((await settled()).discussion.decisions[0].status).toBe('open');
+    expect(md()).toBe(before);
   });
 
   test('hostile text', async () => {

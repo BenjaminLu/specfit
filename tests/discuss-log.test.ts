@@ -136,21 +136,24 @@ describe('reopen', () => {
     expect(status(id, 'D')).toEqual(['decided', { pick: 'b' }]);
   });
 
-  test('a decision that became a comment cannot be reopened', () => {
+  test('a decision that became a comment can be reopened: it has no comment any more, its neighbour in the draft keeps it', () => {
     const id = setup();
-    append(dir, id, { t: 'drafts', drafts: [{ id: 'd1', decisions: ['D'], targets: ['flow:main#a'], text: 'do it' }], noChange: [] });
+    append(dir, id, { t: 'drafts', drafts: [{ id: 'd1', decisions: ['C', 'D'], targets: ['flow:main#a'], text: 'do it' }], noChange: [] });
     append(dir, id, { t: 'confirmed', made: [{ draft: 'd1', comment: 'c1' }] });
-    expect(() => append(dir, id, { t: 'reopen', id: 'D' })).toThrow();
+    const d = append(dir, id, { t: 'reopen', id: 'D' });
+    expect(status(id, 'D')).toEqual(['open', null]);
+    expect(d.decisions.map(x => [x.question.id, x.commentId])).toEqual([['A', undefined], ['D', undefined], ['B', undefined], ['C', 'c1']]);
+    expect(() => append(dir, id, { t: 'reopen', id: 'D' })).toThrow(); // open already
     expect(() => append(dir, id, { t: 'reopen', id: 'nope' })).toThrow();
   });
 
-  test('a dependent that already became a comment stays decided', () => {
+  test('a dependent that became a comment is withdrawn too', () => {
     const id = setup();
     append(dir, id, { t: 'drafts', drafts: [{ id: 'd1', decisions: ['B'], targets: [], text: 't' }], noChange: [] });
     append(dir, id, { t: 'confirmed', made: [{ draft: 'd1', comment: 'c1' }] });
-    append(dir, id, { t: 'reopen', id: 'A' });
-    expect(status(id, 'B')[0]).toBe('decided');
-    expect(status(id, 'A')[0]).toBe('open');
+    const d = append(dir, id, { t: 'reopen', id: 'A' });
+    expect(['A', 'B'].map(k => status(id, k))).toEqual([['open', null], ['open', null]]);
+    expect(d.decisions.every(x => x.commentId === undefined)).toBe(true);
   });
 
   test('a cycle or an unknown id in a damaged log still ends', () => {

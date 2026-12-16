@@ -247,16 +247,24 @@ export class DesignStore {
   }
 
   addComment(target: string[], text: string): Comment {
-    let made!: Comment;
-    this.mutate(() => `comment ${made.id}`, doc => {
-      const hist = this.loadHist();
-      let n = (hist.nextCommentN ?? 1) - 1;
+    return this.addComments([{ target, text }])[0]!;
+  }
+
+  /** Adds several comments as one version: all of them, or none when it fails. */
+  addComments(list: { target: string[]; text: string }[]): Comment[] {
+    const made: Comment[] = [];
+    this.mutate(() => `comment ${made.map(c => c.id).join(',')}`, doc => {
+      let n = (this.loadHist().nextCommentN ?? 1) - 1;
       for (const c of doc.comments) {
         const m = /^c(\d+)$/.exec(c.id);
         if (m) n = Math.max(n, Number(m[1]));
       }
-      made = { id: `c${n + 1}`, target: [...target], text, at: localMinute(this.now()), status: 'open' };
-      return insertComment(doc, made);
+      for (const { target, text } of list) {
+        const c: Comment = { id: `c${++n}`, target: [...target], text, at: localMinute(this.now()), status: 'open' };
+        made.push(c);
+        doc = insertComment(doc, c);
+      }
+      return doc;
     });
     return made;
   }

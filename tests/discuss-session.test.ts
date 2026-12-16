@@ -402,7 +402,7 @@ describe('openSdkSession', () => {
   const say = (text: string) => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } });
 
   test.each<[string, boolean, string[]]>([
-    ['before', true, ['Because.']],
+    ['before', true, ['Because.', 'An example.']],
     ['after', false, ['Because.']],
   ])('the answer to what the person asked back is shown when it comes %s the round', async (_n, textFirst, want) => {
     const s = open();
@@ -413,7 +413,7 @@ describe('openSdkSession', () => {
       await until(() => seen.text.length);
     }
     await runs[0]!.call('ask_round', { questions: [q('A')] });
-    runs[0]!.emit(say(textFirst ? 'The question is on the card.' : 'Because.'));
+    runs[0]!.emit(say(textFirst ? 'An example.' : 'Because.'));
     runs[0]!.emit(ok());
     await t;
     expect(seen.text).toEqual(want);
