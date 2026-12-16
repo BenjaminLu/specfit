@@ -8,7 +8,7 @@
 import type { ApiBlock, ApiHeader, ApiOp, ApiParam, ApiSignature, DesignDoc, JsonSchema } from '../../src/model.ts';
 import { curlOf, exampleRequest, hmacHex, paramExample, stringToSign } from '../../src/request.ts';
 import { sampleJson, schemaNameOf, typeText } from '../../src/sample.ts';
-import { msg, T } from '../i18n.ts';
+import { msg, T, Tf } from '../i18n.ts';
 import { attrs, reg, UI, type RC } from '../state.ts';
 import { esc } from '../util.ts';
 
@@ -76,10 +76,10 @@ function authHTML(rc: RC, b: ApiBlock, sig: ApiSignature, first: boolean): strin
   const col = UI.collapsed.has(`auth:${b.id}`) ? ' collapsed' : '';
   const sid = first ? '' : `-${b.id}`;
   const parts = sig.stringToSign
-    .map(p => `<li><code>${esc(p)}</code> — ${esc(PART[p]?.() ?? T(`the ${p} header's value`, `${p} header 的值`))}</li>`)
+    .map(p => `<li><code>${esc(p)}</code> — ${esc(PART[p]?.() ?? Tf("the {p} header's value", '{p} header 的值', { p }))}</li>`)
     .join('');
   const errors = sig.errors.map(e => `<code>${esc(e.code)}</code>（${esc(e.message)}）`).join(T(', ', '、'));
-  return `<div ${attrs(rc, eid, `op auth${col}`)}><div class="op-row" data-toggle="auth:${esc(b.id)}"><span class="method">AUTH</span><span class="opath">${esc(sig.scheme)}</span><span class="osum">${esc(T(`Every request is signed · ${sig.algorithm}`, `每個請求都要簽章 · ${sig.algorithm}`))}</span><span class="chev">▾</span></div><div class="op-body">
+  return `<div ${attrs(rc, eid, `op auth${col}`)}><div class="op-row" data-toggle="auth:${esc(b.id)}"><span class="method">AUTH</span><span class="opath">${esc(sig.scheme)}</span><span class="osum">${esc(Tf('Every request is signed · {a}', '每個請求都要簽章 · {a}', { a: sig.algorithm }))}</span><span class="chev">▾</span></div><div class="op-body">
     <div><div class="sec-t">Header</div><div class="ptab">${paramRows(sig.headers, rc.data.doc, 'header*')}</div></div>
     <div><div class="sec-t">${esc(T('String to sign (parts joined with \\n)', '簽章字串（各段之間用 \\n 連接）'))}</div><ol class="canon">${parts}</ol>
       <div class="muted small">${esc(sig.signatureHeader)} = ${esc(sig.encoding)}(${esc(sig.algorithm)}(client_secret, ${esc(T('string to sign', '簽章字串'))}))${
@@ -136,7 +136,12 @@ export function renderApiBlock(rc: RC, b: ApiBlock, index = 0): string {
     s += `<div ${o.id ? attrs(rc, eid, `op${col}`) : `class="op${col}"`}><div class="op-row" data-toggle="${esc(`${b.id}#${o.id}`)}"><span class="method">${esc(o.method)}</span><span class="opath">${esc(o.path)}</span><span class="osum">${esc(o.summary)}</span><span class="chev">▾</span></div><div class="op-body">`;
     for (const i of rc.issues.get(eid) ?? []) s += `<div class="mtxt">${esc(msg(i.message))}</div>`;
     s += requestHTML(rc, b, o);
-    if (o.bodySchema) s += `<div><div class="sec-t">Request body · application/json</div>${jsonBlock(T('Example', '範例'), o.bodySchema, doc, undefined, true)}</div>`;
+    if (o.bodySchema) {
+      const signed = b.signature && o.signed !== false;
+      s += `<div><div class="sec-t">Request body · application/json</div>${jsonBlock(T('Example', '範例'), o.bodySchema, doc, undefined, true)}${
+        signed ? `<div class="muted small sig-body-note">${esc(T('The signature covers the compact JSON (the one in the curl), not this indented copy.', '簽章用的是壓縮後的 JSON（curl 裡那份），不是這份排版過的。'))}</div>` : ''
+      }</div>`;
+    }
     s += `<div><div class="sec-t">Responses</div>`;
     for (const r of o.responses) {
       const reid = `${eid}@${r.code}`;

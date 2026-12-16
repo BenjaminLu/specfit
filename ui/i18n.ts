@@ -28,5 +28,14 @@ export function T(en: string, zhTW: string): string {
   return out;
 }
 
+/**
+ * T with values put in after the conversion: `{name}` in either template becomes
+ * vars.name. Use it whenever a value is design text (a label, a table, a server
+ * message), so zh-CN converts the words around it and never the value.
+ */
+export function Tf(en: string, zhTW: string, vars: Record<string, string | number>): string {
+  return T(en, zhTW).replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+}
+
 /** A check message ({ en, zhTW }) in the page's language. */
 export const msg = (m: { en: string; zhTW: string }) => T(m.en, m.zhTW);

@@ -60,8 +60,10 @@ export function checkDoc(doc: DesignDoc): Issue[] {
       });
       if (!placeholders.has(use.key)) {
         placeholders.add(use.key);
+        // `missing:<METHOD>:<path>`: one token, as every target is (a path has no spaces).
+        const [method, path] = use.key.split(' ');
         issues.push({
-          target: targetOf('openapi', apis[0]!.id, `missing:${use.key}`),
+          target: targetOf('openapi', apis[0]!.id, `missing:${method}:${path}`),
           key: use.key,
           message: { en: `API view has no ${use.key}`, zhTW: `API 檢視裡沒有 ${use.key}` },
           placeholderFor: `openapi:${apis[0]!.id}`,

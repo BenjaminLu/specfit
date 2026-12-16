@@ -6,7 +6,7 @@ import type { ErdBlock, ErdTable } from '../src/model.ts';
 import type { ErLayout } from '../src/server.ts';
 import { api, S, UI } from './state.ts';
 import { $, toast, tw } from './util.ts';
-import { T } from './i18n.ts';
+import { Tf } from './i18n.ts';
 
 export const HDR = 40;
 export const ROW = 30;
@@ -113,6 +113,6 @@ export function enableTableDrag(redraw: () => void): void {
       const all = (S.data.layout[d.block] ??= {});
       for (const [id, box] of boxes) all[id] ??= { x: box.x, y: box.y };
     }
-    api('PUT', '/api/layout', S.data.layout).catch(err => toast(T(`Could not save the layout: ${err.message}`, `版面沒有存起來：${err.message}`)));
+    api('PUT', '/api/layout', S.data.layout).catch(err => toast(Tf('Could not save the layout: {m}', '版面沒有存起來：{m}', { m: err.message })));
   });
 }

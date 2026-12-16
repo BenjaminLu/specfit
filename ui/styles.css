@@ -1,6 +1,10 @@
 /* Ported from prototype/design-loop.html (the visual source of truth); additions for the
-   real model are at the end, after "specfit additions". */
-@import url("https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&family=Newsreader:opsz,wght@6..72,400..600&display=swap");
+   real model are at the end, after "specfit additions". The prototype's Google Fonts
+   @import is replaced by the bundled fonts below. */
+/* Fonts come from the local server (ui/fonts, SIL OFL 1.1; see ui/fonts/README.md), never from the network. */
+@font-face{font-family:"Geist";src:url("/fonts/geist/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Geist Mono";src:url("/fonts/geist/GeistMono-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Newsreader";src:url("/fonts/newsreader/Newsreader-Variable.ttf") format("truetype");font-weight:200 800;font-style:normal;font-display:swap}
 :root{
   --bg:#fbfaf7; --surface:#ffffff; --surface-2:#f6f4f0; --surface-3:#efece6;
   --line:#ece8e1; --line-strong:#d9d3ca;
@@ -710,6 +714,7 @@ body.commenting .pane[data-view="er"] .el.table{cursor:inherit}
 .op-body>*{min-width:0}
 .req-line .lnk2{flex:none;white-space:nowrap}
 .op-body .muted.small,.pr .pd,.rh span{overflow-wrap:anywhere}
+.sig-body-note{margin-top:6px}
 /* the chat tab until the agent chat arrives */
 .chat-stub{color:var(--muted);font-size:13px;line-height:1.75;padding:18px 4px}
 .chat-stub b{display:block;color:var(--fg);font:500 18px/1.3 var(--serif);margin-bottom:6px}

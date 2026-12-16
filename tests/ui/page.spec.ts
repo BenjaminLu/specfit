@@ -16,6 +16,8 @@ interface App {
   md: () => string;
   write: (md: string) => void;
   errors: string[];
+  /** Every request the page made to a host other than 127.0.0.1. */
+  external: string[];
 }
 
 async function serve(lang?: string): Promise<{ child: ChildProcess; url: string; dir: string }> {
@@ -36,11 +38,14 @@ const test = base.extend<{ lang: string | undefined; app: App }>({
       if (m.type() === 'error') errors.push(m.text());
     });
     page.on('pageerror', e => errors.push(String(e)));
-    // The page may load its fonts from Google Fonts; keep the suite off the network.
-    await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    const external: string[] = [];
+    page.on('request', r => {
+      const u = new URL(r.url());
+      if (u.protocol !== 'data:' && u.hostname !== '127.0.0.1') external.push(r.url());
+    });
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url });
     const mdPath = join(dir, 'design.md');
-    await use({ url, dir, md: () => readFileSync(mdPath, 'utf8'), write: md => writeFileSync(mdPath, md), errors });
+    await use({ url, dir, md: () => readFileSync(mdPath, 'utf8'), write: md => writeFileSync(mdPath, md), errors, external });
     child.stdin!.end();
     child.kill('SIGTERM');
   },
@@ -72,8 +77,47 @@ test('renders five views from the fixture; sequence shows the red ! issue on GET
     await expect(page).toHaveURL(new RegExp(`#${hash}$`));
     await expect(page.locator(`.pane.show ${sel}`).first()).toBeVisible();
   }
-  await expect(el(page, 'openapi:api#missing:GET /classes/{id}/seats')).toBeVisible();
+  await expect(el(page, 'openapi:api#missing:GET:/classes/{id}/seats')).toBeVisible();
   expect(app.errors).toEqual([]);
+});
+
+test('no request leaves 127.0.0.1 in any of the five views, and the bundled fonts load', async ({ page, app }) => {
+  await open(page, app, 'prose');
+  for (const key of ['1', '2', '3', '4', '5']) {
+    await page.keyboard.press(key);
+    await expect(page.locator('.pane.show .content')).not.toBeEmpty();
+  }
+  await page.evaluate(() => document.fonts.ready);
+  for (const font of ['500 14px Geist', '500 12px "Geist Mono"', '500 20px Newsreader']) {
+    expect(await page.evaluate(f => document.fonts.check(f) && [...document.fonts].some(x => x.status === 'loaded' && f.includes(x.family.replace(/"/g, ''))), font)).toBe(true);
+  }
+  expect(app.external).toEqual([]);
+});
+
+test('a comment on the missing-operation placeholder is one plain token in design.md and comes back on the same element', async ({ page, app }) => {
+  await open(page, app, 'api');
+  await page.keyboard.press('c');
+  const ph = el(page, 'openapi:api#missing:GET:/classes/{id}/seats');
+  await ph.locator('.opath').click();
+  await page.locator('#popText').fill('補上這支 API');
+  await page.locator('#popText').press('Enter');
+  await expect.poll(() => app.md()).toContain('補上這支 API');
+  const marker = app.md().match(/<!-- @sf-comment .*? -->/)![0];
+  const target = /target="([^"]*)"/.exec(marker)![1]!;
+  expect(target).toBe('openapi:api#missing:GET:/classes/{id}/seats');
+  expect(target).not.toMatch(/[%\s]/);
+  await page.reload();
+  await expect(page.locator('.pane.show .cdot')).toHaveCount(1);
+  const dot = (await page.locator('.pane.show .cdot').boundingBox())!;
+  const box = (await el(page, 'openapi:api#missing:GET:/classes/{id}/seats').boundingBox())!;
+  expect(dot.y + dot.height / 2).toBeGreaterThanOrEqual(box.y - 12);
+  expect(dot.y + dot.height / 2).toBeLessThanOrEqual(box.y + box.height);
+});
+
+test('the request body says the signature covers the compact JSON in the curl', async ({ page, app }) => {
+  await open(page, app, 'api', '?lang=zh-TW');
+  await expect(el(page, 'openapi:api#postBookings').locator('.sig-body-note')).toContainText('簽章用的是壓縮後的 JSON（curl 裡那份）');
+  await expect(el(page, 'openapi:api#getClasses').locator('.sig-body-note')).toHaveCount(0);
 });
 
 test.describe('English copy', () => {
@@ -177,7 +221,7 @@ test('dragging an ER table writes .layout.json, not design.md, and the table sta
   expect(app.md()).toBe(before);
   await page.reload();
   await expect(el(page, 'erd:core#bookings')).toBeVisible();
-  expect((await el(page, 'erd:core#bookings').boundingBox())!.y).toBeGreaterThan(b0.y + 60);
+  await expect.poll(async () => (await el(page, 'erd:core#bookings').boundingBox())?.y ?? 0).toBeGreaterThan(b0.y + 60);
 });
 
 test('a broken DBML block shows the error line on ER and the other four views still render', async ({ page, app }) => {
@@ -275,5 +319,23 @@ test.describe('zh-CN', () => {
     await expect(el(page, 'prose:doc#p-goal')).toContainText('讓想學手沖咖啡的人');
     await page.keyboard.press('3');
     await expect(el(page, 'sequence:booking#m2').locator('.bad-txt')).toContainText('检视');
+  });
+
+  test('zh-CN converts the words around design names, never the names', async ({ page, app }) => {
+    await fetch(`${app.url}/api/comments`, {
+      method: 'POST',
+      headers: { origin: app.url, 'content-type': 'application/json' },
+      body: JSON.stringify({ target: ['sequence:booking#m1', 'flow:user-booking#submit'], text: '兩處一起改' }),
+    });
+    await open(page, app, 'sequence');
+    await page.locator('.tab[data-tab="comments"]').click();
+    const tgt = page.locator('.card .tgt').first();
+    await expect(tgt).toContainText('選好時段，送出表單');
+    await expect(tgt).toContainText('送出預約');
+    await expect(tgt).toContainText('2 个元素');
+    await page.keyboard.press('c');
+    await page.locator('.pane.show .cdot').click();
+    await expect(page.locator('#popTarget')).toContainText('送出表單');
+    await expect(page.locator('#popTarget')).toContainText('送出預約');
   });
 });

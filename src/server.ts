@@ -51,6 +51,14 @@ function parseLayout(v: unknown): ErLayout {
   return out;
 }
 
+const FONT_TYPE: Record<string, string> = { woff2: 'font/woff2', ttf: 'font/ttf' };
+/** A bundled font (ui/fonts); the route's pattern admits only plain file names in the two family folders. */
+async function fontFile(family: string, name: string, ext: string): Promise<Response> {
+  const f = Bun.file(join(UI_DIR, 'fonts', family, name));
+  if (!(await f.exists())) throw new HttpError(404, 'no such font');
+  return new Response(f, { headers: { 'content-type': FONT_TYPE[ext]!, 'cache-control': 'max-age=86400' } });
+}
+
 let bundle: Promise<string> | undefined;
 /** ui/main.ts as one browser script. Built once per process. */
 function uiScript(): Promise<string> {
@@ -229,6 +237,9 @@ export function startServer(opts: { root: string; name: string; port?: number })
     }
     // A writer that truncates and then writes can be caught in between, and the
     // event for its second half may never come: wait until the content holds still.
+    // A writer that pauses longer than SETTLE_MS between the two can still be recorded
+    // half-written as a "manual edit"; its finished write then becomes the next version.
+    // DesignStore.read() never writes design.md back, so the writer's content is not lost.
     if (h !== candidate) {
       candidate = h;
       timer = setTimeout(onFileChange, SETTLE_MS);
@@ -279,6 +290,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
   type Handler = (req: Request, m: RegExpExecArray, srv: BunServer<undefined>) => Response | Promise<Response>;
   const routes: [RegExp, Partial<Record<string, Handler>>][] = [
     [/^\/$/, { GET: page }],
+    [/^\/fonts\/(geist|newsreader)\/([\w-]+\.(woff2|ttf))$/, { GET: (_, m) => fontFile(m[1]!, m[2]!, m[3]!) }],
     [/^\/api\/doc$/, { GET: () => {
       const r = store.read();
       return json(view(r.md, r.version, store.history()));

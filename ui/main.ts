@@ -22,7 +22,7 @@ import {
   setCommenting,
 } from './comment-mode.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
-import { setLang, T } from './i18n.ts';
+import { setLang, T, Tf } from './i18n.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
 import { api, DIAGRAM, fullLabel, hooks, noteText, REG, S, shown, UI, VIEWS, viewName, viewOf, type DocView, type RC, type ViewId } from './state.ts';
@@ -535,7 +535,7 @@ async function previewVersion(v: number): Promise<void> {
     clearRel();
     renderAll();
   } catch (e) {
-    toast(T(`Could not open v${v}: ${(e as Error).message}`, `打不開 v${v}：${(e as Error).message}`));
+    toast(Tf('Could not open v{v}: {m}', '打不開 v{v}：{m}', { v, m: (e as Error).message }));
     renderRail();
   }
 }
@@ -733,7 +733,7 @@ function editProse(el: HTMLElement): void {
       toast(T(`Saved as v${r.version}`, `已存成 v${r.version}`));
     } catch (e) {
       el.textContent = before;
-      toast(T(`Not saved: ${(e as Error).message}`, `沒有存起來：${(e as Error).message}`));
+      toast(Tf('Not saved: {m}', '沒有存起來：{m}', { m: (e as Error).message }));
     }
     await reload();
   };
@@ -778,7 +778,7 @@ async function reload(): Promise<void> {
       }
       renderAll();
     } catch (e) {
-      toast(T(`Could not read the design: ${(e as Error).message}`, `讀不到設計稿：${(e as Error).message}`));
+      toast(Tf('Could not read the design: {m}', '讀不到設計稿：{m}', { m: (e as Error).message }));
     } finally {
       loading = null;
     }
@@ -796,7 +796,7 @@ function listen(): void {
       clearTimeout(t);
       t = setTimeout(() => void reload(), 20);
     });
-    // after the server restarts, catch up on whatever changed meanwhile
+    // on connect and after a reconnect, catch up on whatever changed since the last read
     es.addEventListener('open', () => {
       if (S.data) void reload();
     });
@@ -832,7 +832,7 @@ async function startApply(): Promise<void> {
     await api('POST', '/api/apply');
     await reload();
   } catch (e) {
-    toast(T(`Apply did not start: ${(e as Error).message}`, `套用沒有開始：${(e as Error).message}`));
+    toast(Tf('Apply did not start: {m}', '套用沒有開始：{m}', { m: (e as Error).message }));
   }
 }
 
@@ -1079,7 +1079,7 @@ async function boot(): Promise<void> {
   switchView(UI.view, true);
   renderAll();
   listen();
-  if (d.config.configError) toast(T(`specfit.json: ${d.config.configError}`, `specfit.json 有問題：${d.config.configError}`));
+  if (d.config.configError) toast(Tf('specfit.json: {m}', 'specfit.json 有問題：{m}', { m: d.config.configError }));
 }
 
 void boot();

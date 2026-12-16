@@ -3,8 +3,8 @@
 // version changed against the one before, with undo / redo through the server).
 
 import type { Comment } from '../src/model.ts';
-import { deleteComment, findEl, fromServer, numOf, showHoverOn, curPane, hideHover, popOpen, targetLabel, updateComment } from './comment-mode.ts';
-import { T } from './i18n.ts';
+import { deleteComment, findEl, numOf, showHoverOn, curPane, hideHover, popOpen, targetLabel, updateComment } from './comment-mode.ts';
+import { T, Tf } from './i18n.ts';
 import { api, fullLabel, hooks, noteText, S, UI } from './state.ts';
 import { $, $$, esc, toast, trunc } from './util.ts';
 
@@ -16,7 +16,7 @@ export function setSide(t: typeof UI.side): void {
 const hm = (at: string) => /T(\d\d:\d\d)/.exec(at)?.[1] ?? at;
 
 function cardHTML(c: Comment): string {
-  const targets = c.target.map(fromServer);
+  const targets = c.target;
   const label = targets.length ? targetLabel(targets) : T('(no element)', '（沒有元素）');
   const pill = {
     open: `<span class="pill open">${T('To apply', '待套用')}</span>`,
@@ -40,9 +40,9 @@ function commentsHTML(): string {
     s += `<div class="sec-h">${T('The agent asks', 'agent 的問題')} · ${doc.questions.length}</div>`;
     s += doc.questions
       .map(q => {
-        const label = q.target.length ? targetLabel(q.target.map(fromServer)) : '';
+        const label = q.target.length ? targetLabel(q.target) : '';
         const of = doc.comments.find(c => c.id === q.for);
-        return `<div class="card qcard" data-cid="${esc(q.id)}" data-qtarget="${esc(q.target[0] ? fromServer(q.target[0]) : '')}"><div class="card-h"><span class="num q">?</span><span class="tgt" title="${esc(label)}">${esc(label)}</span></div><div class="qh">${T('A question from the agent (nothing changed)', 'agent 的問題（沒有改動）')}</div><div class="card-t">${esc(q.text)}</div>${
+        return `<div class="card qcard" data-cid="${esc(q.id)}" data-qtarget="${esc(q.target[0] ? q.target[0] : '')}"><div class="card-h"><span class="num q">?</span><span class="tgt" title="${esc(label)}">${esc(label)}</span></div><div class="qh">${T('A question from the agent (nothing changed)', 'agent 的問題（沒有改動）')}</div><div class="card-t">${esc(q.text)}</div>${
           of ? `<div class="card-f">${T(`Your comment #${numOf(of.id)}:`, `你的評論 #${numOf(of.id)}：`)}「${esc(trunc(of.text, 26))}」</div>` : ''
         }</div>`;
       })
@@ -179,14 +179,14 @@ export function initSide(): void {
     const j = target.closest<HTMLElement>('[data-jump]');
     if (j) {
       $$('.ch').forEach(b => b.classList.toggle('hit', b === j));
-      if (j.dataset.kind === 'del') return toast(T(`Removed: ${j.querySelector('.w')?.textContent ?? ''}`, `已刪除：${j.querySelector('.w')?.textContent ?? ''}`));
+      if (j.dataset.kind === 'del') return toast(Tf('Removed: {w}', '已刪除：{w}', { w: j.querySelector('.w')?.textContent ?? '' }));
       return hooks.jumpTo(j.dataset.jump!);
     }
     if (target.closest('input')) return;
     const card = target.closest<HTMLElement>('.card');
     if (card) {
       const c = S.data?.doc.comments.find(x => x.id === card.dataset.cid);
-      const t = c?.target[0] ? fromServer(c.target[0]) : card.dataset.qtarget;
+      const t = c?.target[0] ? c.target[0] : card.dataset.qtarget;
       UI.focusComment = card.dataset.cid ?? null;
       $$('.card').forEach(k => k.classList.toggle('focus', k === card));
       if (t) hooks.jumpTo(t);
@@ -195,7 +195,7 @@ export function initSide(): void {
   body.addEventListener('mouseover', e => {
     const card = (e.target as Element).closest<HTMLElement>('.card');
     const c = card && S.data?.doc.comments.find(x => x.id === card.dataset.cid);
-    const el = c?.target[0] ? findEl(curPane(), fromServer(c.target[0])) : null;
+    const el = c?.target[0] ? findEl(curPane(), c.target[0]) : null;
     if (el) showHoverOn(el, true);
   });
   body.addEventListener('mouseleave', () => {

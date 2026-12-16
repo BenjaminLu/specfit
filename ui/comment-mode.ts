@@ -4,13 +4,10 @@
 // one; Esc closes the popover, a second Esc leaves the mode. Numbered dots sit
 // beside an arrow's label or at an element's top-right corner.
 
-import { T } from './i18n.ts';
+import { T, Tf } from './i18n.ts';
 import { api, fullLabel, hooks, REG, S, UI, viewName } from './state.ts';
 import { $, $$, toast } from './util.ts';
 
-/** A target as the server stores it: one token, so a space (in a placeholder) is %20. */
-export const toServer = (t: string) => t.replace(/ /g, '%20');
-export const fromServer = (t: string) => t.replace(/%20/g, ' ');
 /** c7 → 7 */
 export const numOf = (id: string) => /\d+$/.exec(id)?.[0] ?? id;
 
@@ -62,7 +59,7 @@ export function renderDots(): void {
     ...S.data.doc.questions.map(q => ({ id: q.id, kind: 'q', label: '?', target: q.target, text: q.text })),
   ];
   for (const c of items) {
-    const t = c.target.map(fromServer).find(x => findEl(pane, x));
+    const t = c.target.find(x => findEl(pane, x));
     if (!t) continue;
     const p = dotSpot(findEl(pane, t)!, inner);
     const k = (counts[t] = (counts[t] ?? 0) + 1);
@@ -140,7 +137,7 @@ export function targetLabel(targets: string[]): string {
     .slice(0, 2)
     .map(t => REG.get(t)?.label ?? t)
     .join(T(', ', '、'));
-  return T(`${v} · ${targets.length} elements (${names}${targets.length > 2 ? '…' : ''})`, `${v} · ${targets.length} 個元素（${names}${targets.length > 2 ? '…' : ''}）`);
+  return Tf('{v} · {n} elements ({names})', '{v} · {n} 個元素（{names}）', { v, n: targets.length, names: names + (targets.length > 2 ? '…' : '') });
 }
 
 export function openPopover(targets: string[], anchor: Element, editId?: string): void {
@@ -148,7 +145,7 @@ export function openPopover(targets: string[], anchor: Element, editId?: string)
   const c = editId ? S.data?.doc.comments.find(x => x.id === editId) : undefined;
   pop = { targets, anchor, rect: anchor.getBoundingClientRect(), edit: c ? c.id : null };
   $('#popKind').textContent = c ? T(`Edit #${numOf(c.id)}`, `編輯 #${numOf(c.id)}`) : T('New comment', '新評論');
-  $('#popTarget').textContent = targetLabel(c ? c.target.map(fromServer) : targets);
+  $('#popTarget').textContent = targetLabel(c ? c.target : targets);
   const ta = $<HTMLTextAreaElement>('#popText');
   ta.value = c ? c.text : '';
   ta.classList.remove('need');
@@ -245,14 +242,14 @@ async function saveComment(): Promise<void> {
       UI.focusComment = edit;
       toast(T(`Updated comment #${numOf(edit)}`, `已更新評論 #${numOf(edit)}`));
     } else {
-      const r = await api<{ comment: { id: string } }>('POST', '/api/comments', { target: targets.map(toServer), text });
+      const r = await api<{ comment: { id: string } }>('POST', '/api/comments', { target: targets, text });
       UI.fresh = r.comment.id;
       UI.focusComment = r.comment.id;
       UI.side = 'comments';
     }
     await hooks.reload();
   } catch (e) {
-    toast(T(`Not saved: ${(e as Error).message}`, `沒有存起來：${(e as Error).message}`));
+    toast(Tf('Not saved: {m}', '沒有存起來：{m}', { m: (e as Error).message }));
   }
 }
 
@@ -262,7 +259,7 @@ export async function deleteComment(id: string): Promise<void> {
     toast(T(`Deleted comment #${numOf(id)}`, `已刪除評論 #${numOf(id)}`));
     await hooks.reload();
   } catch (e) {
-    toast(T(`Not deleted: ${(e as Error).message}`, `沒有刪掉：${(e as Error).message}`));
+    toast(Tf('Not deleted: {m}', '沒有刪掉：{m}', { m: (e as Error).message }));
   }
 }
 
@@ -271,7 +268,7 @@ export async function updateComment(id: string, text: string): Promise<void> {
     await api('PATCH', `/api/comments/${encodeURIComponent(id)}`, { text });
     await hooks.reload();
   } catch (e) {
-    toast(T(`Not saved: ${(e as Error).message}`, `沒有存起來：${(e as Error).message}`));
+    toast(Tf('Not saved: {m}', '沒有存起來：{m}', { m: (e as Error).message }));
   }
 }
 
@@ -393,6 +390,6 @@ export function initCommentMode(scheduleRel: (t: string | null) => void): void {
 export function editFromDot(dot: HTMLElement): void {
   const c = S.data?.doc.comments.find(x => x.id === dot.dataset.cid);
   if (!c || c.status !== 'open') return;
-  const el = c.target.map(fromServer).map(t => findEl(curPane(), t)).find(Boolean);
-  openPopover(c.target.map(fromServer), el ?? dot, c.id);
+  const el = c.target.map(t => findEl(curPane(), t)).find(Boolean);
+  openPopover(c.target, el ?? dot, c.id);
 }

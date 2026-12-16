@@ -163,6 +163,26 @@ describe('server', () => {
     expect(bad.status).toBe(400);
   });
 
+  test('a target with whitespace in it is refused: targets are single tokens', async () => {
+    start();
+    for (const target of ['openapi:api#missing:GET /classes/{id}/seats', ['erd:core#bookings', 'a\tb'], 'x\ny']) {
+      expect((await send('POST', '/api/comments', { target, text: 'x' })).status).toBe(400);
+    }
+    expect((await send('POST', '/api/comments', { target: 'openapi:api#missing:GET:/classes/{id}/seats', text: 'x' })).status).toBe(201);
+  });
+
+  test('GET /fonts/… serves the bundled fonts and nothing else', async () => {
+    start();
+    const woff = await fetch(server!.url + '/fonts/geist/Geist-Variable.woff2');
+    expect(woff.status).toBe(200);
+    expect(woff.headers.get('content-type')).toBe('font/woff2');
+    expect(new TextDecoder().decode((await woff.arrayBuffer()).slice(0, 4))).toBe('wOF2');
+    expect((await fetch(server!.url + '/fonts/newsreader/Newsreader-Variable.ttf')).headers.get('content-type')).toBe('font/ttf');
+    expect((await fetch(server!.url + '/fonts/geist/OFL.txt')).status).toBe(404);
+    expect((await fetch(server!.url + '/fonts/geist/nope.woff2')).status).toBe(404);
+    expect((await fetch(server!.url + '/fonts/../server.ts')).status).toBe(404);
+  });
+
   test("the server's own write fires one doc event and is not recorded as a manual edit", async () => {
     start();
     const sub = await subscribe();

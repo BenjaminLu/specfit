@@ -15,7 +15,8 @@ describe('checkDoc', () => {
     ]);
     const ph = issues.filter(i => i.placeholderFor);
     expect(ph).toHaveLength(1);
-    expect(ph[0]).toMatchObject({ target: 'openapi:api#missing:GET /classes/{id}/seats', placeholderFor: 'openapi:api' });
+    expect(ph[0]).toMatchObject({ target: 'openapi:api#missing:GET:/classes/{id}/seats', placeholderFor: 'openapi:api' });
+    expect(ph[0]!.target).not.toMatch(/\s/);
     expect(ph[0]!.message.en).toBe('API view has no GET /classes/{id}/seats');
   });
 
