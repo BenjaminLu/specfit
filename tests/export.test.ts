@@ -242,6 +242,26 @@ describe('through the store', () => {
     return store.writeMd(s, `apply ${ids.join(',')}`);
   };
 
+  test('#5 the handoff mark survives an undo and a new edit: lastHandoff stays, and the delta counts from it', () => {
+    const store = new DesignStore(dir);
+    store.addComment(['erd:core#classes'], 'a');
+    writeExports(store, ['handoff']);
+    const v2 = store.lastHandoff()!;
+    store.addComment(['erd:core#classes'], 'b');
+    writeExports(store, ['handoff']);
+    const v3 = store.lastHandoff()!;
+    expect(v3).toBe(v2 + 1);
+    store.undo();
+    store.addComment(['erd:core#bookings'], 'c');
+    expect(store.history().map(h => h.v)).not.toContain(v3);
+    expect(store.lastHandoff()).toBe(v3);
+    const d = exportText(store, 'handoff', { delta: true });
+    expect(d.delta).toBe(true);
+    expect(d.text).toStartWith(`# 派工（增量）：咖啡手沖課程預約 v${v3} → v${v3 + 1}`);
+    // A new store reads the same mark from history.json.
+    expect(new DesignStore(dir).lastHandoff()).toBe(v3);
+  });
+
   test('writing handoff.md records the handoff version; the next delta is based on it', () => {
     const store = new DesignStore(dir);
     expect(store.lastHandoff()).toBe(null);
