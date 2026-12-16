@@ -830,17 +830,16 @@ function newComments(work: DesignDoc, end: DesignDoc): { added: Comment[]; missi
   return { added, missing: [...pool.values()].flat() };
 }
 
-/** The paths a design's blocks say they were derived from: DBML `from:` notes, `x-from`, Mermaid `%% @from`. */
-export function fromMarks(doc: DesignDoc): string[] {
-  const out: string[] = [];
-  const all = (raw: string, re: RegExp) => {
-    for (const m of raw.matchAll(re)) out.push(m[1]!.replace(/^\.\//, '').replace(/^repo\//, ''));
-  };
+/**
+ * Every element the parsers grey as derived from existing code (`fromCode`), as its
+ * target, with the path its mark names as the parser read it ('' when none; a leading
+ * `./` or `repo/` dropped). Read from the parsed blocks, so every form the page greys
+ * (a YAML flow mapping, a quoted key, an empty value, a bare DBML `from:`) is here.
+ */
+export function fromMarks(doc: DesignDoc): Map<string, string> {
+  const out = new Map<string, string>();
   for (const b of doc.nodes.filter(isBlock)) {
-    if (b.kind === 'erd') all(b.raw, /\bfrom:\s*([^\s'"\],]+)/g);
-    else if (b.kind === 'openapi') all(b.raw, /^\s*x-from:\s*['"]?([^\s'"#]+)/gm);
-    else if (b.kind === 'flow') all(b.raw, /^\s*%%\s*@from\s+\S+\s+(\S+)/gm);
-    else all(b.raw, /^\s*%%\s*@from\s+(\S+)/gm);
+    for (const id of b.fromCode ?? []) out.set(`${b.kind}:${b.id}#${id}`, (b.fromPaths?.get(id) ?? '').replace(/^\.\//, '').replace(/^repo\//, ''));
   }
   return out;
 }
@@ -864,14 +863,12 @@ function importProblems(work: DesignDoc, end: DesignDoc, given: Set<string>): st
     if (!c.target.length) problems.push(`${what} has no target`);
     for (const t of c.target) if (!targets.has(t)) problems.push(`${what} points at ${t}, which is not in the design`);
   }
-  const marked = new Map<string, number>();
-  for (const p of fromMarks(work)) marked.set(p, (marked.get(p) ?? 0) + 1);
-  for (const p of fromMarks(end)) {
-    if (marked.get(p)) {
-      marked.set(p, marked.get(p)! - 1);
-      continue;
-    }
-    if (!given.has(`repo/${p}`)) problems.push(`from: ${p} names a file that was not given to the agent (${given.size ? `given: ${[...given].map(g => g.slice(5)).join(', ')}` : 'no repo files were given'})`);
+  // Every element greyed in the result that was not greyed (with that path) in the working copy names a file the agent got.
+  const was = fromMarks(work);
+  for (const [t, p] of fromMarks(end)) {
+    if (was.get(t) === p) continue;
+    if (!p) problems.push(`${t} is marked as from existing code but names no file`);
+    else if (!given.has(`repo/${p}`)) problems.push(`${t} is marked from: ${p}, a file that was not given to the agent (${given.size ? `given: ${[...given].map(g => g.slice(5)).join(', ')}` : 'no repo files were given'})`);
   }
   const qkey = (q: Question) => `${q.id}|${q.for}|${q.text}`;
   const endQ = new Set(end.questions.map(qkey));

@@ -9,7 +9,7 @@ import type { BlockError, ErdBlock, ErdField, ErdRel, ErdTable } from '../model.
 
 releaseHeld();
 
-type ErdFields = Pick<ErdBlock, 'tables' | 'rels' | 'error' | 'fromCode'>;
+type ErdFields = Pick<ErdBlock, 'tables' | 'rels' | 'error' | 'fromCode' | 'fromPaths'>;
 
 interface DbmlEndpoint {
   tableName: string;
@@ -32,6 +32,8 @@ interface DbmlSchema {
 }
 
 const isFrom = (note: string | null | undefined) => typeof note === 'string' && note.trim().startsWith('from:');
+/** The path a `from:` note names ('' when none). */
+const fromPath = (note: string | null | undefined) => (note ?? '').trim().slice('from:'.length).trim();
 
 /** @dbml/core may print while it parses; keep that out of Specfit's output. */
 function quietly<T>(fn: () => T): T {
@@ -61,6 +63,7 @@ export function parseDbml(raw: string): ErdFields {
   const tables: ErdTable[] = [];
   const rels: ErdRel[] = [];
   const fromCode = new Set<string>();
+  const fromPaths = new Map<string, string>();
   const fks = new Map<string, string>();
 
   for (const schema of schemas) {
@@ -77,7 +80,10 @@ export function parseDbml(raw: string): ErdFields {
   for (const schema of schemas) {
     const enums = new Map(schema.enums.map(e => [e.name, e.values.map(v => v.name)]));
     for (const t of schema.tables) {
-      if (isFrom(t.note)) fromCode.add(t.name);
+      if (isFrom(t.note)) {
+        fromCode.add(t.name);
+        fromPaths.set(t.name, fromPath(t.note));
+      }
       const fields = t.fields.map(f => {
         const field: ErdField = { name: f.name, type: f.type.type_name };
         if (f.pk) field.pk = true;
@@ -86,12 +92,15 @@ export function parseDbml(raw: string): ErdFields {
         const values = enums.get(f.type.type_name);
         if (values) field.enumValues = values;
         if (f.dbdefault) field.default = String(f.dbdefault.value);
-        if (isFrom(f.note)) fromCode.add(`${t.name}.${f.name}`);
+        if (isFrom(f.note)) {
+          fromCode.add(`${t.name}.${f.name}`);
+          fromPaths.set(`${t.name}.${f.name}`, fromPath(f.note));
+        }
         return field;
       });
       tables.push({ id: t.name, fields });
     }
   }
 
-  return { tables, rels, ...(fromCode.size ? { fromCode } : {}) };
+  return { tables, rels, ...(fromCode.size ? { fromCode, fromPaths } : {}) };
 }

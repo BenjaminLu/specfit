@@ -7,7 +7,7 @@
 
 import type { BlockError, SeqActor, SeqBlock, SeqItem } from '../model.ts';
 
-type SeqFields = Pick<SeqBlock, 'actors' | 'items' | 'error' | 'fromCode'>;
+type SeqFields = Pick<SeqBlock, 'actors' | 'items' | 'error' | 'fromCode' | 'fromPaths'>;
 
 /** A message or alt that has no `%% @id` line: 0-based line index and indentation. */
 export interface Idless {
@@ -24,12 +24,17 @@ export function scanSeq(raw: string): { fields: SeqFields; idless: Idless[] } {
   const actors: SeqActor[] = [];
   const actorIdByName = new Map<string, string>();
   const fromCode = new Set<string>();
+  const fromPaths = new Map<string, string>();
+  const markFrom = (id: string, path: string) => {
+    fromCode.add(id);
+    fromPaths.set(id, path);
+  };
   const idless: Idless[] = [];
   const root: SeqItem[] = [];
   const stack: { alt: Extract<SeqItem, { type: 'alt' }>; items: SeqItem[] }[] = [];
   let current = root;
   /** Annotation lines seen since the last statement; they belong to the next statement only. */
-  type Pending = { id?: string; idLine?: number; api?: string; from?: boolean };
+  type Pending = { id?: string; idLine?: number; api?: string; from?: string };
   let pending: Pending = {};
   const seen = new Set<string>();
   let duplicate: BlockError | undefined;
@@ -48,7 +53,7 @@ export function scanSeq(raw: string): { fields: SeqFields; idless: Idless[] } {
     claim(id, ann.idLine ?? line);
     actorIdByName.set(name, id);
     actors.push({ id, label });
-    if (ann.from) fromCode.add(id);
+    if (ann.from !== undefined) markFrom(id, ann.from);
     return id;
   };
 
@@ -65,7 +70,7 @@ export function scanSeq(raw: string): { fields: SeqFields; idless: Idless[] } {
       const tag = tagged[1]!;
       const rest = tagged[2]!.trim();
       if (tag === 'id') pending = { ...pending, id: rest, idLine: i + 1 };
-      else if (tag === 'from') pending.from = true;
+      else if (tag === 'from') pending.from = rest;
       else {
         const m = /^([A-Za-z]+)\s+(\S+)$/.exec(rest);
         if (!m) return fail({ line: i + 1, message: 'Expected `%% @api <METHOD> <path>`' });
@@ -100,7 +105,7 @@ export function scanSeq(raw: string): { fields: SeqFields; idless: Idless[] } {
       if (ann.id === undefined) idless.push({ line: i, indent, type: 'msg' });
       else {
         claim(ann.id, ann.idLine!);
-        if (ann.from) fromCode.add(ann.id);
+        if (ann.from !== undefined) markFrom(ann.id, ann.from);
       }
       current.push(msg);
     } else if (note) {
@@ -130,7 +135,7 @@ export function scanSeq(raw: string): { fields: SeqFields; idless: Idless[] } {
   if (!header) return fail({ line: 1, message: 'Expected a `sequenceDiagram` header' });
   if (stack.length) return fail({ line: lines.length, message: '`alt` without `end`' });
   if (duplicate) return fail(duplicate);
-  return { fields: { actors, items: root, ...(fromCode.size ? { fromCode } : {}) }, idless };
+  return { fields: { actors, items: root, ...(fromCode.size ? { fromCode, fromPaths } : {}) }, idless };
 }
 
 export function parseSeq(raw: string): SeqFields {

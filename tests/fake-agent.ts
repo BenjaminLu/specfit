@@ -269,6 +269,10 @@ switch (mode) {
     // Marks a table as derived from a file, whatever it was given.
     write(`${read()}\n${IMPORT_BLOCKS.replace('Table bookings {', `Table bookings [note: 'from: ${process.env.FAKE_FROM ?? 'db/schema.sql'}'] {`)}`);
     break;
+  case 'import-extra':
+    // The usual blocks plus FAKE_EXTRA (a block the test writes), e.g. a from: mark in another form.
+    write(`${read()}\n${IMPORT_BLOCKS}\n${process.env.FAKE_EXTRA ?? ''}\n`);
+    break;
   case 'import-nothing':
     console.log('Nothing to add.');
     break;

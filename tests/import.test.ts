@@ -665,3 +665,46 @@ describe('review: repo copies, names, re-import and the lock', () => {
     expect(existsSync(join(root, 'design', 'fresh'))).toBe(false);
   });
 });
+
+// Re-review: every element the parsers grey as derived from code is checked, whatever form its mark takes.
+describe('review 2: from: marks are read from the parsed blocks', () => {
+  const api = (op: string) => `\`\`\`openapi id=api2\nopenapi: 3.1.0\ninfo:\n  title: X\n  version: '1'\npaths:\n  /x:\n${op}\n\`\`\``;
+  const FORMS: [string, string][] = [
+    ['an OpenAPI flow mapping', api("    get: {operationId: getX, summary: x, x-from: made/up.sql, responses: {'200': {description: ok}}}")],
+    ['an OpenAPI quoted key', api("    get:\n      operationId: getX\n      summary: x\n      \"x-from\": made/up.sql\n      responses:\n        '200':\n          description: ok")],
+    ['an empty x-from', api("    get:\n      operationId: getX\n      summary: x\n      x-from: ''\n      responses:\n        '200':\n          description: ok")],
+    ["a DBML note: 'from:' with no path", "```erd id=extra\nTable refunds [note: 'from:'] {\n  id int [pk]\n}\n```"],
+  ];
+  const seq = (ann: string) => `\`\`\`sequence id=extra\nsequenceDiagram\n  %% @id u\n  participant u as U\n  %% @id x1\n  ${ann}\n  u->>u: hi\n\`\`\``;
+
+  for (const [what, block] of FORMS) {
+    test(`${what} → contract (no repo)`, async () => {
+      env('import-extra', { FAKE_EXTRA: block });
+      const r = await run(prdMd, 'form');
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.reason).toBe('contract');
+        expect(r.detail).toMatch(/from/);
+      }
+    });
+  }
+
+  test('a sequence %% @from: bare, the parser greys nothing; with any path, the mark is checked', async () => {
+    for (const bare of ['%% @from', '%% @from \u3000', '%%@from']) {
+      const b = parseDoc(`${seq(bare)}\n`).nodes.filter(isBlock)[0]!;
+      expect(b.fromCode).toBeUndefined();
+    }
+    for (const mark of ['%% @from made/up.sql', '%% @from ""', '%% @from -']) {
+      env('import-extra', { FAKE_EXTRA: seq(mark) });
+      const r = await run(prdMd, 'seq');
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.detail).toMatch(/from/);
+    }
+  });
+
+  test('the parsers say which path each greyed element names', () => {
+    const doc = parseDoc(`${[...FORMS.map(f => f[1]), seq('%% @from db/x.sql')].join('\n\n')}\n`);
+    const paths = doc.nodes.filter(isBlock).flatMap(b => [...(b.fromPaths ?? [])].map(([id, p]) => `${b.kind}:${b.id}#${id}=${p}`));
+    expect(paths).toEqual(['openapi:api2#getX=made/up.sql', 'openapi:api2#getX=made/up.sql', 'openapi:api2#getX=', 'erd:extra#refunds=', 'sequence:extra#x1=db/x.sql']);
+  });
+});

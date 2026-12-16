@@ -6,7 +6,7 @@
 
 import type { BlockError, FlowBlock, FlowEdge, FlowNode } from '../model.ts';
 
-type FlowFields = Pick<FlowBlock, 'nodes' | 'edges' | 'error' | 'fromCode'>;
+type FlowFields = Pick<FlowBlock, 'nodes' | 'edges' | 'error' | 'fromCode' | 'fromPaths'>;
 
 const NODE = String.raw`([A-Za-z_][\w-]*)(\(\[.*?\]\)|\{\{.*?\}\}|\[.*?\])?`;
 const NODE_RE = new RegExp(`^${NODE}$`);
@@ -29,6 +29,7 @@ export function parseFlow(raw: string): FlowFields {
   const nodes = new Map<string, { id: string; label: string; shape: Shape; api?: string }>();
   const edges: FlowEdge[] = [];
   const fromCode = new Set<string>();
+  const fromPaths = new Map<string, string>();
   const apis: [string, string][] = [];
   /** Edges seen per `e:<from>-<to>`; parallel edges become `e:a-b~2`, `e:a-b~3`, … */
   const parallel = new Map<string, number>();
@@ -59,9 +60,10 @@ export function parseFlow(raw: string): FlowFields {
         if (!m) return fail({ line: i + 1, message: 'Expected `%% @api <node> <METHOD> <path>`' });
         apis.push([m[1]!, `${m[2]!.toUpperCase()} ${m[3]}`]);
       } else {
-        const m = /^([\w-]+)\s+\S/.exec(rest);
+        const m = /^([\w-]+)\s+(\S.*)$/.exec(rest);
         if (!m) return fail({ line: i + 1, message: 'Expected `%% @from <node> <path>`' });
         fromCode.add(m[1]!);
+        fromPaths.set(m[1]!, m[2]!.trim());
       }
       continue;
     }
@@ -104,5 +106,5 @@ export function parseFlow(raw: string): FlowFields {
     ...rest,
     shape: shape === 'stadium' ? (hasIncoming.has(rest.id) ? 'end' : 'start') : shape,
   }));
-  return { nodes: out, edges, ...(fromCode.size ? { fromCode } : {}) };
+  return { nodes: out, edges, ...(fromCode.size ? { fromCode, fromPaths } : {}) };
 }

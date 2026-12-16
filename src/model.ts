@@ -43,6 +43,8 @@ interface BlockBase {
   error?: BlockError;
   /** Element ids derived from existing code (`from: …`). */
   fromCode?: Set<string>;
+  /** For each element in fromCode, the path its mark names, as written ('' when it names none). */
+  fromPaths?: Map<string, string>;
 }
 
 export interface FlowNode {

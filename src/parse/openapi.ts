@@ -9,7 +9,7 @@
 import { isMap, isScalar, parseDocument, type Document, type YAMLMap } from 'yaml';
 import type { ApiBlock, ApiField, ApiHeader, ApiOp, ApiParam, ApiResponse, ApiSignature, BlockError, JsonSchema } from '../model.ts';
 
-type ApiFields = Pick<ApiBlock, 'ops' | 'error' | 'fromCode' | 'title' | 'version' | 'server' | 'schemas' | 'signature'>;
+type ApiFields = Pick<ApiBlock, 'ops' | 'error' | 'fromCode' | 'fromPaths' | 'title' | 'version' | 'server' | 'schemas' | 'signature'>;
 
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
@@ -133,6 +133,7 @@ export function parseOpenapi(raw: string): ApiFields {
   const { root } = loaded;
   const ops: ApiOp[] = [];
   const fromCode = new Set<string>();
+  const fromPaths = new Map<string, string>();
   const sig = signature(root);
 
   for (const [path, item] of Object.entries(obj(root.paths) ?? {})) {
@@ -159,12 +160,18 @@ export function parseOpenapi(raw: string): ApiFields {
       if (b.schema) entry.bodySchema = b.schema;
       if (sig) entry.signed = !(Array.isArray(op.security) && op.security.length === 0);
       ops.push(entry);
-      if (id && op['x-from'] !== undefined) fromCode.add(id);
+      if (id && op['x-from'] !== undefined) {
+        fromCode.add(id);
+        fromPaths.set(id, typeof op['x-from'] === 'string' ? op['x-from'].trim() : '');
+      }
     }
   }
   const info = obj(root.info);
   const out: ApiFields = { ops };
-  if (fromCode.size) out.fromCode = fromCode;
+  if (fromCode.size) {
+    out.fromCode = fromCode;
+    out.fromPaths = fromPaths;
+  }
   if (typeof info?.title === 'string') out.title = info.title;
   if (info?.version !== undefined) out.version = str(info.version);
   const server = Array.isArray(root.servers) ? obj(root.servers[0])?.url : undefined;
