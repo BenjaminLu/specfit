@@ -865,11 +865,11 @@ ${nextUp} more waiting · press ⇧A to apply
 預設，最仔細
 default, most careful
 
-快一點，適合一般修改
-faster, for everyday changes
+最快，適合一般修改
+fastest, for everyday changes
 
-最快，適合小改和問答
-fastest, for small edits and questions
+輕量，適合簡單問答
+light, for simple questions
 
 預設模型
 Default model
