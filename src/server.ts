@@ -26,19 +26,26 @@
 // and apply share the one round: either is 409 busy while the other runs, and an
 // apply round goes into the conversation too. PUT /api/config picks the agent and its
 // model; any change to a specfit.json, from there or by hand, goes out as `config`.
+//
+// GET /api/export/:kind gives one export's text (src/export); POST /api/export/write
+// writes them to design/<name>/export/ and records the handoff version.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { applyRound, cliName, defaultConfig, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, type AgentConfig, type ApplyResult } from './agent.ts';
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
+import { groupChanges } from './export/changes.ts';
+import { EXPORT_KINDS, exportText, isExportKind, writeExports } from './export/index.ts';
 import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { atomicWrite, DesignStore, StaleError, type VersionEntry } from './store.ts';
+
+export { groupChanges, type ChangeGroup } from './export/changes.ts';
 
 export const DEFAULT_PORT = 4870;
 const PORT_TRIES = 20;
@@ -139,58 +146,6 @@ function targets(v: unknown): string[] {
     throw new HttpError(400, 'target must be a target string or a list of them');
   }
   return list as string[];
-}
-
-const blockOf = (t: string) => (t.includes('#') ? t.slice(0, t.indexOf('#')) : t);
-/** `erd:core#bookings` covers `erd:core#bookings.status`; `openapi:api#postBookings` covers `…@409`. */
-const covers = (a: string, b: string) => a === b || b.startsWith(`${a}.`) || b.startsWith(`${a}@`) || a.startsWith(`${b}.`) || a.startsWith(`${b}@`);
-
-export interface ChangeGroup {
-  /** The comment the changes answer; null for changes no comment points at. */
-  src: string | null;
-  items: { target: string; kind: 'new' | 'mod' | 'del'; collateral: boolean }[];
-  /** The comment came back as a question: nothing of it changed. */
-  question?: true;
-}
-
-/**
- * An apply version's changes, grouped by the comment they answer: a change on (or
- * inside) a comment's target, then one in the same block, belongs to it; one in a
- * view linked to the target is that comment's collateral (to the comment that names
- * it, when several are linked); anything else is a group of its own. A heuristic for
- * reading the round, not a record of what the agent meant. Null for a version that is
- * not an apply round.
- */
-export function groupChanges(doc: DesignDoc, before: DesignDoc | null, diff: Map<string, 'new' | 'mod' | 'del'>, note: string): ChangeGroup[] | null {
-  const m = /^apply ((?:c\d+)(?:,c\d+)*)$/.exec(note);
-  if (!m) return null;
-  const ids = m[1]!.split(',');
-  const comments = ids.map(id => doc.comments.find(c => c.id === id) ?? before?.comments.find(c => c.id === id)).filter(c => c !== undefined);
-  const groups = new Map<string | null, ChangeGroup>(comments.map(c => [c.id, { src: c.id, items: [] }]));
-  const related = (t: string) => [...relatedOf(doc, t), ...(before ? relatedOf(before, t) : [])];
-  for (const [target, kind] of diff) {
-    let src: string | null = null;
-    let collateral = true;
-    const direct = comments.find(c => c.target.some(t => covers(t, target)));
-    const sameBlock = direct ?? comments.find(c => c.target.some(t => blockOf(t) === blockOf(target)));
-    if (sameBlock) {
-      src = sameBlock.id;
-      collateral = false;
-    } else {
-      // Several comments can reach the same element through a shared table; the one that names it (409, status) wins.
-      const linked = comments.filter(c => c.target.some(t => related(t).some(r => covers(r, target))));
-      const last = target.split(/[#.@:]/).at(-1) ?? '';
-      const named = last.length > 1 ? linked.find(c => c.text.toLowerCase().includes(last.toLowerCase())) : undefined;
-      if (linked.length) src = (named ?? linked[0]!).id;
-    }
-    if (!groups.has(src)) groups.set(src, { src, items: [] });
-    groups.get(src)!.items.push({ target, kind, collateral });
-  }
-  const asked = new Set(doc.questions.map(q => q.for));
-  return [...groups.values()].flatMap(g => {
-    if (g.items.length) return [g];
-    return g.src && asked.has(g.src) ? [{ ...g, question: true as const }] : [];
-  });
 }
 
 /** The doc with prose `id`'s text replaced, or an HttpError when that would change anything else. */
@@ -760,6 +715,21 @@ export function startServer(opts: { root: string; name: string; port?: number })
       return json({ conversation: newConversation(dir) });
     } }],
     [/^\/api\/config$/, { GET: () => json(pageConfig()), PUT: async req => json(putConfig(await body(req))) }],
+    [/^\/api\/export\/write$/, { POST: async req => {
+      const b = await body(req);
+      const kinds = b.kinds === undefined ? [...EXPORT_KINDS] : b.kinds;
+      if (!Array.isArray(kinds) || !kinds.every(k => typeof k === 'string' && isExportKind(k))) {
+        throw new HttpError(400, `kinds must be a list of ${EXPORT_KINDS.join(', ')}`);
+      }
+      const paths = writeExports(store, kinds, { lang: config().lang, delta: b.delta === true, comments: b.comments === true });
+      return json({ paths: paths.map(p => relative(opts.root, p).split(sep).join('/')), lastHandoff: store.lastHandoff() });
+    } }],
+    [/^\/api\/export\/([^/]+)$/, { GET: (req, m) => {
+      const kind = decodeURIComponent(m[1]!);
+      if (!isExportKind(kind)) throw new HttpError(404, `no export ${kind}; there are ${EXPORT_KINDS.join(', ')}`);
+      const q = new URL(req.url).searchParams;
+      return json(exportText(store, kind, { lang: config().lang, delta: q.get('delta') === '1', comments: q.get('comments') === '1' }));
+    } }],
     // Wired in Task 7.
     [/^\/api\/import$/, { POST: () => fail(501, 'import is not wired yet') }],
   ];

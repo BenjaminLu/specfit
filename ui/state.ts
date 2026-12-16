@@ -136,7 +136,7 @@ export const UI = {
   animVersion: 0,
   animSeen: {} as Partial<Record<ViewId, number>>,
   editingProse: null as string | null,
-  exportSel: 'openapi',
+  exportSel: 'handoff',
 };
 
 export interface RC {

@@ -2,16 +2,47 @@
 // specfit [name]: opens design/<name>/ in the browser. With no name it opens the
 // only design, or lists them. A missing design.md is created from a one-line
 // template. The process ends on Ctrl-C / SIGTERM, through process.exit.
+// specfit export [name]: writes the exports to design/<name>/export/ and prints
+// their paths.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { DEFAULT_PORT, isDesignName, startServer } from '../src/server.ts';
+import { DesignStore } from '../src/store.ts';
 
 const USAGE = `usage: specfit [name] [--port N] [--no-open]
+       specfit export [name] [--kind K]... [--delta] [--comments]
 
   specfit <name>   open design/<name>/design.md, creating it if missing
-  specfit          open the only design, or list them`;
+  specfit          open the only design, or list them
+  specfit export   write design/<name>/export/: ${EXPORT_KINDS.join(', ')} (all by default);
+                   --delta adds handoff-delta.md, the changes since the last handoff;
+                   --comments adds design-with-comments.md`;
+
+function exportArgs(argv: string[]) {
+  let name: string | undefined;
+  const kinds: ExportKind[] = [];
+  let delta = false;
+  let comments = false;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === '-h' || a === '--help') {
+      console.log(USAGE);
+      process.exit(0);
+    } else if (a === '--delta') delta = true;
+    else if (a === '--comments') comments = true;
+    else if (a === '--kind') {
+      const k = argv[++i] ?? '';
+      if (!isExportKind(k)) die(`--kind takes one of ${EXPORT_KINDS.join(', ')}`);
+      kinds.push(k);
+    } else if (a.startsWith('-')) die(`unknown option ${a}\n\n${USAGE}`);
+    else if (name === undefined) name = a;
+    else die(`one design at a time\n\n${USAGE}`);
+  }
+  return { name, kinds: kinds.length ? kinds : [...EXPORT_KINDS], delta, comments };
+}
 
 function args(argv: string[]) {
   let name: string | undefined;
@@ -53,7 +84,9 @@ function openBrowser(url: string): void {
   child.unref();
 }
 
-const opts = args(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const exporting = argv[0] === 'export';
+const opts = exporting ? { ...args([]), ...exportArgs(argv.slice(1)) } : { ...args(argv), kinds: [], delta: false, comments: false };
 const root = process.cwd();
 const designRoot = join(root, 'design');
 let name = opts.name;
@@ -61,12 +94,19 @@ if (name === undefined) {
   const all = designs(designRoot);
   if (!all.length) die('no design here yet. Start one with: specfit <name>');
   if (all.length > 1) {
-    console.log(`Designs in ${designRoot}:\n${all.map(n => `  ${n}`).join('\n')}\n\nOpen one with: specfit <name>`);
+    console.log(`Designs in ${designRoot}:\n${all.map(n => `  ${n}`).join('\n')}\n\n${exporting ? 'Export one with: specfit export <name>' : 'Open one with: specfit <name>'}`);
     process.exit(0);
   }
   name = all[0]!;
 }
 if (!isDesignName(name)) die(`"${name}" is not a design name: use letters, digits, "-", "_" and ".", not starting with "."`);
+
+if (exporting) {
+  if (!existsSync(join(designRoot, name, 'design.md'))) die(`no design/${name}/design.md`);
+  const paths = writeExports(new DesignStore(join(designRoot, name)), opts.kinds, { delta: opts.delta, comments: opts.comments });
+  for (const p of paths) console.log(relative(root, p));
+  process.exit(0);
+}
 
 const mdPath = join(designRoot, name, 'design.md');
 if (!existsSync(mdPath)) {

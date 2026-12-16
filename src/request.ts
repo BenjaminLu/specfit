@@ -75,6 +75,11 @@ export function signatureHeaderValue(sig: ApiSignature, name: string, doc: Desig
  * name of a header whose example value goes in.
  */
 export async function stringToSign(op: ApiOp, doc: DesignDoc, req: ExampleRequest): Promise<string> {
+  return stringToSignWith(op, doc, req, await sha256Hex(req.body));
+}
+
+/** stringToSign with the body's hex SHA-256 given, for callers that hash without WebCrypto. */
+export function stringToSignWith(op: ApiOp, doc: DesignDoc, req: ExampleRequest, bodySha256: string): string {
   const sig = apiOf(op, doc)?.signature;
   if (!sig) return '';
   const parts: string[] = [];
@@ -83,7 +88,7 @@ export async function stringToSign(op: ApiOp, doc: DesignDoc, req: ExampleReques
     if (p === 'method') parts.push(op.method.toUpperCase());
     else if (p === 'path') parts.push(req.path);
     else if (p === 'query') parts.push(req.query);
-    else if (p === 'body-sha256') parts.push(await sha256Hex(req.body));
+    else if (p === 'body-sha256') parts.push(bodySha256);
     else {
       const own = op.params.find(x => x.in === 'header' && x.name.toLowerCase() === p.toLowerCase());
       parts.push(signatureHeaderValue(sig, p, doc) ?? (own ? scalar(paramExample(own, doc)) : ''));
