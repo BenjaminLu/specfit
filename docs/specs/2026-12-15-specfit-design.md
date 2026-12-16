@@ -109,6 +109,13 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
   - request body 和每个有 body 的 response 都显示**真正的 JSON 范例**（key 加值，可一键复制，复制出来是合法 JSON），每个 key 旁边一栏标型别、必填、enum、外键（`→ classes.id`）；这一栏不在 JSON 里。captain 2026-12-16：「json response 没有写出真的 json key value 格式」。
   - 范例值确定性地产生：schema 写了 `example` 就用它，否则按型别 / format / enum 产生（integer → 1、email → `user@example.com`、date-time → 固定时间、enum → 第一个值）。response 层的 `example` 覆盖字段值（例如错误码 `{ "code": "class_full", "message": … }`）。
   - schema 放 `components/schemas`，response 以 `$ref` 引用；数组显示成 `[ {…} ]`。只有描述、没有 schema 的 2xx response（204 除外）算不一致。
+  - **请求要写全**（captain 2026-12-16：「GET 请求如果有 query string 也要把参数写出来」「还有 http header、签章算法等等」）：
+    - 每个 operation 先显示一行范例请求（`GET /classes?from=2026-12-20&level=beginner&limit=20`，path 参数代入范例值，query 依 key 排序），再分组列出 Path / Query / Header 参数：名称、型别（含 format、enum、默认值、上限）、必填与否、说明、范例。
+    - response 的 header 也列出（例如 201 的 `Location`、429 的 `Retry-After`）。
+    - **认证与签章**放在 API 视图最上面一张卡：要带的 header（例如 `X-Client-Id`、`X-Timestamp`、`X-Nonce`、`X-Signature`）、签章字串的组成顺序、算法与编码（例如 hex(HMAC-SHA256(client_secret, 签章字串))）、时间窗、失败时的错误码。卡里用范例 secret 算出**真的签章值**（浏览器 WebCrypto），实作的人可以拿来对自己的程序。
+    - 每个 operation 有「复制 curl」：带好签章 header 和 body 的完整请求。
+    - 写法：OpenAPI 的 `parameters`（in: path/query/header）、response `headers`、`components/securitySchemes`，签章细节放在扩充字段 `x-signature`（`algorithm`、`encoding`、`window-seconds`、`headers`、`string-to-sign` 列表、`errors`）。
+    - path 里的 `{id}` 必须有对应的 path 参数，否则算不一致。
 - **跨视图联动**：hover 一个 API operation，sequence 里调用它的消息、ER 里它读写的表一起高亮（关联靠 5.5 的检查结果）。
 - 文件监听：`design.md` 一存档，当前视图一秒内重画，滚动位置与选中元素保留。
 

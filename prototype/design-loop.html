@@ -454,6 +454,21 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .resp{display:flex;flex-direction:column;gap:6px;padding:6px 8px;margin:0 -8px;border-radius:8px;min-width:0}
 .resp-h{display:flex;gap:10px;align-items:baseline;min-width:0}
 .resp .rs{margin-left:auto;font-size:11px;color:var(--muted);flex:none}
+.req-line{display:flex;gap:10px;align-items:center;min-width:0;padding:7px 8px 7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);margin-bottom:8px}
+.req-line code{font:12.5px var(--mono);overflow-x:auto;white-space:nowrap;flex:1;min-width:0}
+.req-line .method{flex:none}
+.ptab{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:6px}
+.ptab-h{font:500 10.5px var(--mono);color:var(--muted);padding:5px 10px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+.pr{display:grid;grid-template-columns:minmax(90px,auto) 52px minmax(90px,auto) 36px minmax(0,1fr);gap:4px 12px;padding:7px 10px;border-top:1px solid var(--line);font-size:12.5px;align-items:baseline}
+.pr:first-of-type{border-top:0}
+.ptab-h + .pr{border-top:0}
+.pr .pn{font:600 12px var(--mono)} .pr .pin,.pr .preq{font:11px var(--mono);color:var(--muted)} .pr .pt{font-size:11.5px;color:var(--fg-2)}
+.pr .pd{color:var(--fg-2);min-width:0} .pr code{font-family:var(--mono)}
+.rh{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--fg-2)} .rh code{font:500 11.5px var(--mono);color:var(--fg)}
+.canon{margin:0 0 6px;padding-left:20px;font-size:12.5px;line-height:1.7;color:var(--fg-2)}
+.sigpre{margin:0;padding:9px 12px;font:11.5px/1.65 var(--mono);white-space:pre-wrap;word-break:break-all;color:var(--fg-2)}
+.op.auth .method{background:var(--fg);color:var(--bg)}
+@media (max-width: 860px){ .pr{grid-template-columns:1fr auto;} .pr .pt,.pr .pd{grid-column:1/-1} }
 .json{border:1px solid var(--line);border-radius:10px;background:var(--surface-2);min-width:0;overflow:hidden}
 .json-h{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 4px 12px;border-bottom:1px solid var(--line);font:500 10.5px var(--mono);color:var(--muted)}
 .json-g{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:28px;padding:9px 12px 10px;overflow-x:auto;font:12px/1.65 var(--mono)}
@@ -878,12 +893,28 @@ function modelV3() {
     },
     api: {
       ops: [
-        { id: 'getClasses', method: 'GET', path: '/classes', summary: '列出近期課程', tables: ['classes'], params: [], body: null,
+        { id: 'getClasses', method: 'GET', path: '/classes', summary: '列出近期課程', tables: ['classes'], body: null,
+          params: [
+            { name: 'from', in: 'query', type: 'string', format: 'date', example: '2026-12-20', desc: '從這天開始（含）；不給就是今天' },
+            { name: 'level', in: 'query', type: 'string', enum: ['beginner', 'advanced'], example: 'beginner', desc: '課程難度' },
+            { name: 'limit', in: 'query', type: 'integer', example: 20, default: 20, max: 100, desc: '最多幾筆，1–100' }],
           responses: [{ code: 200, desc: '近期課程列表', schema: { array: 'Class' } }] },
-        { id: 'postBookings', method: 'POST', path: '/bookings', summary: '建立預約', tables: ['bookings', 'classes'], params: [],
+        { id: 'postBookings', method: 'POST', path: '/bookings', summary: '建立預約', tables: ['bookings', 'classes'],
+          params: [{ name: 'Idempotency-Key', in: 'header', type: 'string', example: 'b7e1c2d4-9f0a-4c1e-8a55-2f6d1e0b3c77', desc: '同一個 key 在 24 小時內重送，回第一次的結果，不會重複預約' }],
           body: [{ name: 'class_id', type: 'integer', example: 12, ref: 'classes.id' }, { name: 'name', type: 'string', example: '王小明' }, { name: 'email', type: 'string', format: 'email', example: 'ming@example.com' }],
-          responses: [{ code: 201, desc: '預約已建立', schema: 'Booking' }, { code: 400, desc: '欄位缺漏或格式錯誤', when: '欄位缺漏或格式錯誤', schema: 'Error', err: ['invalid_request', 'email 格式不正確'] }] },
+          responses: [{ code: 201, desc: '預約已建立', schema: 'Booking', headers: [{ name: 'Location', type: 'string', example: '/bookings/101', desc: '新預約的網址' }] }, { code: 400, desc: '欄位缺漏或格式錯誤', when: '欄位缺漏或格式錯誤', schema: 'Error', err: ['invalid_request', 'email 格式不正確'] }] },
       ],
+      // every request is signed (components/securitySchemes + x-signature): the headers, the string to sign and the algorithm
+      auth: {
+        name: 'ClientSignature', algo: 'HMAC-SHA256', encoding: 'hex', window: 300, secretExample: 'demo-secret', host: 'https://api.example.com',
+        headers: [
+          { name: 'X-Client-Id', required: true, type: 'string', example: 'web-app', desc: '用戶端 id，對應一把 client_secret' },
+          { name: 'X-Timestamp', required: true, type: 'integer', example: 1797408000, desc: 'Unix 秒；和伺服器相差超過 300 秒就拒絕' },
+          { name: 'X-Nonce', required: true, type: 'string', example: '7f3c9a1e5b2d', desc: '每次請求都不同；300 秒內重複就拒絕' },
+          { name: 'X-Signature', required: true, type: 'string', desc: 'hex(HMAC-SHA256(client_secret, 簽章字串))' }],
+        canonical: ['HTTP method，大寫', 'path，不含 query', 'query：依 key 排序、各自 URL 編碼後用 & 串接；沒有就是空字串', 'X-Timestamp', 'X-Nonce', 'hex(SHA-256(body 原始位元組))；沒有 body 就是空字串的雜湊'],
+        errors: [['signature_mismatch', '簽章對不上'], ['timestamp_expired', '時間差超過 300 秒'], ['nonce_reused', 'nonce 重複']],
+      },
       // components/schemas; x-table ties a schema to an ER table so the check can compare fields
       schemas: {
         Class: { table: 'classes', fields: [
@@ -944,6 +975,9 @@ function checkIssues(m) {
   const keys = new Set(m.api.ops.map(opKey));
   if (m.seq) walkSeq(m.seq.items, it => { if (it.type !== 'alt' && it.api && !keys.has(it.api)) list.push({ eid: 'seq:' + it.id, key: it.api, text: `API 檢視裡沒有 ${it.api}` }); });
   if (m.flow) m.flow.nodes.forEach(n => { if (n.api && !keys.has(n.api)) list.push({ eid: 'flow:' + n.id, key: n.api, text: `API 檢視裡沒有 ${n.api}` }); });
+  m.api.ops.forEach(o => (o.path.match(/\{([^}]+)\}/g) || []).map(x => x.slice(1, -1)).forEach(n => {
+    if (!(o.params || []).some(p => p.in === 'path' && p.name === n)) list.push({ eid: 'api:' + o.id, key: `${opKey(o)} {${n}}`, text: `path 裡有 {${n}}，參數沒有宣告它` });
+  }));
   if (m.er) for (const [name, sc] of Object.entries(m.api.schemas || {})) {
     const t = sc.table && m.er.tables.find(x => x.id === sc.table); if (!t) continue;
     sc.fields.filter(f => !t.fields.some(x => x.name === f.name)).forEach(f => m.api.ops.forEach(o => o.responses.forEach(r => {
@@ -1170,7 +1204,8 @@ function renderER() {
 /* ---------- API ---------- */
 function renderAPI() {
   const m = RC.m; if (!m.api) return emptyView('api');
-  JSONSTORE = [];
+  JSONSTORE = []; CURLS = [];
+  setTimeout(fillSignature, 0);
   let s = `<div class="api-doc"><div class="api-head"><div><div class="api-title">Booking API</div><div class="muted small">OpenAPI 3.1 · <span class="mono">openapi:api</span> · ${m.api.ops.length} 個 operation</div></div></div>`;
   const missing = RC.issueList.filter(i => i.placeholder);
   missing.forEach(i => {
@@ -1178,22 +1213,89 @@ function renderAPI() {
     const [meth, path] = i.key.split(' ');
     s += `<div ${attrs(eid, 'op op-missing')}><div class="op-row"><span class="method">${esc(meth)}</span><span class="opath">${esc(path)}</span><span class="mtxt">${esc(i.text)}</span></div></div>`;
   });
+  if (m.api.auth) s += authHTML(m.api.auth);
   m.api.ops.forEach(o => {
     const eid = 'api:' + o.id; reg(eid, 'api', opKey(o));
     const col = UI.collapsed.has(o.id) ? ' collapsed' : '';
     s += `<div ${attrs(eid, 'op' + col)}><div class="op-row" data-toggle="${o.id}"><span class="method">${o.method}</span><span class="opath">${esc(o.path)}</span><span class="osum">${esc(o.summary)}</span><span class="chev">▾</span></div><div class="op-body">`;
     if (o.note) s += `<div class="op-note">✎ 已依評論調整：${esc(o.note)}</div>`;
-    if (o.params && o.params.length) s += `<div><div class="sec-t">Parameters</div><div class="kv">${o.params.map(p => `${esc(p.name)} · in ${p.in} · ${p.type} · required`).join('<br>')}</div></div>`;
+    s += requestHTML(m, o);
     if (o.body) s += `<div><div class="sec-t">Request body · application/json</div>${jsonBlock('範例', jsonOf(o.body, { required: true }))}</div>`;
     s += `<div><div class="sec-t">Responses</div>`;
     o.responses.forEach(r => {
       const reid = `api:${o.id}@${r.code}`; reg(reid, 'api', `${opKey(o)} → ${r.code}`);
       const j = r.schema ? jsonForSchema(m, r.schema, r.err ? { code: r.err[0], message: r.err[1] } : null) : null;
-      s += `<div ${attrs(reid, 'resp')}><div class="resp-h"><code>${r.code}</code><span class="rd">${esc(r.desc)}${r.note ? ` <span class="op-note">✎ ${esc(r.note)}</span>` : ''}</span>${r.schema ? `<span class="rs mono">${esc(typeof r.schema === 'string' ? r.schema : r.schema.array + '[]')}</span>` : ''}</div>${jsonBlock('application/json', j)}</div>`;
+      const rh = r.headers && r.headers.length ? `<div class="rh">${r.headers.map(h => `<span><code>${esc(h.name)}: ${esc(String(h.example))}</code> ${esc(h.desc || '')}</span>`).join('')}</div>` : '';
+      s += `<div ${attrs(reid, 'resp')}><div class="resp-h"><code>${r.code}</code><span class="rd">${esc(r.desc)}${r.note ? ` <span class="op-note">✎ ${esc(r.note)}</span>` : ''}</span>${r.schema ? `<span class="rs mono">${esc(typeof r.schema === 'string' ? r.schema : r.schema.array + '[]')}</span>` : ''}</div>${rh}${jsonBlock('application/json', j)}</div>`;
     });
     s += `</div><div><div class="sec-t">讀寫的表</div><div class="tchips">${o.tables.map(t => `<span class="tchip">${esc(t)}</span>`).join('')}</div></div></div></div>`;
   });
   return s + '</div>';
+}
+
+/* ---------- request: parameters, headers, the example URL, auth and signature ---------- */
+const enc3986 = v => encodeURIComponent(String(v)).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+function exampleReq(m, o) {
+  const ps = o.params || [];
+  let path = o.path; ps.filter(p => p.in === 'path').forEach(p => { path = path.replace(`{${p.name}}`, enc3986(p.example ?? 1)); });
+  const q = ps.filter(p => p.in === 'query' && p.example !== undefined).map(p => [p.name, p.example]).sort((a, b) => a[0] < b[0] ? -1 : 1);
+  const query = q.map(([k, v]) => `${enc3986(k)}=${enc3986(v)}`).join('&');
+  const body = o.body ? JSON.stringify(jsonOf(o.body).val) : '';
+  return { path, query, body, url: path + (query ? '?' + query : '') };
+}
+function canonicalOf(a, o, r) {
+  const ts = a.headers.find(h => h.name === 'X-Timestamp').example, nonce = a.headers.find(h => h.name === 'X-Nonce').example;
+  return [o.method, r.path, r.query, ts, nonce].join('\n') + '\n';
+}
+async function hex(buf) { return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+// the real signature for the example values, so a reader can check their own implementation against it
+async function signExample(a, o, r) {
+  try {
+    const te = new TextEncoder();
+    const bodyHash = await hex(await crypto.subtle.digest('SHA-256', te.encode(r.body)));
+    const str = canonicalOf(a, o, r) + bodyHash;
+    const key = await crypto.subtle.importKey('raw', te.encode(a.secretExample), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return { str, bodyHash, sig: await hex(await crypto.subtle.sign('HMAC', key, te.encode(str))) };
+  } catch (_) { return null; }
+}
+const ptype = p => (p.enum ? p.enum.join(' | ') : p.type + (p.format ? `(${p.format})` : '')) + (p.default !== undefined ? ` · 預設 ${p.default}` : '') + (p.max !== undefined ? ` · 上限 ${p.max}` : '');
+function paramRows(list, kind) {
+  return list.map(p => `<div class="pr"><code class="pn">${esc(p.name)}</code><span class="pin">${kind || p.in}</span><span class="pt mono">${esc(ptype(p))}</span><span class="preq">${p.required || p.in === 'path' ? '必填' : '選填'}</span><span class="pd">${esc(p.desc || '')}${p.example !== undefined ? ` <span class="muted">例 <code>${esc(String(p.example))}</code></span>` : ''}</span></div>`).join('');
+}
+function requestHTML(m, o) {
+  const r = exampleReq(m, o), ps = o.params || [];
+  const groups = [['path', 'Path 參數'], ['query', 'Query 參數'], ['header', 'Header']].map(([k, t]) => [t, ps.filter(p => p.in === k)]).filter(g => g[1].length);
+  const k = JSONSTORE.push(null) - 1; CURLS.push({ k, o, r });
+  let s = `<div><div class="sec-t">Request</div><div class="req-line"><span class="method">${o.method}</span><code>${esc(r.url)}</code><button class="lnk2" data-copyjson="${k}" title="複製含簽章 header 的 curl">複製 curl</button></div>`;
+  groups.forEach(([t, list]) => { s += `<div class="ptab"><div class="ptab-h">${t}</div>${paramRows(list)}</div>`; });
+  if (m.api.auth) s += `<div class="muted small" style="margin-top:6px">另需簽章 header：${m.api.auth.headers.map(h => `<code>${esc(h.name)}</code>`).join(' ')}（見上方「認證與簽章」）${o.body ? '；body 送 <code>Content-Type: application/json</code>' : ''}</div>`;
+  return s + '</div>';
+}
+let CURLS = [];
+function authHTML(a) {
+  reg('api:auth', 'api', '認證與簽章');
+  const sample = m => m.api.ops.find(o => o.body) || m.api.ops[0];
+  return `<div ${attrs('api:auth', 'op auth')}><div class="op-row" data-toggle="auth"><span class="method">AUTH</span><span class="opath">${esc(a.name)}</span><span class="osum">每個請求都要簽章 · ${esc(a.algo)}</span><span class="chev">▾</span></div><div class="op-body">
+    <div><div class="sec-t">Header</div><div class="ptab">${paramRows(a.headers, 'header')}</div></div>
+    <div><div class="sec-t">簽章字串（每段後面接一個 \\n）</div><ol class="canon">${a.canonical.map(c => `<li>${esc(c)}</li>`).join('')}</ol>
+      <div class="muted small">X-Signature = ${esc(a.encoding)}(${esc(a.algo)}(client_secret, 簽章字串))。比對用固定時間比較。失敗回 401，<code>code</code> 是 ${a.errors.map(e => `<code>${e[0]}</code>（${esc(e[1])}）`).join('、')}。</div></div>
+    <div><div class="sec-t">範例（client_secret = <code>${esc(a.secretExample)}</code>）</div><div class="json"><div class="json-h"><span id="sigTitle">計算中…</span></div><pre class="sigpre" id="sigOut"></pre></div></div>
+  </div></div>`;
+}
+async function fillSignature() {
+  const m = RC ? RC.m : S.model; const a = m.api && m.api.auth; const out = document.getElementById('sigOut'); if (!a || !out) return;
+  const o = m.api.ops.find(x => x.body) || m.api.ops[0]; const r = exampleReq(m, o);
+  const sg = await signExample(a, o, r); if (!sg) { out.textContent = '這個瀏覽器不能計算 HMAC'; return; }
+  document.getElementById('sigTitle').textContent = `${o.method} ${r.url}`;
+  out.textContent = `簽章字串：\n${sg.str.replace(/\n/g, '⏎\n')}\n\nX-Signature: ${sg.sig}`;
+}
+async function curlOf(m, o, r) {
+  const a = m.api.auth; const sg = a ? await signExample(a, o, r) : null;
+  const L = [`curl -X ${o.method} '${(a ? a.host : 'https://api.example.com') + r.url}'`];
+  if (a) a.headers.forEach(h => L.push(`  -H '${h.name}: ${h.name === 'X-Signature' ? (sg ? sg.sig : '<signature>') : h.example}'`));
+  (o.params || []).filter(p => p.in === 'header').forEach(p => L.push(`  -H '${p.name}: ${p.example}'`));
+  if (o.body) L.push(`  -H 'Content-Type: application/json'`, `  -d '${r.body}'`);
+  return L.join(' \\\n');
 }
 
 /* ---------- JSON examples (from the schema: example if given, else from the type) ---------- */
@@ -1310,6 +1412,7 @@ function switchView(v, fromHash) {
   hideHover();
   applyZoom(v);
   requestAnimationFrame(renderOverlay);
+  if (UI.side === 'chat') renderCtx();
 }
 
 /* ---------- hash routing: #prose #flow #sequence #er #api ---------- */
@@ -1944,7 +2047,7 @@ function scriptA(m, c, ch) {
   }
   if (!m.api.ops.find(o => o.id === 'getSeats')) {
     m.api.ops.splice(1, 0, { id: 'getSeats', method: 'GET', path: '/classes/{id}/seats', summary: '查詢某堂課的剩餘名額', tables: ['classes', 'bookings'],
-      params: [{ name: 'id', in: 'path', type: 'integer' }], body: null,
+      params: [{ name: 'id', in: 'path', type: 'integer', example: 12, required: true, desc: '課程 id' }], body: null,
       responses: [{ code: 200, desc: '剩餘名額', schema: 'Seats' }, { code: 404, desc: '課程不存在', when: '課程不存在', schema: 'Error', err: ['class_not_found', '課程不存在'] }] });
     m.api.schemas.Seats = { fields: [{ name: 'class_id', type: 'integer', example: 12, ref: 'classes.id' }, { name: 'seats_left', type: 'integer', example: 3 }] };
     add('api:getSeats', 'new', true);
@@ -2075,7 +2178,7 @@ function genericApply(m, c, ch) {
     }
     if (/^api:[^@]+$/.test(eid) && !eid.startsWith('api:missing:')) {
       const codes = (c.text.match(/\b[1-5]\d\d\b/g) || []).map(Number).filter(n => !el.responses.find(r => r.code === n));
-      [...new Set(codes)].forEach(code => { el.responses.push(Object.assign({ code, desc: trunc(c.text, 24), when: trunc(c.text.replace(/回\s*\d{3}.*/, ''), 20) }, code >= 400 ? { schema: 'Error', err: [ERR_CODE[code] || 'error', trunc(c.text, 24)] } : {})); ch.push({ eid: `${eid}@${code}`, kind: 'new', src }); });
+      [...new Set(codes)].forEach(code => { el.responses.push(Object.assign({ code, desc: trunc(c.text, 24), when: trunc(c.text.replace(/回\s*\d{3}.*/, ''), 20) }, code >= 400 ? { schema: 'Error', err: [ERR_CODE[code] || 'error', trunc(c.text, 24)] } : {}, code === 429 ? { headers: [{ name: 'Retry-After', type: 'integer', example: 30, desc: '幾秒後再試' }] } : {})); ch.push({ eid: `${eid}@${code}`, kind: 'new', src }); });
     }
   });
 }
@@ -2399,10 +2502,11 @@ function openapiYaml(m, ver) {
     ops.forEach(o => {
       L.push(`    ${o.method.toLowerCase()}:`, `      operationId: ${o.id}`, `      summary: ${o.summary}`);
       if (o.tables.length) L.push(`      x-table: [${o.tables.join(', ')}]`);
-      if (o.params && o.params.length) { L.push('      parameters:'); o.params.forEach(pa => L.push(`        - name: ${pa.name}`, `          in: ${pa.in}`, '          required: true', `          schema: { type: ${pa.type} }`)); }
+      if (o.params && o.params.length) { L.push('      parameters:'); o.params.forEach(pa => { L.push(`        - name: ${pa.name}`, `          in: ${pa.in}`, `          required: ${!!(pa.required || pa.in === 'path')}`, `          schema: ${propYaml(Object.assign({}, pa, pa.default !== undefined ? {} : {}))}`); if (pa.desc) L.push(`          description: ${JSON.stringify(pa.desc)}`); }); }
       if (o.body) { L.push('      requestBody:', '        required: true', '        content:', '          application/json:', '            schema:', '              type: object', `              required: [${o.body.map(f => f.name).join(', ')}]`, '              properties:'); o.body.forEach(f => L.push(`                ${f.name}: ${propYaml(f)}`)); }
       L.push('      responses:'); o.responses.forEach(r => {
         L.push(`        '${r.code}':`, `          description: ${r.desc}`);
+        if (r.headers && r.headers.length) { L.push('          headers:'); r.headers.forEach(h => L.push(`            ${h.name}:`, `              schema: { type: ${h.type || 'string'}, example: ${JSON.stringify(h.example)} }`)); }
         if (r.schema) {
           const ref = `{ $ref: '#/components/schemas/${schemaName(r.schema)}' }`;
           L.push('          content:', '            application/json:', `              schema: ${typeof r.schema === 'string' ? ref : `{ type: array, items: ${ref} }`}`);
@@ -2413,14 +2517,24 @@ function openapiYaml(m, ver) {
     });
   }
   const sch = Object.entries(m.api.schemas || {});
+  const a = m.api.auth;
+  if (a) L.splice(4, 0, `security:`, `  - ${a.name}: []`);
+  if (sch.length || a) L.push('components:');
+  if (a) {
+    L.push('  securitySchemes:', `    ${a.name}:`, '      type: apiKey', '      in: header', '      name: X-Signature', `      description: ${JSON.stringify(`${a.encoding}(${a.algo}(client_secret, string to sign))`)}`,
+      '      x-signature:', `        algorithm: ${a.algo}`, `        encoding: ${a.encoding}`, `        window-seconds: ${a.window}`,
+      `        headers: [${a.headers.map(h => h.name).join(', ')}]`, '        string-to-sign:', ...a.canonical.map(c => `          - ${JSON.stringify(c)}`),
+      '        errors:', ...a.errors.map(e => `          ${e[0]}: ${JSON.stringify(e[1])}`));
+  }
   if (sch.length) {
-    L.push('components:', '  schemas:');
+    L.push('  schemas:');
     sch.forEach(([n, sc]) => { L.push(`    ${n}:`, '      type: object'); if (sc.table) L.push(`      x-table: ${sc.table}`); L.push(`      required: [${sc.fields.map(f => f.name).join(', ')}]`, '      properties:'); sc.fields.forEach(f => L.push(`        ${f.name}: ${propYaml(f)}`)); });
   }
   return L.join('\n');
 }
 function propYaml(f) {
   const parts = [`type: ${f.type}`]; if (f.format) parts.push(`format: ${f.format}`); if (f.enum) parts.push(`enum: [${f.enum.join(', ')}]`);
+  if (f.default !== undefined) parts.push(`default: ${JSON.stringify(f.default)}`); if (f.max !== undefined) parts.push(`maximum: ${f.max}`);
   if (f.example !== undefined) parts.push(`example: ${JSON.stringify(f.example)}`);
   return `{ ${parts.join(', ')} }`;
 }
@@ -2666,7 +2780,9 @@ $('#relHint').addEventListener('click', e => {
 });
 panesEl.addEventListener('click', e => {
   const cj = e.target.closest('[data-copyjson]');
-  if (cj) { e.stopPropagation(); const t = JSONSTORE[Number(cj.dataset.copyjson)]; try { navigator.clipboard.writeText(t).then(() => toast('已複製 JSON'), () => toast('瀏覽器不讓複製')); } catch (_) { toast('瀏覽器不讓複製'); } return; }
+  if (cj) { e.stopPropagation(); const kk = Number(cj.dataset.copyjson), cu = CURLS.find(x => x.k === kk);
+    if (cu) { curlOf(RC ? RC.m : S.model, cu.o, cu.r).then(t => { try { navigator.clipboard.writeText(t).then(() => toast('已複製 curl（含簽章）'), () => toast('瀏覽器不讓複製')); } catch (_) { toast('瀏覽器不讓複製'); } }); return; }
+    const t = JSONSTORE[kk]; try { navigator.clipboard.writeText(t).then(() => toast('已複製 JSON'), () => toast('瀏覽器不讓複製')); } catch (_) { toast('瀏覽器不讓複製'); } return; }
   const dot = e.target.closest('.cdot');
   if (dot) {
     const c = S.comments.find(x => x.id === dot.dataset.cid); if (!c) return;
