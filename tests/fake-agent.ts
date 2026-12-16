@@ -113,6 +113,11 @@ switch (mode) {
   case 'rename':
     write(dropMarkers(read()).replace('%% @id m4\n', '%% @id m4-renamed\n'));
     break;
+  case 'rename-crash':
+    // Breaks the contract, then fails.
+    write(dropMarkers(read()).replace('%% @id m4\n', '%% @id m4-renamed\n'));
+    console.error('Error: the model stopped mid-edit');
+    process.exit(3);
   case 'drop':
     write(dropMarkers(read()));
     break;

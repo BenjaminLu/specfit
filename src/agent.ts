@@ -667,12 +667,15 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     const run = await runAgent({ dir: applyDir, skill: spec.skill, prompt, config, timeoutMs: opts.timeoutMs, onLine: opts.onLine, signal: opts.signal });
     ({ firstByteMs, firstLineMs } = run);
     const cmd = config.agent.command[0] ?? '';
+    // A contract failure of an agent that also exited non-zero says how it exited: often the reason.
+    const exited = run.exitCode !== 0 && !run.missing && !run.timedOut ? ` (${cmd} exited with code ${run.exitCode}${(run.stderrTail || run.lines.join('\n')).trim() ? `: ${lastLines(run.stderrTail || run.lines.join('\n'))}` : ''})` : '';
+    const contract = (detail: string) => fail('contract', `${detail}${exited}`);
     const touched = undoForeignChanges(store.dir, filesBefore);
-    if (touched.length) return fail('contract', `the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
+    if (touched.length) return contract(`the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
     // Before anything else: an answer (copy untouched) or a failed run must not hide a write past the design dir.
     // A confined agent cannot have made it: the round goes on, and the change is reported.
     const outside = gitChanges(gitBefore, gitState(store.dir));
-    if (outside.length && !confined(config)) return fail('contract', outside.map(p => `the agent wrote outside the design dir: ${p}`).join('; '));
+    if (outside.length && !confined(config)) return contract(outside.map(p => `the agent wrote outside the design dir: ${p}`).join('; '));
     if (opts.signal?.aborted) return fail('contract', `${opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason)}; the agent was stopped and design.md is unchanged`);
     if (run.missing) return fail('missingCli', `${cmd} was not found. Install it, then log in: ${config.agent.loginHint}`);
     if (run.timedOut) return fail('timeout', `the agent ran past ${Math.round((opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000)} s and was stopped; design.md is unchanged`);
@@ -680,20 +683,20 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     try {
       endMd = readWorking(work);
     } catch (e) {
-      if (e instanceof WorkingCopyError) return fail('contract', `${e.message}; design.md is unchanged`);
+      if (e instanceof WorkingCopyError) return contract(`${e.message}; design.md is unchanged`);
       throw e;
     }
     if (run.exitCode !== 0) {
       if (NOT_LOGGED_IN.test(`${run.stderrTail}\n${run.errorLines.join('\n')}`)) return fail('notLoggedIn', `${cmd} is not logged in. Log in yourself: ${config.agent.loginHint}`);
       if (endMd === workMd) return fail('agent', `${cmd} exited with code ${run.exitCode}: ${lastLines(run.stderrTail || run.lines.join('\n'))}`);
     }
-    if (endMd === null) return fail('contract', `the agent deleted ${WORKING_FILE}`);
+    if (endMd === null) return contract(`the agent deleted ${WORKING_FILE}`);
     const answer = { ok: true as const, start, run, workDoc, version: null, final: null, outside, timing: timing() };
     if (spec.unchangedIsAnswer && endMd === workMd) return answer;
 
     const end = parseDoc(endMd);
     const problems = spec.check(workDoc, end);
-    if (problems.length) return fail('contract', problems.join('; '));
+    if (problems.length) return contract(problems.join('; '));
 
     // Comments the captain added through Specfit during the run go into the result as they are.
     const liveMd = readFileSync(join(store.dir, 'design.md'), 'utf8');

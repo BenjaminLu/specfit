@@ -581,6 +581,20 @@ describe('applyRound', () => {
     expect(alive(left!)).toBe(false);
   });
 
+  test('#14 a contract failure of an agent that exited non-zero names the exit code and its stderr', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '改一下這步');
+    const r = await run('rename-crash', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('contract');
+    expect(r.detail).toContain('sequence:booking#m4 was removed or renamed');
+    expect(r.detail).toEndWith(`(${process.execPath} exited with code 3: Error: the model stopped mid-edit)`);
+    // An agent that exited 0 gets no such note.
+    const r2 = await run('rename', s);
+    expect(!r2.ok && r2.detail).not.toContain('exited with code');
+  });
+
   test('confined(): Claude with --restricted, Codex in workspace-write or read-only; nothing that lifts it', () => {
     const c = (command: string[], extraArgs?: string[]): AgentConfig => ({ agent: { command, loginHint: '', ...(extraArgs ? { extraArgs } : {}) }, lang: 'en' });
     expect(confined(defaultConfig('claude'))).toBe(true);
