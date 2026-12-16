@@ -1069,7 +1069,6 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
         round.stop.abort(new Error('Specfit is stopping'));
         await within(round.done ?? Promise.resolve(), STOP_WAIT_MS);
       }
-      if (!gone) sessions.close();
       watcher.close();
       parentWatcher?.close();
       clearTimeout(timer);
