@@ -1,4 +1,4 @@
-![Specfit: circle it, say what is wrong, and fit the design before you write the code](docs/assets/hero.png)
+![Specfit: talk it through, circle what is wrong, and fit the design before you write the code](docs/assets/hero.png)
 
 # Specfit
 
@@ -6,7 +6,7 @@ Fit the design before you write the code. Specfit turns a design document into d
 
 Everything lives in one Markdown file, `~/Specfit/<name>/design.md`, outside any repository, so a design does not end up in every repo's history. The diagrams are drawn from it, so they never drift from the text. Specfit writes only in your designs folder; it never touches your code (`specfit skills install` writes to your agent's skills folder). Want a design in your repository anyway? Use `--here`.
 
-The banner shows the prototype. The other pictures are screenshots of the page on the example design in [`fixtures/coffee-en`](fixtures/coffee-en), with a stand-in agent; `bun scripts/screenshots.ts` takes them again.
+The pictures in this README are screenshots of the page on the example design in [`fixtures/coffee-en`](fixtures/coffee-en), with a stand-in agent; `bun scripts/screenshots.ts` takes them again.
 
 ## Install
 
@@ -57,9 +57,13 @@ An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfi
 
    Any view can be enlarged: `+`, `-` and `0` (or ⌘ / Ctrl and the wheel), kept for each view. `F` gives the middle the whole window, and `F` again or `Esc` brings the rest back; the keys work there as usual, and during a discussion the question at hand sits in a strip under the view.
 
+   ![The sequence view with the whole window, and the question at hand in a strip under it](docs/images/maximised.webp)
+
    ![The sequence view: a message that calls an endpoint the API view lacks is red, and the chat panel offers questions to start with](docs/images/sequence.webp)
 
 2. **Talk it through.** Press `D` when you do not know yet what should change. The agent reads the design and asks about what it leaves open, a few questions at a time, each with what that part does today and the elements lit up in the diagram. Pick an option, write your own answer, skip, or ask something back first. When you are done, "Turn into comments" drafts a comment for each decision that changes the design; edit or delete them, and add the rest. Nothing in `design.md` changes before that. It uses the Claude Code login already on your machine and needs no API key. The first time, it asks to install the Claude Agent SDK (about 68 MB) in your designs folder.
+
+   ![Discuss: the first question with its options and what each one costs, and the message it is about lit up in the diagram](docs/images/discuss.webp)
 
 3. **Circle it.** Press `C`, click an element or drag across a region, and write one sentence. The comment is saved in `design.md`, next to what it is about.
 
