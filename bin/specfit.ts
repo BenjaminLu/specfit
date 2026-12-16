@@ -107,7 +107,7 @@ if (exporting) {
   const dir = join(designRoot, name);
   // A round in another process (the page) would take these files for the agent's and fail.
   const lock = takeRoundLock(dir);
-  if (!lock.ok) die(`a round is running; export when it ends (pid ${lock.holder.pid} holds design/${name}/.round.lock)`);
+  if (!lock.ok) die(`a round is running; export when it ends ${lock.message}`);
   let paths: string[];
   try {
     paths = writeExports(new DesignStore(dir), opts.kinds, { delta: opts.delta, comments: opts.comments });

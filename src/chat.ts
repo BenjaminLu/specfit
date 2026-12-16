@@ -163,15 +163,18 @@ export function readChat(dir: string, conversation: string): ChatLine[] {
 }
 
 /**
- * Keeps the chat logs out of git: `design/.gitignore` gets `*\/.chat/`, added to the file
- * when it lacks the line. The repo's own .gitignore is never touched.
+ * Keeps the chat logs and the round lock out of git: `design/.gitignore` gets `*\/.chat/`
+ * and `*\/.round.lock`, each added when the file lacks it. The repo's own .gitignore is
+ * never touched.
  */
 export function ignoreChatLogs(designRoot: string): void {
   const p = join(designRoot, '.gitignore');
-  const line = '*/.chat/';
   const cur = existsSync(p) ? readFileSync(p, 'utf8') : '';
-  if (cur.split(/\r?\n/).some(l => l.trim() === line)) return;
-  writeFileSync(p, `${cur}${cur && !cur.endsWith('\n') ? '\n' : ''}${line}\n`);
+  const have = new Set(cur.split(/\r?\n/).map(l => l.trim()));
+  // The conversation logs, and the round lock (src/round-lock.ts), which a crash can leave behind.
+  const missing = ['*/.chat/', '*/.round.lock'].filter(l => !have.has(l));
+  if (!missing.length) return;
+  writeFileSync(p, `${cur}${cur && !cur.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
 }
 
 /**

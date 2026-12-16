@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
@@ -12,7 +12,7 @@ import { openapiText } from '../src/export/openapi.ts';
 import { isBlock, type ApiBlock } from '../src/model.ts';
 import { formatComment, formatQuestion, parseDoc } from '../src/parse/doc.ts';
 import { exampleRequest, hmacHex, stringToSign } from '../src/request.ts';
-import { ROUND_LOCK } from '../src/round-lock.ts';
+import { ROUND_LOCK, takeRoundLock } from '../src/round-lock.ts';
 import { atomicWrite, DesignStore } from '../src/store.ts';
 
 const fixture = readFileSync(join(import.meta.dir, '../fixtures/coffee/design.md'), 'utf8');
@@ -568,4 +568,100 @@ describe('the round lock across processes', () => {
     expect(existsSync(join(dir, 'export', 'handoff.md'))).toBe(true);
     expect(existsSync(join(dir, ROUND_LOCK))).toBe(false);
   });
+});
+
+describe('the round lock itself', () => {
+  const lockPath = () => join(dir, ROUND_LOCK);
+  const lockModule = join(import.meta.dir, '../src/round-lock.ts');
+  const agentModule = join(import.meta.dir, '../src/agent.ts');
+
+  test('a taken lock holds {pid, at} at once and leaves no temp file behind', () => {
+    const l = takeRoundLock(dir);
+    expect(l.ok).toBe(true);
+    expect(JSON.parse(readFileSync(lockPath(), 'utf8'))).toMatchObject({ pid: process.pid });
+    expect(readdirSync(dir).filter(f => f.startsWith(ROUND_LOCK))).toEqual([ROUND_LOCK]);
+    if (l.ok) l.release();
+    expect(existsSync(lockPath())).toBe(false);
+  });
+
+  test('many processes racing over one stale lock: exactly one wins, and the lock is never seen empty', async () => {
+    for (const stale of ['', JSON.stringify({ pid: 999_999, at: '2026-12-16T10:00:00Z' })]) {
+      writeFileSync(lockPath(), stale);
+      // An empty lock is stale only once it is old.
+      utimesSync(lockPath(), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+      const code = `const m = await import(${JSON.stringify(lockModule)}); await Bun.sleep(Number(process.argv[1]) - Date.now()); const l = m.takeRoundLock(${JSON.stringify(dir)}); console.log(l.ok ? 'won' : 'busy'); for await (const _ of Bun.stdin.stream()) {} if (l.ok) l.release();`;
+      // Each racer holds what it got until every racer has tried (stdin closes), so a slow starter cannot win after a release.
+      const at = Date.now() + 700;
+      const kids = Array.from({ length: 8 }, () => Bun.spawn([process.execPath, '-e', code, String(at)], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }));
+      // Once the planted lock has been replaced, no lock a racer takes is ever empty.
+      let empty = 0;
+      let replaced = false;
+      const watch = (async () => {
+        while (Date.now() < at + 600) {
+          try {
+            const t = readFileSync(lockPath(), 'utf8');
+            if (t !== stale) replaced = true;
+            if (replaced && t === '') empty++;
+          } catch {
+            // between holders
+          }
+          await Bun.sleep(1);
+        }
+      })();
+      const outs = await Promise.all(
+        kids.map(async k => {
+          const r = k.stdout.getReader();
+          const line = new TextDecoder().decode((await r.read()).value);
+          r.releaseLock();
+          return line;
+        }),
+      );
+      for (const k of kids) k.stdin.end();
+      await Promise.all(kids.map(k => k.exited));
+      await watch;
+      expect(outs.map(o => o.trim()).filter(o => o === 'won')).toHaveLength(1);
+      expect(outs.map(o => o.trim()).filter(o => o === 'busy')).toHaveLength(7);
+      expect(empty).toBe(0);
+      expect(existsSync(lockPath())).toBe(false);
+      expect(readdirSync(dir).filter(f => f.startsWith(ROUND_LOCK))).toEqual([]);
+    }
+  }, 20_000);
+
+  test('a live pid that started after the lock was taken is a reused pid: the lock is stale', () => {
+    writeFileSync(lockPath(), JSON.stringify({ pid: process.pid, at: '2000-01-01T00:00:00Z' }));
+    const l = takeRoundLock(dir);
+    expect(l.ok).toBe(true);
+    if (l.ok) l.release();
+  });
+
+  test('a live holder is busy, and the refusal names the file and how to clear it', () => {
+    writeFileSync(lockPath(), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+    const l = takeRoundLock(dir);
+    expect(l.ok).toBe(false);
+    if (!l.ok) expect(l.message).toBe(`(design/coffee/.round.lock, pid ${process.pid}). If no Specfit is running, delete that file.`);
+    const r = spawnSync(process.execPath, [bin, 'export', 'coffee'], { cwd: root, encoding: 'utf8' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`a round is running; export when it ends (design/coffee/.round.lock, pid ${process.pid}). If no Specfit is running, delete that file.`);
+  });
+
+  test('a process ended by a signal releases the lock it holds, and only that one', async () => {
+    for (const [sig, replaced] of [['SIGTERM', false], ['SIGINT', false], ['SIGHUP', false], ['SIGTERM', true]] as const) {
+      const code = `const { installCleanup } = await import(${JSON.stringify(agentModule)}); const m = await import(${JSON.stringify(lockModule)}); installCleanup(); const l = m.takeRoundLock(${JSON.stringify(dir)}); if (!l.ok) process.exit(3); ${
+        replaced ? `require('node:fs').writeFileSync(${JSON.stringify(lockPath())}, JSON.stringify({ pid: 1, at: 'x' }));` : ''
+      } console.log('held'); setInterval(() => {}, 1000);`;
+      const kid = Bun.spawn([process.execPath, '-e', code], { stdout: 'pipe', stderr: 'inherit' });
+      const reader = kid.stdout.getReader();
+      const first = new TextDecoder().decode((await reader.read()).value);
+      expect(first.trim()).toBe('held');
+      kid.kill(sig);
+      await kid.exited;
+      if (replaced) {
+        // Someone else's lock now: left alone.
+        expect(JSON.parse(readFileSync(lockPath(), 'utf8')).pid).toBe(1);
+        rmSync(lockPath());
+      } else {
+        expect(existsSync(lockPath())).toBe(false);
+      }
+    }
+  }, 20_000);
 });
