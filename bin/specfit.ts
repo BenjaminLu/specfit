@@ -63,7 +63,7 @@ function skillsCommand(argv: string[]): never {
   }
   const target = skillsDir(agent ?? 'claude');
   try {
-    const r = installSkills(target, { force });
+    const r = installSkills(target, { force, agent: agent ?? 'claude' });
     for (const l of r.report) (r.ok ? console.log : console.error)(l);
     process.exit(r.ok ? 0 : 1);
   } catch (e) {

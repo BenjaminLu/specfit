@@ -69,7 +69,7 @@ describe('specfit skills install', () => {
     expect(r.out).toContain('design-chat: a different version is already in');
     expect(r.out).toContain('SKILL.md: replacing it adds 1 line and removes 2');
     expect(r.out).toContain('Nothing was installed');
-    expect(r.out).toContain('--force');
+    expect(r.out).toContain("To replace it with Specfit's: specfit skills install --force");
     expect(readFileSync(mine, 'utf8')).toBe(edited);
     // nothing at all, not even the missing one
     expect(existsSync(join(claudeSkills(), 'design-apply'))).toBe(false);
@@ -80,6 +80,17 @@ describe('specfit skills install', () => {
     expect(f.out).toContain('design-apply: installed in');
     expect(readFileSync(mine, 'utf8')).toBe(readFileSync(join(shipped, 'design-chat', 'SKILL.md'), 'utf8'));
     expect(readFileSync(join(claudeSkills(), 'design-chat', 'notes.md'), 'utf8')).toBe('mine\n');
+  });
+
+  test('the refusal for Codex names --codex in the command to force it', () => {
+    run('--codex');
+    const mine = join(home, '.codex', 'skills', 'design-chat', 'SKILL.md');
+    writeFileSync(mine, 'mine\n');
+    const r = run('--codex');
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("To replace it with Specfit's: specfit skills install --codex --force");
+    expect(run('--codex', '--force').status).toBe(0);
+    expect(existsSync(join(home, '.claude'))).toBe(false);
   });
 
   test('never follows a link inside the skills folder, even with --force', () => {
