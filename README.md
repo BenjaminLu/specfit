@@ -7,14 +7,16 @@ Fit the design before you write the code. Specfit turns a design document into d
 Everything lives in one Markdown file in your repository. The diagrams are drawn from it, so they never drift from the text.
 
 > [!NOTE]
-> Version 1 is being built. What you can try today is the interactive prototype: a sample design with a simulated agent. The pictures below are from it, with its interface in Traditional Chinese.
+> Version 1 is being built. What you can try today is the interactive prototype: a sample design with a simulated agent. The pictures below are from it.
 
 ```bash
 gh repo clone BenjaminLu/specfit && cd specfit
 open prototype/index.html
 ```
 
-[Design](docs/specs/2026-12-15-specfit-design.md) · [Plan for version 1](docs/superpowers/plans/2026-12-16-specfit-v1.md)
+The interface comes in English, Traditional Chinese and Simplified Chinese. It follows your browser, and the menu at the top right switches it. Your design stays in the language you wrote it in.
+
+[Design](docs/specs/2026-12-15-specfit-design.md) · [Plan for version 1](docs/superpowers/plans/2026-12-16-specfit-v1.md) (the design document is in Chinese)
 
 ## Circle it
 
@@ -56,6 +58,6 @@ Press `E` when the design is right. Export the clean document, OpenAPI, DBML, di
 
 | Path | Description |
 | --- | --- |
-| [`prototype`](prototype) | The interactive prototype, one HTML file |
+| [`prototype`](prototype) | The interactive prototype. `design-loop.html` is the source, `build.ts` makes the page for each language |
 | [`docs/specs`](docs/specs) | What Specfit is, and why |
 | [`docs/superpowers/plans`](docs/superpowers/plans) | How version 1 is being built |
