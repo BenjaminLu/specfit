@@ -3,8 +3,8 @@
 
 import type { Handlers, OpenSession, TurnEnd } from '../src/discuss/session.ts';
 
-/** One turn. Returning nothing ends it well; `'hang'` leaves it running until `stop` or `close`. */
-export type Step = (handlers: Handlers, text: string) => TurnEnd | 'hang' | void;
+/** One turn. Returning nothing ends it well; `'hang'` leaves it running until `stop` or `close`; a promise, until it resolves. */
+export type Step = (handlers: Handlers, text: string) => TurnEnd | 'hang' | void | Promise<TurnEnd>;
 
 export interface FakeSession {
   open: OpenSession;

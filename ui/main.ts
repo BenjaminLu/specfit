@@ -29,6 +29,7 @@ import {
   setCommenting,
 } from './comment-mode.ts';
 import { curAgent, failureHTML, initChat, liveLine, loadChat, openChat, renderCtx, type RoundFailure } from './chat.ts';
+import { initDiscuss, loadDiscuss, onDiscuss } from './discuss.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
@@ -106,13 +107,15 @@ function skeleton(d: DocView): string {
   </div>
   <div class="related-hint" id="relHint" hidden></div>
 </main>
-<aside class="side" aria-label="${esc(T('Chat, comments and changes', '對話、評論與改動'))}">
+<aside class="side" aria-label="${esc(T('Discussion, chat, comments and changes', '討論、對話、評論與改動'))}">
   <div class="tabs">
+    <button class="tab" data-tab="discuss" title="${esc(T('Discuss (D)', '討論（D）'))}">${T('Discuss', '討論')}</button>
     <button class="tab" data-tab="chat">${T('Chat', '對話')}</button>
     <button class="tab" data-tab="comments">${T('Comments', '評論')} <span class="tc" id="tcComments">0</span></button>
     <button class="tab" data-tab="changes">${T('This round', '本輪改動')} <span class="tc" id="tcChanges">0</span></button>
   </div>
   <div class="side-body" id="sideBody"></div>
+  <div class="dfoot" id="discFoot" hidden></div>
   <div class="composer" id="composer" hidden>
     <div class="ctxchips" id="ctxChips"></div>
     <div class="cbox"><textarea id="chatIn" rows="1" aria-label="${esc(T('Chat with the agent', '和 agent 對話'))}"></textarea><button class="send" id="chatSend" aria-label="${esc(T('Send', '送出'))}" title="${esc(T('Send (Enter)', '送出（Enter）'))}">↑</button></div>
@@ -137,6 +140,7 @@ function overlays(): string {
     '先圈再一次改：按 <kbd>C</kbd> 圈元素留言，圈完按 <kbd>⇧</kbd><kbd>A</kbd> 一次套用。小改字：在原文雙擊段落直接改。',
   )}</p>
   <dl>
+    <dt><kbd>D</kbd></dt><dd>${T('Discuss: the agent asks you, and what you settle becomes comments', '討論：agent 反問你，談定了再變成評論')}</dd>
     <dt><kbd>C</kbd></dt><dd>${T('Comment mode on / off', '進入 / 離開評論模式')}</dd>
     <dt><kbd>Enter</kbd></dt><dd>${T('Save the comment (<kbd>⇧</kbd><kbd>Enter</kbd> for a new line)', '儲存評論（<kbd>⇧</kbd><kbd>Enter</kbd> 換行）')}</dd>
     <dt><kbd>Esc</kbd></dt><dd>${T('Cancel typing; again to leave comment mode', '取消輸入；再按一次離開評論模式')}</dd>
@@ -239,6 +243,7 @@ function renderAll(opts: { side?: boolean } = {}): void {
   renderTop();
   renderRail();
   if (opts.side !== false) renderSide();
+  renderLit();
   renderBanner();
   renderPill();
   renderCoach();
@@ -733,6 +738,12 @@ function markSel(): void {
   for (const v of VIEWS) findEl(panes[v.id], UI.sel)?.classList.add('selsrc');
 }
 
+/** Lights up what the discussion points at (UI.lit), in every view. */
+function renderLit(): void {
+  $$('.el.lit').forEach(x => x.classList.remove('lit'));
+  for (const t of UI.lit) for (const v of VIEWS) findEl(panes[v.id], t)?.classList.add('lit');
+}
+
 function pulse(el: Element): void {
   const pane = curPane();
   const r = relRect(el, innerOf(pane));
@@ -937,9 +948,11 @@ function listen(): void {
       clearTimeout(t);
       onApplyError(d);
     });
+    on<Parameters<typeof onDiscuss>[0]>('discuss', onDiscuss);
     // on connect and after a reconnect, catch up on whatever changed since the last read
     es.addEventListener('open', () => {
       if (S.data) void reload();
+      void loadDiscuss();
     });
   };
   connect();
@@ -1109,8 +1122,8 @@ function onApplyDone(r: { version: number; resolved: string[]; questions: unknow
   endRound();
   showRoundWarn(r.outside);
   const n = Object.keys(r.diff).length;
-  // In the chat, the round shows in the conversation; elsewhere, the tab that shows what it did.
-  if (UI.side !== 'chat') UI.side = n ? 'changes' : 'comments';
+  // In the chat, the round shows in the conversation, and a discussion goes on; elsewhere, the tab that shows what it did.
+  if (UI.side !== 'chat' && UI.side !== 'discuss') UI.side = n ? 'changes' : 'comments';
   void loadChat();
   void reload(before).then(() => {
     const k = r.resolved.length;
@@ -1452,6 +1465,7 @@ function wire(): void {
       UI.sel = el.dataset.eid!;
       markSel();
       renderCtx();
+      if (UI.side === 'discuss') renderSide();
     }
     if (el && relatedOf(el.dataset.eid!).length) {
       clearTimeout(relT);
@@ -1478,6 +1492,7 @@ function wire(): void {
       UI.sel = null;
       markSel();
       renderCtx();
+      if (UI.side === 'discuss') renderSide();
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1510,6 +1525,12 @@ function wire(): void {
     }
     if (k === 'a') {
       openChat();
+      e.preventDefault();
+      return;
+    }
+    if (k === 'd' || k === 'D') {
+      setSide('discuss');
+      if (phoneLayout()) $('.side').scrollIntoView({ block: 'start' });
       e.preventDefault();
       return;
     }
@@ -1561,7 +1582,7 @@ async function boot(): Promise<void> {
   root.innerHTML = skeleton(d);
   document.body.insertAdjacentHTML('beforeend', overlays());
   for (const v of VIEWS) panes[v.id] = $(`.pane[data-view="${v.id}"]`);
-  Object.assign(hooks, { renderAll, renderTop, renderCoach, renderSide, renderOverlay, jumpTo, switchView, reload, setSide, clearRel, renderPill, markSel, beginChat });
+  Object.assign(hooks, { renderAll, renderTop, renderCoach, renderSide, renderOverlay, jumpTo, switchView, reload, setSide, clearRel, renderPill, markSel, renderLit, beginChat });
   UI.coachOff = store.get('sf-hint') === 'off';
   UI.view = viewFromHash() ?? (d.importable ? 'prose' : UI.view);
   wire();
@@ -1569,6 +1590,7 @@ async function boot(): Promise<void> {
   initCommentMode(scheduleRel);
   initSide();
   initChat();
+  initDiscuss();
   enableTableDrag(() => {
     renderPane('er');
     applyZoom('er');

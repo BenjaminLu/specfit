@@ -1,12 +1,14 @@
 // Starts Specfit on a temp copy of the fixture for the page suite and prints
 // {"url","dir"} as one JSON line. Ends when stdin closes or on SIGTERM.
-// argv: [lang] [empty|home]: `-` for no lang; `empty` starts a design with only its title (the import page);
+// argv: [lang] [empty|home] [discuss]: `-` for no lang; `empty` starts a design with only its title (the import page);
 // `bare` starts on a home that does not exist; `home` starts on the whole folder, with no design named: the home page, over two designs (coffee, tea) and a
 // folder it cannot read. The printed `dir` is then coffee's.
+// `discuss` names the Discuss tab's scripted agent (discuss-agent.ts); the real one never runs here.
 import { cpSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer } from '../../src/server.ts';
+import { discussAgent } from './discuss-agent.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'specfit-ui-'));
 const dir = join(root, 'design', 'coffee');
@@ -28,7 +30,7 @@ if (homeFixture) {
   const hourAgo = new Date(Date.now() - 3_600_000);
   utimesSync(join(dir, 'design.md'), hourAgo, hourAgo);
 }
-const server = startServer({ home: join(root, 'design'), name: homeFixture || bare ? undefined : 'coffee', port: 0 });
+const server = startServer({ home: join(root, 'design'), name: homeFixture || bare ? undefined : 'coffee', port: 0, discuss: discussAgent(process.argv[4]) });
 console.log(JSON.stringify({ url: server.url, dir }));
 
 let done = false;

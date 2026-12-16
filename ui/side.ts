@@ -1,4 +1,4 @@
-// The right-hand panel, ported from the prototype: 對話 (the agent chat, ui/chat.ts;
+// The right-hand panel, ported from the prototype: 討論 (ui/discuss.ts), 對話 (the agent chat, ui/chat.ts;
 // open on load), 評論 (the comments in design.md, editable; during a round, its comments are
 // applying and new ones wait for the next) and 本輪改動 (what the current version
 // changed against the one before, grouped by comment after an apply round, with undo /
@@ -7,6 +7,7 @@
 import type { Comment } from '../src/model.ts';
 import { chatHTML, renderCtx } from './chat.ts';
 import { deleteComment, findEl, numOf, showHoverOn, curPane, hideHover, popOpen, targetLabel, updateComment } from './comment-mode.ts';
+import { lightDiscuss, renderDiscuss } from './discuss.ts';
 import { T, Tf } from './i18n.ts';
 import { api, editable, fullLabel, hooks, noteText, S, statusOf, UI, type Mark } from './state.ts';
 import { $, $$, esc, toast, trunc } from './util.ts';
@@ -137,8 +138,15 @@ export function renderSide(): void {
   const chat = UI.side === 'chat';
   $('.side').classList.toggle('chat', chat);
   $('#composer').hidden = !chat;
+  $('#discFoot').hidden = UI.side !== 'discuss';
   $('#btnAgent').classList.toggle('on', chat);
   const body = $('#sideBody');
+  lightDiscuss();
+  if (UI.side === 'discuss') {
+    renderDiscuss(body.dataset.tab !== 'discuss');
+    body.dataset.tab = 'discuss';
+    return;
+  }
   // A comment being edited in place survives the redraw: its text, caret and focus, and the panel's scroll.
   const inp = body.querySelector<HTMLInputElement>('input.edit-in');
   const editing = inp && document.activeElement === inp ? { id: inp.closest<HTMLElement>('[data-text]')!.dataset.text!, value: inp.value, from: inp.selectionStart, to: inp.selectionEnd } : null;

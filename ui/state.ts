@@ -5,6 +5,7 @@
 
 import type { ChatLine } from '../src/chat.ts';
 import type { Issue } from '../src/check.ts';
+import type { DiscussState } from '../src/discuss/controller.ts';
 import type { Comment, DesignDoc } from '../src/model.ts';
 import type { ErLayout } from '../src/design-app.ts';
 import type { ChangeGroup } from '../src/export/changes.ts';
@@ -124,7 +125,9 @@ export const S: {
   imp: ImportRound | null;
   /** The current conversation (GET api/chat). */
   log: { conversation: string | null; lines: ChatLine[] };
-} = { data: null, preview: null, live: null, round: null, chat: null, imp: null, log: { conversation: null, lines: [] } };
+  /** The discussion (GET api/discuss), once read. */
+  disc: DiscussState | null;
+} = { data: null, preview: null, live: null, round: null, chat: null, imp: null, log: { conversation: null, lines: [] }, disc: null };
 
 /** Round events seen on the stream, so a late POST answer cannot restart a round that already ended. */
 export const counters = { events: 0 };
@@ -140,9 +143,11 @@ export function statusOf(c: Comment): Comment['status'] | 'queued' {
 
 export const UI = {
   view: 'seq' as ViewId,
-  side: 'chat' as 'chat' | 'comments' | 'changes',
+  side: 'chat' as 'discuss' | 'chat' | 'comments' | 'changes',
   modelOpen: false,
   sel: null as string | null,
+  /** What the discussion points at. */
+  lit: [] as string[],
   commenting: false,
   pinned: null as string | null,
   hoverEid: null as string | null,
@@ -251,6 +256,7 @@ export const hooks = {
   clearRel: () => {},
   renderPill: () => {},
   markSel: () => {},
+  renderLit: () => {},
   beginChat: (_r: ChatRound) => {},
 };
 

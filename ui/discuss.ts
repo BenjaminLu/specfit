@@ -1,0 +1,608 @@
+// The 討論 tab, ported from the prototype: the agent asks about what the design leaves open,
+// round by round (`discussHTML`, with its buttons in `discussFootHTML`), and the decisions
+// become comment drafts. The server owns the discussion (`S.disc`, GET api/discuss and the
+// `discuss` event); what the person has picked or typed and not sent yet is kept here, by
+// question, so a redraw never loses it. Nothing here changes the design before 加入.
+
+import type { DiscussState } from '../src/discuss/controller.ts';
+import type { Answer, Decision, Discussion } from '../src/discuss/log.ts';
+import { replyHTML } from './chat.ts';
+import { popOpen } from './comment-mode.ts';
+import { T, Tf } from './i18n.ts';
+import { renderSide } from './side.ts';
+import { api, fullLabel, hooks, REG, S, SEEN, UI } from './state.ts';
+import { $, $$, esc, toast } from './util.ts';
+
+/* ---------- what is not sent yet ---------- */
+
+interface Mine {
+  /** The option, with its label: a question asked again may use the same key for something else. */
+  pick?: { key: string; label: string };
+  byHand: boolean;
+  own: string;
+  skip: boolean;
+  asking: boolean;
+  ask: string;
+}
+const mine = new Map<string, Mine>();
+const my = (id: string): Mine => {
+  let m = mine.get(id);
+  if (!m) mine.set(id, (m = { byHand: false, own: '', skip: false, asking: false, ask: '' }));
+  return m;
+};
+/** The drafts' edited texts, and the ones deleted. */
+const edits = new Map<string, string>();
+const removed = new Set<string>();
+/** The person went back to the discussion from the drafts, or to the start screen from a discussion. */
+let back = false;
+let restart = false;
+let listOpen: boolean | null = null;
+
+/* ---------- where the discussion is ---------- */
+
+/** One line about what the last action undid. */
+let note = '';
+let sending = false;
+/** The round when the running turn began: once a newer one is there, its cards can be answered. Null when the page came in later. */
+let from: number | null = null;
+/** How much had been said when it began, so an older line does not read as the answer. */
+let saidFrom: number | null = null;
+/** Where the middle was when the person last acted here. */
+let seat = '';
+/** What the person opened: a question, a decision or a draft. */
+let opened: { q?: string; targets: string[] } | null = null;
+let hover: string[] | null = null;
+let composing = false;
+let events = 0;
+
+const disc = () => S.disc?.discussion ?? null;
+const openOf = (d: Discussion | null) => d?.decisions.filter(x => x.status === 'open') ?? [];
+const decided = (d: Discussion) => d.decisions.filter(x => x.status === 'decided');
+const waiting = (d: Discussion) => decided(d).filter(x => !x.commentId).length;
+const usable = () => !sending && !!S.disc && (!S.disc.busy || (from !== null && (disc()?.round ?? 0) > from));
+/** In an old version or the agent's working copy, an element it lacks may well be in the design. */
+const known = (t: string) => REG.has(t) || (!!(S.preview || S.live) && SEEN.has(t));
+const phone = () => matchMedia('(max-width: 860px)').matches;
+
+/** The answer to send for a question, or null when there is none yet. */
+function answerOf(x: Decision): Answer | null {
+  const m = mine.get(x.question.id);
+  if (!m) return null;
+  if (m.skip) return { skip: true };
+  if (m.byHand) return m.own.trim() ? { own: m.own.trim() } : null;
+  return m.pick && x.question.options.some(o => o.key === m.pick!.key && o.label === m.pick!.label) ? { pick: m.pick.key } : null;
+}
+const answered = (x: Decision) =>
+  x.answer && 'own' in x.answer ? x.answer.own : x.answer && 'pick' in x.answer ? (x.question.options.find(o => o.key === (x.answer as { pick: string }).pick)?.label ?? '') : '';
+
+const where = () => {
+  const p = $('#panes');
+  return [UI.view, p.scrollTop, p.scrollLeft, UI.pinned, UI.zoom[UI.view]].join('|');
+};
+const typing = () => !!document.activeElement?.matches('input,textarea,[contenteditable="true"]');
+
+/** Takes the server's word on the discussion; questions that are new here bring the middle to the first one. */
+export function takeDiscuss(next: DiscussState): void {
+  const prev = S.disc;
+  const p = prev?.discussion ?? null;
+  const d = next.discussion;
+  const same = d?.id === p?.id;
+  if (!same) {
+    for (const x of [mine, edits, removed]) x.clear();
+    from = saidFrom = prev ? 0 : null;
+    back = restart = false;
+    listOpen = null;
+    opened = null;
+  } else if (next.busy && !prev?.busy) from = p?.round ?? null;
+  S.disc = next;
+  if (same && JSON.stringify(d?.drafts) !== JSON.stringify(p?.drafts)) {
+    edits.clear();
+    removed.clear();
+    back = false;
+    opened = null;
+  }
+  for (const x of d?.decisions ?? []) if (x.status !== 'open') mine.delete(x.question.id);
+  const were = new Set(same ? openOf(p).map(x => x.question.id) : []);
+  const open = openOf(d);
+  if (opened?.q && !open.some(x => x.question.id === opened!.q)) opened = null;
+  const first = open.find(x => !were.has(x.question.id));
+  if (first && prev) opened = { q: first.question.id, targets: first.question.targets };
+  if (UI.side !== 'discuss') return;
+  renderSide();
+  if (!first || !prev || typing()) return;
+  const card = $(`.dq[data-q="${CSS.escape(first.question.id)}"]`);
+  if (first === open[0]) $('#sideBody').scrollTop = 0;
+  else if (!phone()) card?.scrollIntoView({ block: 'nearest' });
+  // The view stays when the person has gone to look at something else meanwhile.
+  if (!phone() && !S.preview && !UI.commenting && !popOpen() && where() === seat) look(first.question.targets);
+}
+
+export async function loadDiscuss(): Promise<void> {
+  const seen = events;
+  try {
+    const s = await api<DiscussState>('GET', 'api/discuss');
+    if (events === seen) takeDiscuss(s);
+  } catch (e) {
+    toast(Tf('Could not read the discussion: {m}', '讀不到討論：{m}', { m: (e as Error).message }));
+  }
+}
+
+export function onDiscuss(s: DiscussState): void {
+  events++;
+  takeDiscuss(s);
+}
+
+/** Brings the middle to the first of `targets` that is there. */
+function look(targets: string[]): void {
+  const t = targets.find(x => REG.has(x));
+  if (!t) return;
+  hooks.clearRel();
+  hooks.jumpTo(t);
+}
+
+/** Lights up what the person points at, else what they opened, else what the first open question is about. */
+export function lightDiscuss(): void {
+  if (UI.side !== 'discuss') hover = null;
+  const open = openOf(disc());
+  const q = opened?.q ? open.find(x => x.question.id === opened!.q) : undefined;
+  UI.lit = UI.side !== 'discuss' || restart ? [] : (hover ?? q?.question.targets ?? opened?.targets ?? (disc()?.drafts && !back ? [] : open[0]?.question.targets) ?? []);
+  hooks.renderLit();
+}
+
+/* ---------- what the person does ---------- */
+
+/** What an action undid, beyond what its button says; '' when nothing. */
+function undone(before: Discussion | null, next: Discussion | null, id?: string): string {
+  if (!before || !next || before.id !== next.id) return '';
+  const out: string[] = [];
+  const was = before.decisions.find(x => x.question.id === id);
+  if (was) {
+    const b = was.question.title;
+    const also = before.decisions.filter(x => x !== was && x.status !== 'open' && next.decisions.some(y => y.question.id === x.question.id && y.status === 'open')).map(x => x.question.title);
+    out.push(
+      also.length
+        ? Tf('OK, reopening “{a}”. It decided “{b}”, so that is open again too.', '好，重談「{a}」。「{b}」是跟著它決定的，也先收回。', { a: b, b: also.join(T(', ', '、')) })
+        : Tf('OK, reopening “{a}”.', '好，重談「{a}」。', { a: b }),
+    );
+    if (was.commentId) out.push(T('Its comment stays in the design.', '原本的評論還在設計裡。'));
+  }
+  if (before.drafts && !next.drafts) out.push(T('The comment drafts are dropped; make them again when you are done.', '評論草稿先收掉了，談完再整理一次。'));
+  return out.join(T(' ', ''));
+}
+
+/** Posts an action that starts a turn (or the install); false when it was refused. */
+async function act(path: string, data?: Record<string, unknown>): Promise<boolean> {
+  if (sending) return false;
+  const before = disc();
+  const was = { from, saidFrom, seen: events };
+  sending = true;
+  note = '';
+  seat = where();
+  from = path === 'start' ? 0 : (before?.round ?? 0);
+  saidFrom = path === 'start' ? 0 : (before?.said.length ?? 0);
+  renderSide();
+  try {
+    const next = await api<DiscussState>('POST', `api/discuss/${path}`, data);
+    sending = false;
+    note = undone(before, next.discussion, path === 'reopen' ? (data!.id as string) : undefined);
+    // The stream usually says so first, and may be further on by now.
+    if (events === was.seen) takeDiscuss(next);
+    return true;
+  } catch (e) {
+    sending = false;
+    ({ from, saidFrom } = was);
+    toast(Tf('Not sent: {m}', '沒有送出：{m}', { m: (e as Error).message }));
+    void loadDiscuss();
+    return false;
+  } finally {
+    renderSide();
+  }
+}
+
+async function send(): Promise<void> {
+  const d = disc();
+  if (!d || !usable()) return;
+  const answers = Object.fromEntries(openOf(d).flatMap(x => { const a = answerOf(x); return a ? [[x.question.id, a]] : []; }));
+  if (Object.keys(answers).length) await act('answers', { round: d.round, answers });
+}
+
+async function ask(id: string): Promise<void> {
+  const m = my(id);
+  const text = m.ask.trim();
+  if (!text || !usable()) return;
+  opened = { q: id, targets: [] };
+  if (!(await act('ask', { question: id, text }))) return;
+  m.asking = false;
+  m.ask = '';
+  renderSide();
+  // The answer comes above the options, where the question is.
+  $$(`.dq[data-q="${CSS.escape(id)}"] .dans`).at(-1)?.scrollIntoView({ block: 'start' });
+}
+
+const kept = (d: Discussion) => d.drafts!.filter(x => !removed.has(x.id)).map(x => ({ id: x.id, text: (edits.get(x.id) ?? x.text).trim() })).filter(x => x.text);
+
+async function confirm(): Promise<void> {
+  const d = disc();
+  if (!d?.drafts || sending) return;
+  const drafts = kept(d);
+  sending = true;
+  renderSide();
+  try {
+    const { comments } = await api<{ comments: string[] }>('POST', 'api/discuss/confirm', { drafts });
+    note = '';
+    UI.side = 'comments';
+    toast(Tf('Comments added: {n} · ⇧A applies them together', '加入 {n} 則評論 · 按 ⇧A 一次套用', { n: comments.length }), 'ok');
+    await Promise.all([hooks.reload(), loadDiscuss()]);
+  } catch (e) {
+    toast(Tf('Not added: {m}', '沒有加入：{m}', { m: (e as Error).message }));
+  } finally {
+    sending = false;
+    renderSide();
+  }
+}
+
+function click(b: HTMLElement): void {
+  const a = b.dataset.disc!;
+  const id = b.dataset.q ?? '';
+  const d = disc();
+  if (S.preview && a !== 'loc') return toast(T('You are previewing an old version. Go back to the current one to discuss', '預覽中不能討論，先回到目前版本'));
+  switch (a) {
+    case 'install':
+    case 'retry':
+      return void act(a);
+    case 'stop':
+      return void api('POST', 'api/discuss/stop').catch(e => toast((e as Error).message));
+    case 'check':
+      return void loadDiscuss();
+    case 'start':
+      return void act('start', { scope: null });
+    case 'startsel':
+      return void act('start', { scope: UI.sel });
+    case 'restart':
+      restart = true;
+      break;
+    case 'resume':
+      restart = false;
+      break;
+    case 'list':
+      listOpen = !b.closest('details')!.open;
+      return;
+    case 'loc': {
+      const draft = b.dataset.draftId ? d?.drafts?.find(x => x.id === b.dataset.draftId) : undefined;
+      const x = d?.decisions.find(y => y.question.id === id);
+      const targets = draft?.targets ?? x?.question.targets ?? [];
+      opened = { ...(x?.status === 'open' ? { q: id } : {}), targets };
+      hover = null;
+      look(targets);
+      return lightDiscuss();
+    }
+    case 'pick': {
+      const o = d?.decisions.find(x => x.question.id === id)?.question.options.find(y => y.key === b.dataset.o);
+      if (!o) return;
+      opened = { q: id, targets: [] };
+      Object.assign(my(id), { pick: { key: o.key, label: o.label }, byHand: false, skip: false });
+      break;
+    }
+    case 'skip':
+      my(id).skip = !my(id).skip;
+      break;
+    case 'ask':
+      my(id).asking = !my(id).asking;
+      renderSide();
+      return $<HTMLInputElement>(`[data-ask-about="${CSS.escape(id)}"]`)?.focus();
+    case 'reopen':
+      return void act('reopen', { id });
+    case 'send':
+      return void send();
+    case 'draft':
+      if (!d?.drafts) return void act('drafts');
+      back = false;
+      $('#sideBody').scrollTop = 0;
+      break;
+    case 'back':
+      back = true;
+      opened = null;
+      break;
+    case 'rmdraft':
+      removed.add(b.dataset.draftId!);
+      break;
+    case 'confirm':
+      return void confirm();
+  }
+  renderSide();
+}
+
+/* ---------- the page ---------- */
+
+/** Things already on the page: only what is new moves in. */
+const shownOnce = new Set<string>();
+const fresh = (key: string) => {
+  if (shownOnce.has(key)) return '';
+  shownOnce.add(key);
+  return ' in';
+};
+const btn = (a: string, label: string, cls = 'btn', more = '') => `<button class="${cls}" data-disc="${a}" data-f="${a}" ${more}>${label}</button>`;
+const said = (text: string) => `<div class="msg-a"><div class="reply">${replyHTML(text, [...REG.keys()])}</div></div>`;
+
+/** Where it is in the spec, as a link; or that it is not there any more. */
+function locHTML(targets: string[], data: string, key: string): string {
+  const here = targets.filter(known);
+  if (!here.length) return `<span class="dloc gone">${T('no longer in the design', '設計裡已經沒有了')}</span>`;
+  const label = `${fullLabel(here[0]!)}${here.length > 1 ? ` +${here.length - 1}` : ''}`;
+  return `<button class="dloc" data-disc="loc" ${data} data-f="${esc(key)}" title="${esc(`${T('Show this in the diagram', '在圖上看這個地方')} · ${here.map(fullLabel).join(' / ')}`)}">📍 ${esc(label)}</button>`;
+}
+
+function errorHTML(): string {
+  const e = S.disc?.error;
+  if (!e) return '';
+  // Stopped by the person, or a session that went away: nothing is wrong, it just goes on from here.
+  if (e.reason === 'stopped' || e.reason === 'gone')
+    return `<div class="dsay">${T('Stopped. Everything you sent is kept.', '停下來了。你送出的都還在。')}</div><div class="dgo">${btn('retry', T('Continue', '繼續'), 'btn sm')}</div>`;
+  const login = `<code>${esc(e.loginHint)}</code>`;
+  const why = {
+    login: Tf('Claude Code is not logged in. Log in yourself in a terminal: {login}, then try again.', 'Claude Code 沒有登入。請自己在終端機登入：{login}，再試一次。', { login }),
+    missing: Tf('Claude Code did not start. Check that it is installed and logged in: {login}.', 'Claude Code 沒有啟動。確認它裝好也登入了：{login}。', { login }),
+    timeout: T('The agent took too long and was stopped.', 'agent 太久沒有回應，已經停掉。'),
+    agent: T('The agent stopped with an error.', 'agent 中途出錯。'),
+    install: T('The install did not finish.', '沒有安裝完成。'),
+    internal: T('Specfit hit an error.', 'Specfit 出錯了。'),
+  }[e.reason];
+  return `<div class="msg-a derr"><div class="msg-err">${why}${e.reason === 'install' ? '' : ` ${T('What you sent is kept.', '你送出的都還在。')}`}<span class="detail">${esc(e.detail)}</span></div></div>${
+    e.reason === 'install' ? '' : `<div class="dgo">${btn('retry', T('Try again', '再試一次'), 'btn sm')}</div>`
+  }`;
+}
+
+const working = (live?: string) => `<div class="msg-a"><div class="working">${T('The agent is thinking', 'agent 在想')}</div></div>${live ? said(live) : ''}`;
+const ownLogin = () => T('It uses the Claude Code login already on this machine. No API key.', '用的是這台機器上 Claude Code 的登入，不需要 API key。');
+
+function setupHTML(s: DiscussState): string {
+  if (s.state === 'noCli') {
+    return `<div class="chat-empty"><b>${T('Discuss needs Claude Code.', '討論需要 Claude Code。')}</b><br>${T('It is not on this machine’s PATH. Install it and log in, in a terminal:', '這台機器的 PATH 上找不到它。在終端機安裝並登入：')}<pre class="dcmd">curl -fsSL https://claude.ai/install.sh | bash
+claude
+/login</pre>${T('No API key is needed. Everything else in Specfit works without it.', '不需要 API key。沒有它，Specfit 的其他功能照常使用。')}<div class="dgo">${btn('check', T('Check again', '再檢查一次'))}</div></div>`;
+  }
+  return `<div class="chat-empty"><b>${T('One thing to install first.', '先裝一樣東西。')}</b><br>${T(
+    'Discuss talks to the Claude Code on this machine through the Claude Agent SDK: about 68 MB, kept in your designs folder under <code>.specfit/sdk</code>, for every design.',
+    '討論透過 Claude Agent SDK 和這台機器上的 Claude Code 對話：大約 68 MB，放在設計資料夾的 <code>.specfit/sdk</code>，所有設計共用一份。',
+  )}<br>${ownLogin()}</div>${errorHTML()}${
+    s.busy
+      ? `<div class="msg-a"><div class="working">${T('Installing', '安裝中')}</div><div class="live">${esc(s.live ?? '')}</div></div>`
+      : `<div class="dgo">${btn('install', T('Install', '安裝'), 'btn primary', sending ? 'disabled' : '')}</div>`
+  }`;
+}
+
+function startHTML(): string {
+  const v = S.data!;
+  const left = disc() ? waiting(disc()!) : 0;
+  const off = sending ? ' disabled' : '';
+  return `<div class="chat-empty"><b>${T('Talk it through before you change it.', '先談清楚，再動手改。')}</b><br>${T(
+    'The agent reads the design and asks you about what is still open. Pick an answer, write your own, skip, or ask something back first. <b>Discussing never changes the design</b>; what you settle becomes comments for you to confirm.',
+    'agent 會讀過設計，把還沒決定的事一題一題問你。你可以選、自己寫、跳過，或先反問。<b>討論不會改到設計</b>，談定的事最後整理成評論，由你確認。',
+  )}<div class="sugs"><button class="sug" data-disc="start" data-f="start"${off}>${T('Discuss the whole design', '談整份設計')}<small>${esc(v.doc.title || v.name)} · v${v.version}</small></button>${
+    UI.sel ? `<button class="sug" data-disc="startsel" data-f="startsel"${off}>${T('Only what I selected', '只談我選的地方')}<small>📍 ${esc(fullLabel(UI.sel))}</small></button>` : ''
+  }${disc() ? `<button class="sug" data-disc="resume" data-f="resume">${T('Back to the discussion', '回到剛才的討論')}${left ? `<small>${esc(T(`${left} decided and not a comment yet; a new discussion sets them aside`, `${left} 件決定還沒變成評論，重新開始就不會帶過去`))}</small>` : ''}</button>` : ''}</div>${
+    UI.sel ? '' : `<br>${T('Or click an element in the diagram first to discuss just that.', '也可以先在圖上點一個元素，只談那一塊。')}`
+  }<br><br>${ownLogin()}</div>`;
+}
+
+/** What was asked about a question before answering it, and what came back. */
+function talkHTML(d: Discussion, id: string): string {
+  const lines = d.said.filter(x => x.question === id);
+  return lines
+    .map((l, i) => {
+      if (l.role !== 'captain') return lines[i - 1]?.role === 'captain' ? '' : `<div class="dans">${said(l.text)}</div>`;
+      const a = lines[i + 1]?.role === 'agent' ? lines[i + 1]!.text : undefined;
+      const last = i === lines.length - 1;
+      const rest = a !== undefined ? said(a) : last && S.disc!.busy ? working(S.disc!.live) : last && !S.disc!.error ? btn('retry', T('Continue', '繼續'), 'lnk', sending ? 'disabled' : '') : '';
+      return `<div class="dans${fresh(`${d.id}/${id}/${i}`)}"><em>${esc(Tf('You asked: {q}', '你問：{q}', { q: l.text }))}</em>${rest}</div>`;
+    })
+    .join('');
+}
+
+function questionHTML(d: Discussion, x: Decision): string {
+  const q = x.question;
+  const m = mine.get(q.id);
+  const a = answerOf(x);
+  const id = esc(q.id);
+  const skip = !!m?.skip;
+  const byHand = !!a && 'own' in a;
+  const off = usable() ? '' : ' disabled';
+  return `<div class="dq${a && !skip ? ' done' : ''}${skip ? ' skip' : ''}${fresh(`${d.id}/${q.id}/${q.question}`)}" data-q="${id}">${locHTML(q.targets, `data-q="${id}"`, `loc/${q.id}`)}<p class="dwhy">${esc(q.why)}</p><div class="dq-t" data-disc="loc" data-q="${id}">${esc(q.question)}</div>
+    ${talkHTML(d, q.id)}
+    <div class="dopts" role="radiogroup" aria-label="${esc(q.question)}">${q.options
+      .map(
+        (o, i) =>
+          `<button class="dopt" role="radio" aria-checked="${!!a && 'pick' in a && a.pick === o.key}" data-disc="pick" data-q="${id}" data-o="${esc(o.key)}" data-f="${esc(`pick/${q.id}/${o.key}`)}"><i></i><b>${esc(o.label)}${i ? '' : `<span class="drec">${T('Suggested', '建議')}</span>`}</b><small>${esc(o.consequence)}</small></button>`,
+      )
+      .join('')}
+      <label class="dopt own${byHand ? ' on' : ''}"><i></i><input data-own="${id}" data-f="${esc(`own/${q.id}`)}" value="${esc(m?.own ?? '')}" placeholder="${esc(T('None of these. My own answer…', '都不是，我自己寫…'))}" aria-label="${esc(T('Write your own answer', '自己寫答案'))}"></label></div>
+    ${m?.asking ? `<div class="dask"><input data-ask-about="${id}" data-f="${esc(`asked/${q.id}`)}" value="${esc(m.ask)}" placeholder="${esc(T('What do you want to understand first? Enter to send', '想先弄懂什麼？Enter 送出'))}" aria-label="${esc(T('Ask the agent first', '先問 agent'))}"></div>` : ''}
+    <div class="dq-f"><button class="lnk" data-disc="ask" data-q="${id}" data-f="${esc(`ask/${q.id}`)}"${off}>${T('Ask about this first…', '我想先問…')}</button><button class="lnk" data-disc="skip" data-q="${id}" data-f="${esc(`skip/${q.id}`)}">${skip ? T('Discuss it after all', '還是要談') : T('Skip for now', '先跳過')}</button></div></div>`;
+}
+
+/** A settled question in a list; it can be taken up again. */
+function rowHTML(x: Decision, text: string, again: string): string {
+  const id = esc(x.question.id);
+  const title = x.question.targets.some(known)
+    ? `<button data-disc="loc" data-q="${id}" data-f="${esc(`row/${x.question.id}`)}" title="${esc(T('Show this in the diagram', '在圖上看這個地方'))}">${esc(x.question.title)}</button>`
+    : `<span class="muted">${esc(x.question.title)} · ${T('no longer in the design', '設計裡已經沒有了')}</span>`;
+  return `<div class="ddec"><div class="w" data-q="${id}">${title}<b>${esc(text)}</b></div>${x.commentId ? `<span class="pill">${T('Now a comment', '已變成評論')}</span>` : ''}<button class="lnk" data-disc="reopen" data-q="${id}" data-f="${esc(`reopen/${x.question.id}`)}"${usable() ? '' : ' disabled'}>${again}</button></div>`;
+}
+
+function draftsHTML(d: Discussion): string {
+  const left = d.drafts!.filter(x => !removed.has(x.id));
+  const title = (id: string) => d.decisions.find(x => x.question.id === id)?.question.title ?? id;
+  const skipped = d.decisions.filter(x => x.status === 'skipped');
+  return `<p class="dsay">${
+    d.drafts!.length
+      ? T('These are comment drafts. Edit or delete them here. Nothing changes until you add them.', '這是我整理的評論草稿，可以直接改字或刪掉。按下「加入」之前，設計和評論都不會變。')
+      : T('These decisions all match the design as it is. Nothing to change.', '這些決定都和現在的設計一樣，沒有要改的地方。')
+  }</p>${lineHTML(d)}${left
+    .map(x => {
+      const id = esc(x.id);
+      return `<div class="ddraft${fresh(`${d.id}/draft/${x.id}/${x.text}`)}" data-draft-id="${id}">${locHTML(x.targets, `data-draft-id="${id}"`, `loc/draft/${x.id}`)}<textarea data-draft="${id}" data-f="${esc(`draft/${x.id}`)}" rows="2" aria-label="${esc(T('Comment draft', '評論草稿'))}">${esc(edits.get(x.id) ?? x.text)}</textarea><div class="dfrom"><span>${esc(Tf('From: {t}', '來自：{t}', { t: x.decisions.map(title).join(T(', ', '、')) }))}</span><button class="lnk" data-disc="rmdraft" data-draft-id="${id}" data-f="${esc(`rm/${x.id}`)}">${T('Delete', '刪掉')}</button></div></div>`;
+    })
+    .join('')}${
+    d.noChange.length
+      ? `<div class="sec-h dsec">${T('No change needed', '不用改')} · ${d.noChange.length}</div>${d.noChange
+          .map(n => {
+            const x = d.decisions.find(y => y.question.id === n.decision);
+            return `<div class="dnone">${esc(x ? Tf('{a}: {b}', '{a}：{b}', { a: x.question.title, b: answered(x) }) : n.decision)}<small>${esc(n.reason)}</small></div>`;
+          })
+          .join('')}`
+      : ''
+  }${skipped.length ? `<div class="sec-h dsec">${T('Skipped, still open', '跳過、還沒決定')} · ${skipped.length}</div>${skipped.map(x => `<div class="dnone">${esc(x.question.question)}</div>`).join('')}` : ''}`;
+}
+
+/** The agent's own line: what it said in the last turn. With nothing left to ask, its latest, which closed the discussion. */
+function lineHTML(d: Discussion, closing = false): string {
+  const i = d.said.findLastIndex(x => x.role === 'agent' && x.question === undefined);
+  if (i < 0 || (!closing && (saidFrom === null || i < saidFrom))) return '';
+  return `<div class="dsay${fresh(`${d.id}/said/${i}`)}">${said(d.said[i]!.text)}</div>`;
+}
+
+export function discussHTML(): string {
+  const s = S.disc;
+  if (!s || !S.data) return `<div class="empty-note">${T('Loading…', '讀取中…')}</div>`;
+  if (s.state !== 'ready') return setupHTML(s);
+  const d = s.discussion;
+  if (!d || restart) return startHTML();
+  const open = openOf(d);
+  const done = decided(d);
+  const skipped = d.decisions.filter(x => x.status === 'skipped');
+  const count = (label: string, n: number) => `<span>${label} <b>${n}</b></span>`;
+  let h = `<div class="dstat">${count(T('Decided', '已決定'), done.length)}${count(T('Open', '待決定'), open.length)}${count(T('Skipped', '跳過'), skipped.length)}<span class="sp"></span>${btn('restart', T('Start over', '重新開始'), 'lnk2')}</div>`;
+  if (d.drafts && !back) return h + draftsHTML(d);
+  if (d.scope) h += `<div class="ctxchips dscope"><span class="cchip"><span>📍 ${esc(Tf('Only {w}', '只談 {w}', { w: fullLabel(d.scope) }))}</span></span></div>`;
+  if (note) h += `<p class="dsay dnote">${esc(note)}</p>`;
+  if (open.length && usable() && Math.max(...open.map(x => x.version)) < S.data.version)
+    h += `<p class="dsay">${T(`The design is now v${S.data.version}. I will read it again before the next round.`, `設計已經變成 v${S.data.version}，下一輪我會重新讀過再問。`)}</p>`;
+  h += lineHTML(d, !open.length && !s.busy) + errorHTML();
+  const last = d.said.at(-1);
+  const onCard = last?.role === 'captain' && open.some(x => x.question.id === last.question);
+  if (s.busy && !usable() && !onCard) h += working(s.live);
+  const list = done.length
+    ? `<details class="ddl"${(listOpen ?? !open.length) ? ' open' : ''}><summary data-disc="list" data-f="list">${T('Decided', '已決定的事')} · ${done.length}</summary>${done.map(x => rowHTML(x, answered(x), T('Reopen', '翻案'))).join('')}</details>`
+    : '';
+  h += list + open.map(x => questionHTML(d, x)).join('');
+  if (skipped.length) h += `<div class="sec-h">${T('Skipped, still open', '跳過、還沒決定')}</div>${skipped.map(x => rowHTML(x, x.question.question, T('Discuss now', '現在談'))).join('')}`;
+  return h;
+}
+
+export function discussFootHTML(): string {
+  const s = S.disc;
+  const d = s?.discussion;
+  const quiet = `<span class="dquiet">${T('Discussing only reads the design', '討論只會讀設計，不會改它')}</span>`;
+  if (!s || s.state !== 'ready' || !d || restart) return quiet;
+  if (d.drafts && !back) {
+    const n = kept(d).length;
+    return `${btn('back', T('Back', '回到討論'))}<span class="sp"></span>${btn('confirm', T(`Add comments (${n})`, `加入 ${n} 則評論`), 'btn primary', n && !sending ? '' : 'disabled')}`;
+  }
+  if (!usable()) return `${quiet}<span class="sp"></span>${s.busy ? btn('stop', T('Stop', '停止')) : ''}`;
+  const open = openOf(d);
+  const n = open.filter(answerOf).length;
+  const w = waiting(d);
+  const go = open.length
+    ? btn('send', `${T('Send round', '送出這一輪')} ${n}/${open.length}`, 'btn primary', n ? '' : 'disabled')
+    : s.error
+      ? ''
+      : btn('retry', T('Continue', '繼續'));
+  return `${go}<span class="sp"></span>${btn('draft', `${T('Turn into comments', '整理成評論')}${w ? ` (${w})` : ''}`, `btn${open.length ? '' : ' primary'}`, w ? '' : 'disabled')}`;
+}
+
+let drawn = '';
+
+/** Draws the tab. What is being typed keeps its text, its caret and its place on the screen. */
+export function renderDiscuss(entered: boolean): void {
+  const body = $('#sideBody');
+  // Replacing the field would cut off a Chinese or Japanese word being composed; it is drawn when that ends.
+  if (composing && !entered) return;
+  const html = discussHTML();
+  const foot = discussFootHTML();
+  if (entered || html !== drawn || foot !== $('#discFoot').dataset.html) {
+    const was = document.activeElement as HTMLInputElement | null;
+    const key = was?.closest('.side') ? was.dataset.f : undefined;
+    const caret = key && was!.matches('input,textarea') ? ([was!.selectionStart, was!.selectionEnd] as const) : null;
+    const y = key ? was!.getBoundingClientRect().top : 0;
+    const top = entered ? 0 : body.scrollTop;
+    if (entered || html !== drawn) body.innerHTML = html;
+    $('#discFoot').innerHTML = $('#discFoot').dataset.html = foot;
+    drawn = html;
+    body.scrollTop = top;
+    const now = key ? $<HTMLInputElement>(`.side [data-f="${CSS.escape(key)}"]`) : null;
+    if (now && now !== document.activeElement) {
+      now.focus({ preventScroll: true });
+      if (caret) now.setSelectionRange(...caret);
+    }
+    if (now && caret) {
+      const moved = now.getBoundingClientRect().top - y;
+      if (phone()) window.scrollBy(0, moved);
+      else body.scrollTop += moved;
+    }
+  }
+}
+
+/** A field changed: its card and the buttons follow, and the field itself is left alone. */
+function typed(e: Event): void {
+  const t = e.target as HTMLInputElement;
+  const id = t.dataset.own;
+  if (id !== undefined) {
+    const own = !!t.value.trim();
+    Object.assign(my(id), { own: t.value, byHand: own, skip: false });
+    const box = t.closest('.dq')!;
+    if (own) $$('.dopt[role]', box).forEach(x => x.setAttribute('aria-checked', 'false'));
+    const on = !!answerOf(disc()!.decisions.find(x => x.question.id === id)!);
+    t.closest('.dopt')!.classList.toggle('on', own);
+    box.classList.toggle('done', on);
+    box.classList.remove('skip');
+  } else if (t.dataset.askAbout !== undefined) my(t.dataset.askAbout).ask = t.value;
+  else if (t.dataset.draft !== undefined) edits.set(t.dataset.draft, t.value);
+  else return;
+  const foot = $('#discFoot');
+  foot.innerHTML = foot.dataset.html = discussFootHTML();
+}
+
+/** What an element of the tab is about: an option, else its question, decision or draft. */
+function about(el: Element | null): string[] | null {
+  const box = el?.closest<HTMLElement>('[data-q],[data-draft-id]');
+  const d = disc();
+  if (!box || !d) return null;
+  if (box.dataset.draftId) return d.drafts?.find(x => x.id === box.dataset.draftId)?.targets ?? null;
+  const q = d.decisions.find(x => x.question.id === box.dataset.q)?.question;
+  const o = q?.options.find(x => x.key === el!.closest<HTMLElement>('[data-o]')?.dataset.o);
+  return o?.targets.length ? o.targets : (q?.targets ?? null);
+}
+
+export function initDiscuss(): void {
+  const side = $('.side');
+  const body = $('#sideBody');
+  side.addEventListener('click', e => {
+    const t = e.target as Element;
+    const own = t.closest('.dopt.own')?.querySelector<HTMLInputElement>('[data-own]');
+    // A typed answer is chosen again by clicking it.
+    if (own?.value.trim() && !my(own.dataset.own!).byHand) return typed({ target: own } as unknown as Event);
+    const b = t.closest<HTMLButtonElement>('[data-disc]');
+    if (b && !b.disabled) click(b);
+  });
+  body.addEventListener('input', typed);
+  body.addEventListener('compositionstart', () => (composing = true));
+  body.addEventListener('compositionend', () => {
+    composing = false;
+    setTimeout(() => UI.side === 'discuss' && !composing && renderSide());
+  });
+  body.addEventListener('keydown', e => {
+    const id = (e.target as HTMLElement).dataset.askAbout;
+    if (id === undefined || e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    void ask(id);
+  });
+  const point = (targets: string[] | null) => {
+    if (UI.side !== 'discuss' || JSON.stringify(targets) === JSON.stringify(hover)) return;
+    hover = targets;
+    lightDiscuss();
+  };
+  body.addEventListener('mouseover', e => point(about(e.target as Element)));
+  body.addEventListener('focusin', e => point(about(e.target as Element)));
+  body.addEventListener('mouseleave', () => point(null));
+  body.addEventListener('focusout', () => point(null));
+}

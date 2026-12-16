@@ -119,7 +119,7 @@ function jumpList(items: ChatChange[]): string {
 }
 
 /** The reply as HTML: `code` spans, and targets that resolve as links to the element. */
-function replyHTML(text: string, links: string[]): string {
+export function replyHTML(text: string, links: string[]): string {
   const known = new Set(links);
   const re = /`([^`\n]+)`|(?<![\w-])((?:prose|flow|sequence|erd|openapi|scenario):[\w-]+#[\w.@:>-]+)/g;
   // Agents write a little Markdown: **bold** reads as bold, not as asterisks.

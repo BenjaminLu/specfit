@@ -57,19 +57,21 @@ An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfi
 
    ![The sequence view: a message that calls an endpoint the API view lacks is red, and the chat panel offers questions to start with](docs/images/sequence.webp)
 
-2. **Circle it.** Press `C`, click an element or drag across a region, and write one sentence. The comment is saved in `design.md`, next to what it is about.
+2. **Talk it through.** Press `D` when you do not know yet what should change. The agent reads the design and asks about what it leaves open, a few questions at a time, each with what that part does today and the elements lit up in the diagram. Pick an option, write your own answer, skip, or ask something back first. When you are done, "Turn into comments" drafts a comment for each decision that changes the design; edit or delete them, and add the rest. Nothing in `design.md` changes before that. It uses the Claude Code login already on your machine and needs no API key. The first time, it asks to install the Claude Agent SDK (about 68 MB) in your designs folder.
+
+3. **Circle it.** Press `C`, click an element or drag across a region, and write one sentence. The comment is saved in `design.md`, next to what it is about.
 
    ![Comment mode: a message in the sequence diagram is selected, with a note being written under it; the numbered dot is a comment already left](docs/images/comment.webp)
 
-3. **Apply it.** Press `⇧A`. The agent works through the open comments in one round, and the views follow its working copy live while it edits. When it is done the diagrams show what is new in green and what changed in amber, and the side panel lists the changes under the comment that caused them. If the agent breaks a rule (renames an id, drops a comment it did not answer, breaks a block), the round is refused and `design.md` stays as it was.
+4. **Apply it.** Press `⇧A`. The agent works through the open comments in one round, and the views follow its working copy live while it edits. When it is done the diagrams show what is new in green and what changed in amber, and the side panel lists the changes under the comment that caused them. If the agent breaks a rule (renames an id, drops a comment it did not answer, breaks a block), the round is refused and `design.md` stays as it was.
 
    ![After an apply round: the changed message in the sequence diagram is amber, and the side panel lists each comment with what it changed](docs/images/changes.webp)
 
-4. **Or just say it.** Press `A` to open the chat beside the diagrams. The element you selected goes along, so "add a retry here" is enough. A question gets an answer and leaves the design alone; a change becomes a new version, shown the same way as an apply round. The chat has a model picker: Opus (the default), Sonnet, Haiku, or Codex. In the measured apply rounds Sonnet was the quickest at the median: Sonnet 24.4 s, Haiku 31.8 s, Opus 32.5 s ([measurements](docs/measurements)).
+5. **Or just say it.** Press `A` to open the chat beside the diagrams. The element you selected goes along, so "add a retry here" is enough. A question gets an answer and leaves the design alone; a change becomes a new version, shown the same way as an apply round. The chat has a model picker: Opus (the default), Sonnet, Haiku, or Codex. In the measured apply rounds Sonnet was the quickest at the median: Sonnet 24.4 s, Haiku 31.8 s, Opus 32.5 s ([measurements](docs/measurements)).
 
    ![The chat answering a question about the selected message; the element names in the answer link to the elements](docs/images/chat.webp)
 
-5. **Undo.** Every change is a version: a comment, an apply round, a chat edit, a hand edit of the file. `Z` undoes, `⇧Z` redoes, and the history rail opens any earlier version to look at.
+6. **Undo.** Every change is a version: a comment, an apply round, a chat edit, a hand edit of the file. `Z` undoes, `⇧Z` redoes, and the history rail opens any earlier version to look at.
 
 `E` opens the exports, `?` lists every key, `Esc` backs out of anything. The page follows your system's light or dark theme; the buttons at the top right switch it.
 
@@ -133,10 +135,12 @@ Specfit writes only in your designs folder: `~/Specfit`, `$SPECFIT_HOME`, or wit
 | `<home>/specfit.json` | Agent settings for every design; you write this one | your choice |
 | `<home>/<name>/.local.json` | The repos and branches this design is linked to, on this machine only; never exported | ignored |
 | `<home>/<name>/.chat/` | The chat, which stays on your machine | ignored |
+| `<home>/<name>/.discuss/` | The discussions, which stay on your machine | ignored |
 | `<home>/<name>/.round.lock` | Held while a round runs | ignored |
 | `<home>/<name>/.server.lock` | Held while Specfit has the design open, with its address | ignored |
 | `<home>/<name>/.apply/` | The agent's working folder during a round: removed when the round ends; may survive a forced kill | ignored |
-| `<home>/.gitignore` | Only when `<home>` is inside a git work tree: written when a design is opened, with `*/.chat/`, `*/.round.lock`, `*/.apply/`, `*/.server.lock`, `*/.*.lock.*` and `*/.local.json` | yes |
+| `<home>/.gitignore` | Only when `<home>` is inside a git work tree: written when a design is opened, with `*/.chat/`, `*/.round.lock`, `*/.apply/`, `*/.server.lock`, `*/.*.lock.*`, `*/.local.json` and `*/.discuss/` | yes |
+| `~/Specfit/.specfit/sdk/` (or under `$SPECFIT_HOME`) | The Claude Agent SDK, once you let Discuss install it | ignored |
 
 The language and theme you pick on the page are kept in your browser (`sf-lang`, `sf-theme`), not in a file.
 

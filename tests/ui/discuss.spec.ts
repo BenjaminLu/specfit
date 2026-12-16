@@ -1,0 +1,341 @@
+// The Discuss tab: the agent asks, the person decides, the decisions become comments.
+// The agent is tests/ui/discuss-agent.ts; the real Claude Code never runs here.
+// Run: bunx playwright test tests/ui/discuss.spec.ts
+import type { Page } from '@playwright/test';
+import { el, expect, open, test, useFake, type App } from './app.ts';
+
+const M4 = 'sequence:booking#m4';
+const body = (page: Page) => page.locator('#sideBody');
+const foot = (page: Page) => page.locator('#discFoot');
+const card = (page: Page, id: string) => page.locator(`.dq[data-q="${id}"]`);
+const pick = (page: Page, q: string, o: string) => card(page, q).locator(`.dopt[data-o="${o}"]`).click();
+const own = (page: Page, q: string) => card(page, q).locator('.dopt.own input');
+const lit = (page: Page, target: string) => expect(page.locator(`.pane.show [data-eid="${target}"].lit`).first()).toBeVisible();
+const stat = (page: Page) => page.locator('.dstat');
+const state = async (app: App) => (await (await fetch(`${app.url}api/discuss`)).json()) as { busy: boolean; discussion: { round: number; decisions: { status: string }[] } };
+
+async function start(page: Page, app: App) {
+  await open(page, app, 'flow');
+  await page.keyboard.press('d');
+  await page.getByRole('button', { name: '談整份設計' }).click();
+  await expect(page.locator('.dq')).toHaveCount(3);
+}
+/** Picks for the first round, sent; `mail` brings up the question that depends on it. */
+async function firstRound(page: Page) {
+  await pick(page, 'race', 'tx');
+  await pick(page, 'dup', 'uniq');
+  await pick(page, 'mail', 'mail');
+  await foot(page).getByRole('button', { name: '送出這一輪 3/3' }).click();
+  await expect(card(page, 'fail')).toBeVisible();
+}
+async function toTheEnd(page: Page) {
+  await firstRound(page);
+  await pick(page, 'fail', 'retry');
+  await foot(page).getByRole('button', { name: '送出這一輪 1/1' }).click();
+  await expect(body(page)).toContainText('會影響這份設計的事都談完了。');
+}
+
+test('D opens the tab; a start asks, and lights up what the first question is about', async ({ page, app }) => {
+  const before = app.md();
+  await open(page, app, 'flow');
+  await expect(page.locator('.tab.active')).toHaveText('對話');
+  await page.keyboard.press('d');
+  await expect(page.locator('.tab.active')).toHaveText('討論');
+  await expect(body(page)).toContainText('不需要 API key');
+  await page.getByRole('button', { name: '談整份設計' }).click();
+  await expect(page.locator('.vbtn.active')).toHaveAttribute('data-view', 'seq');
+  await lit(page, M4);
+  // the part is explained before the question, and the recommended option is first
+  const c = card(page, 'race');
+  expect((await c.locator('.dwhy').boundingBox())!.y).toBeLessThan((await c.locator('.dq-t').boundingBox())!.y);
+  await expect(c.locator('.dopt').first()).toContainText('建議');
+  // an option lights up what it would touch, and the view stays
+  await c.locator('.dopt[data-o="tx"]').hover();
+  await lit(page, 'sequence:booking#m5');
+  await c.locator('.dopt[data-o="over"]').focus();
+  await expect(page.locator('.pane.show .lit')).toHaveCount(0);
+  await expect(page.locator('.vbtn.active')).toHaveAttribute('data-view', 'seq');
+  // another question: its view
+  await card(page, 'dup').locator('.dloc').click();
+  await expect(page.locator('.vbtn.active')).toHaveAttribute('data-view', 'er');
+  await page.mouse.move(700, 5);
+  await lit(page, 'erd:core#bookings');
+  await page.locator('.tab[data-tab="chat"]').click();
+  await expect(page.locator('.lit')).toHaveCount(0);
+  expect(app.md()).toBe(before);
+  expect(app.errors).toEqual([]);
+});
+
+test('pick one, type one, skip one: the round is sent, and the counts follow', async ({ page, app }) => {
+  await start(page, app);
+  await expect(stat(page)).toContainText('待決定 3');
+  await expect(foot(page).getByRole('button', { name: /送出這一輪/ })).toBeDisabled();
+  await pick(page, 'race', 'tx');
+  await own(page, 'dup').fill('用電話擋');
+  await card(page, 'mail').getByRole('button', { name: '先跳過' }).click();
+  await foot(page).getByRole('button', { name: '送出這一輪 3/3' }).click();
+  await expect(stat(page)).toContainText('已決定 2');
+  await expect(stat(page)).toContainText('跳過 1');
+  await expect(body(page)).toContainText('用電話擋');
+  await body(page).getByRole('button', { name: '現在談' }).click();
+  await expect(card(page, 'mail')).toBeVisible();
+  expect(app.errors).toEqual([]);
+});
+
+test.describe(() => {
+  test.use({ discuss: 'thinking' });
+  test('asking about a question first: the answer is on that card, nothing is decided, the rest is kept', async ({ page, app }) => {
+    await start(page, app);
+    await pick(page, 'race', 'tx');
+    await card(page, 'dup').getByRole('button', { name: '我想先問…' }).click();
+    const q = card(page, 'dup').locator('.dask input');
+    await expect(q).toBeFocused();
+    await q.fill('什麼是 <b>唯一</b>？');
+    await q.press('Enter');
+    await expect(card(page, 'dup').locator('.dans')).toContainText('你問：什麼是 <b>唯一</b>？');
+    await expect(card(page, 'dup').locator('.dans')).toBeInViewport();
+    // the other cards can be filled in meanwhile; sending waits
+    await own(page, 'mail').fill('寄簡訊');
+    await expect(foot(page).getByRole('button', { name: /送出這一輪/ })).toHaveCount(0);
+    await expect(card(page, 'dup').locator('.dans')).toContainText('沒有任何唯一限制');
+    await expect(stat(page)).toContainText('待決定 3');
+    await expect(own(page, 'mail')).toHaveValue('寄簡訊');
+    await expect(own(page, 'mail')).toBeFocused();
+    await expect(foot(page).getByRole('button', { name: '送出這一輪 2/3' })).toBeEnabled();
+    expect(app.errors).toEqual([]);
+  });
+});
+
+test('reopening a decision opens the one that depended on it, and a line names it', async ({ page, app }) => {
+  await start(page, app);
+  await toTheEnd(page);
+  const mail = body(page).locator('.ddec', { hasText: '寄一封確認信' });
+  await mail.getByRole('button', { name: '翻案' }).click();
+  await expect(card(page, 'mail')).toBeVisible();
+  await expect(card(page, 'fail')).toBeVisible();
+  await expect(page.locator('.dnote')).toContainText('確認信寄失敗');
+  await expect(page.locator('.dnote')).not.toContainText('草稿');
+  await expect(body(page)).not.toContainText('都談完了');
+  await expect(stat(page)).toContainText('已決定 2');
+});
+
+test('drafts: edit one, delete the rest, add: the comments are there, and ⇧A applies them', async ({ page, app }) => {
+  useFake(app, 'two');
+  const before = app.md();
+  await start(page, app);
+  await toTheEnd(page);
+  await foot(page).getByRole('button', { name: '整理成評論 (4)' }).click();
+  await expect(page.locator('.ddraft')).toHaveCount(4);
+  expect(app.md()).toBe(before);
+  await page.locator('.ddraft textarea').first().fill('鎖住名額再寫入');
+  await page.locator('.ddraft').nth(3).getByRole('button', { name: '刪掉' }).click();
+  await page.locator('.ddraft').nth(2).getByRole('button', { name: '刪掉' }).click();
+  await expect(page.locator('.ddraft')).toHaveCount(2);
+  await expect(page.locator('.ddraft textarea').first()).toHaveValue('鎖住名額再寫入');
+  await foot(page).getByRole('button', { name: '加入 2 則評論' }).click();
+  await expect(page.locator('.tab.active')).toContainText('評論');
+  await expect(page.locator('#sideBody .card')).toHaveCount(2);
+  await expect(body(page)).toContainText('鎖住名額再寫入');
+  // the deleted ones are still decisions, and the others say they are comments
+  await page.keyboard.press('d');
+  await expect(page.locator('.dsay')).toContainText('都談完了');
+  await expect(body(page).locator('.ddec .pill')).toHaveCount(2);
+  await expect(foot(page).getByRole('button', { name: '整理成評論 (2)' })).toBeEnabled();
+  await page.keyboard.press('Shift+A');
+  // the fake agent changes what the two comments point at
+  await expect(page.locator('#tcComments')).toHaveText('0', { timeout: 20_000 });
+  expect(app.md()).toContain('(seats checked)');
+  expect(app.md()).not.toContain('status=open');
+  // the discussion stays in front of the person
+  await expect(page.locator('.tab.active')).toHaveText('討論');
+});
+
+test('back from the drafts, reopening a decision says once that they are dropped', async ({ page, app }) => {
+  await start(page, app);
+  await toTheEnd(page);
+  await foot(page).getByRole('button', { name: /整理成評論/ }).click();
+  await expect(page.locator('.ddraft')).toHaveCount(4);
+  await foot(page).getByRole('button', { name: '回到討論' }).click();
+  await body(page).locator('.ddec', { hasText: '擋，每堂課' }).getByRole('button', { name: '翻案' }).click();
+  await expect(page.locator('.dnote')).toContainText('草稿');
+  await pick(page, 'dup', 'multi');
+  await foot(page).getByRole('button', { name: /送出這一輪/ }).click();
+  await expect(body(page)).toContainText('都談完了');
+  await expect(page.locator('.dnote')).toHaveCount(0);
+  // a decision the design already satisfies is listed with the reason
+  await foot(page).getByRole('button', { name: /整理成評論/ }).click();
+  await expect(body(page)).toContainText('現在的設計就沒有擋重複');
+});
+
+test('a decision that is a comment can be reopened: the comment stays, and a line says so', async ({ page, app }) => {
+  await start(page, app);
+  await toTheEnd(page);
+  await foot(page).getByRole('button', { name: /整理成評論/ }).click();
+  await foot(page).getByRole('button', { name: /加入 4 則/ }).click();
+  await expect(page.locator('#sideBody .card')).toHaveCount(4);
+  // The route still refuses this; the reply is the one it will give.
+  await page.route('**/api/discuss/reopen', async route => {
+    const s = await (await fetch(`${app.url}api/discuss`)).json();
+    const d = s.discussion.decisions.find((x: { question: { id: string } }) => x.question.id === route.request().postDataJSON().id);
+    Object.assign(d, { status: 'open', answer: null });
+    delete d.commentId;
+    await route.fulfill({ status: 202, json: s });
+  });
+  await page.keyboard.press('d');
+  const row = body(page).locator('.ddec', { hasText: '擋，每堂課' });
+  await expect(row).toContainText('已變成評論');
+  await row.getByRole('button', { name: '翻案' }).click();
+  await expect(card(page, 'dup')).toBeVisible();
+  await expect(page.locator('.dnote')).toContainText('原本的評論還在設計裡');
+  await expect(page.locator('#tcComments')).toHaveText('4');
+});
+
+test.describe(() => {
+  test.use({ discuss: 'slow' });
+  test('a typed answer, the focus and the scroll survive updates; the cards work before the turn ends', async ({ page, app }) => {
+    await page.setViewportSize({ width: 1440, height: 640 });
+    await start(page, app);
+    await own(page, 'dup').fill('打到一半');
+    await own(page, 'dup').evaluate((i: HTMLInputElement) => i.setSelectionRange(1, 3));
+    await body(page).evaluate(b => (b.scrollTop = 260));
+    const top = await body(page).evaluate(b => b.scrollTop);
+    const seen = page.waitForResponse(r => r.url().endsWith('/api/doc'));
+    app.write(app.md().replace('不必再傳訊息來回確認', '不必來回確認'));
+    await seen;
+    await expect(page.locator('#sideBody .dsay')).toContainText('設計已經變成');
+    await expect(own(page, 'dup')).toHaveValue('打到一半');
+    await expect(own(page, 'dup')).toBeFocused();
+    expect(await own(page, 'dup').evaluate((i: HTMLInputElement) => [i.selectionStart, i.selectionEnd])).toEqual([1, 3]);
+    expect(Math.abs((await body(page).evaluate(b => b.scrollTop)) - top)).toBeLessThan(60);
+    expect((await state(app)).busy).toBe(true);
+    await foot(page).getByRole('button', { name: '送出這一輪 1/3' }).click();
+    await expect(stat(page)).toContainText('已決定 1');
+    await expect(foot(page).getByRole('button', { name: /送出這一輪 0\/2/ })).toBeVisible({ timeout: 8000 });
+  });
+});
+
+test.describe(() => {
+  test.use({ discuss: 'thinking' });
+  test('a round that arrives does not move the view from what the person went to look at', async ({ page, app }) => {
+    await open(page, app, 'flow');
+    await page.keyboard.press('d');
+    await page.getByRole('button', { name: '談整份設計' }).click();
+    await expect(body(page)).toContainText('agent 在想');
+    await page.keyboard.press('5');
+    await expect(page.locator('.dq')).toHaveCount(3);
+    await page.waitForTimeout(500);
+    await expect(page.locator('.vbtn.active')).toHaveAttribute('data-view', 'api');
+  });
+});
+
+test.describe(() => {
+  test.use({ discuss: 'absent' });
+  test('absent: what is installed, its size, one button', async ({ page, app }) => {
+    await open(page, app);
+    await page.keyboard.press('d');
+    await expect(body(page)).toContainText('Claude Agent SDK');
+    await expect(body(page)).toContainText('68 MB');
+    await expect(body(page).getByRole('button')).toHaveCount(1);
+    await body(page).getByRole('button', { name: '安裝' }).click();
+    await expect(body(page)).toContainText('bun add v1.3');
+    await expect(page.getByRole('button', { name: '談整份設計' })).toBeVisible();
+  });
+});
+
+test.describe(() => {
+  test.use({ discuss: 'noCli' });
+  test('no claude: how to install it and log in', async ({ page, app }) => {
+    await open(page, app);
+    await page.keyboard.press('d');
+    await expect(body(page)).toContainText('https://claude.ai/install.sh');
+    await expect(body(page)).toContainText('/login');
+  });
+});
+
+test.describe(() => {
+  test.use({ discuss: 'text' });
+  test('a turn of text alone: the text, escaped, with Continue and Turn into comments', async ({ page, app }) => {
+    await open(page, app);
+    await page.keyboard.press('d');
+    await page.getByRole('button', { name: '談整份設計' }).click();
+    await expect(page.locator('.dsay')).toContainText('先說明：這份設計 <img src=x onerror=alert(1)> 很小。');
+    await expect(foot(page).getByRole('button', { name: '整理成評論' })).toBeDisabled();
+    await foot(page).getByRole('button', { name: '繼續' }).click();
+    await expect(page.locator('.dq')).toHaveCount(3);
+    await expect(page.locator('.dsay')).toHaveCount(0);
+  });
+});
+
+test.describe(() => {
+  test.use({ discuss: 'login' });
+  test('a failed turn says what to do, also after a reload, and can be tried again', async ({ page, app }) => {
+    await open(page, app);
+    await page.keyboard.press('d');
+    await page.getByRole('button', { name: '談整份設計' }).click();
+    await expect(body(page)).toContainText('沒有登入');
+    await page.reload();
+    await expect(page.locator('.pane.show .content')).not.toBeEmpty();
+    await page.keyboard.press('d');
+    await expect(body(page)).toContainText('claude, then /login');
+    await body(page).getByRole('button', { name: '再試一次' }).click();
+    await expect(page.locator('.dq')).toHaveCount(3);
+  });
+});
+
+test.describe(() => {
+  test.use({ discuss: 'hang' });
+  test('a turn can be stopped', async ({ page, app }) => {
+    await open(page, app);
+    await page.keyboard.press('d');
+    await page.getByRole('button', { name: '談整份設計' }).click();
+    await foot(page).getByRole('button', { name: '停止' }).click();
+    await body(page).getByRole('button', { name: '繼續' }).click();
+    await expect(page.locator('.dq')).toHaveCount(3);
+  });
+});
+
+test('a selected element can be discussed alone', async ({ page, app }) => {
+  await open(page, app);
+  await page.keyboard.press('d');
+  await el(page, M4).locator('text.lbl').click();
+  await body(page).getByRole('button', { name: /只談我選的地方/ }).click();
+  await expect(body(page)).toContainText('只談 Sequence');
+});
+
+test('a question about an element that was deleted says so instead of linking', async ({ page, app }) => {
+  await start(page, app);
+  app.write(app.md().replace(/ {2}%% @id m4\n.*\n.*\n/, ''));
+  await expect(card(page, 'race')).toContainText('設計裡已經沒有了');
+  await expect(card(page, 'race').locator('button.dloc')).toHaveCount(0);
+  await expect(card(page, 'dup').locator('button.dloc')).toHaveCount(1);
+  await expect(card(page, 'dup')).not.toContainText('設計裡已經沒有了');
+});
+
+test.describe(() => {
+  test.use({ lang: 'en', locale: 'en-US' });
+  test('390 px: nothing scrolls sideways, and all four tabs can be reached', async ({ page, app }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, app);
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    for (const name of ['Chat', 'Comments', 'This round', 'Discuss']) {
+      const tab = page.locator('.tab', { hasText: name });
+      await tab.click();
+      await expect(tab).toHaveClass(/active/);
+      const b = (await tab.boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width).toBeLessThanOrEqual(390);
+      await fits();
+    }
+    await page.getByRole('button', { name: 'Discuss the whole design' }).click();
+    await expect(page.locator('.dq')).toHaveCount(3);
+    await fits();
+    for (const q of ['race', 'dup', 'mail']) await card(page, q).locator('.dopt').first().click();
+    await foot(page).getByRole('button', { name: 'Send round 3/3' }).click();
+    await expect(card(page, 'fail')).toBeVisible();
+    await foot(page).getByRole('button', { name: /Turn into comments/ }).click();
+    await expect(page.locator('.ddraft')).toHaveCount(3);
+    await fits();
+    // no Chinese from the page itself
+    expect(await page.locator('.side .tabs').innerText()).not.toMatch(/[一-鿿]/);
+  });
+});
