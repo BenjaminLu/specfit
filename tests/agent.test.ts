@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyRound, defaultConfig, loadConfig, unrestricted, type AgentConfig } from '../src/agent.ts';
+import { applyRound, confined, defaultConfig, loadConfig, unrestricted, type AgentConfig } from '../src/agent.ts';
 import { DesignStore } from '../src/store.ts';
 
 const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
@@ -422,6 +422,77 @@ describe('applyRound', () => {
     if (r.ok) return;
     expect(r.reason).toBe('contract');
     expect(r.detail).toContain('stray.txt');
+  });
+
+  // The claude shim (tests/bin/claude) runs the fake under the name `claude`, so the round takes it for a confined Claude.
+  const shim = join(import.meta.dir, 'bin', 'claude');
+  const claudeCfg = (restricted = true): AgentConfig => ({ agent: { command: [shim, '-p', ...(restricted ? ['--restricted'] : [])], loginHint: 'fake login' }, lang: 'en' });
+  const gitRepo = () => {
+    spawnSync('git', ['init', '-q', root]);
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src', 'app.ts'), 'export {}\n');
+    spawnSync('git', ['-C', root, 'add', 'src']);
+    spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'init']);
+  };
+
+  test('#1 the captain saves a repo file during a round of a confined Claude → committed, with the file listed', async () => {
+    gitRepo();
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const v0 = s.read().version;
+    process.env.FAKE_AGENT = 'comment-meanwhile';
+    process.env.FAKE_WAIT = '600';
+    const p = applyRound(s, claudeCfg(), { timeoutMs: 10_000 });
+    await Bun.sleep(250);
+    writeFileSync(join(root, 'src', 'app.ts'), 'export const captain = 1;\n');
+    const r = await p;
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(r.version).toBe(v0 + 1);
+    expect(r.outside).toEqual(['src/app.ts']);
+    expect(md()).toContain('POST /bookings (seats checked)');
+  });
+
+  test('#1 other designs\' dirs and git-ignored files are not listed; design/ itself is', async () => {
+    gitRepo();
+    writeFileSync(join(root, '.gitignore'), 'build/\n');
+    mkdirSync(join(root, 'design', 'other'), { recursive: true });
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    process.env.FAKE_AGENT = 'comment-meanwhile';
+    process.env.FAKE_WAIT = '600';
+    const p = applyRound(s, claudeCfg(), { timeoutMs: 10_000 });
+    await Bun.sleep(250);
+    mkdirSync(join(root, 'build'));
+    writeFileSync(join(root, 'build', 'out.js'), 'x\n');
+    writeFileSync(join(root, 'design', 'other', 'design.md'), '# other\n');
+    writeFileSync(join(root, 'design', 'specfit.json'), '{}\n');
+    const r = await p;
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(r.outside).toEqual(['design/specfit.json']);
+  });
+
+  test('#1 the same write with an unconfined command (no --restricted, or not claude/codex) still fails the round', async () => {
+    gitRepo();
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    process.env.FAKE_AGENT = 'outside';
+    const r = await applyRound(s, claudeCfg(false), { timeoutMs: 10_000 });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('contract');
+    expect(r.detail).toContain('design/stray.txt');
+  });
+
+  test('confined(): Claude with --restricted, Codex in workspace-write or read-only; nothing that lifts it', () => {
+    const c = (command: string[], extraArgs?: string[]): AgentConfig => ({ agent: { command, loginHint: '', ...(extraArgs ? { extraArgs } : {}) }, lang: 'en' });
+    expect(confined(defaultConfig('claude'))).toBe(true);
+    expect(confined(defaultConfig('codex'))).toBe(true);
+    expect(confined(c(['claude', '-p']))).toBe(false);
+    expect(confined(c(['claude', '-p', '--restricted', '--dangerously-skip-permissions']))).toBe(false);
+    expect(confined(c(['codex', 'exec']))).toBe(false);
+    expect(confined(c(['codex', 'exec', '--sandbox', 'danger-full-access']))).toBe(false);
+    expect(confined(c(['codex', 'exec', '-s', 'read-only']))).toBe(true);
+    expect(confined(c([process.execPath, fake]))).toBe(false);
   });
 
   test('no open comments → ok, nothing run, version unchanged', async () => {

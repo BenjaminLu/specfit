@@ -42,7 +42,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { Server as BunServer } from 'bun';
-import { applyRound, cliName, defaultConfig, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, type AgentConfig, type ApplyResult } from './agent.ts';
+import { applyRound, cliName, outsideWarning, defaultConfig, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, type AgentConfig, type ApplyResult } from './agent.ts';
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { groupChanges } from './export/changes.ts';
@@ -397,6 +397,10 @@ export function startServer(opts: { root: string; name: string; port?: number })
     }
     broadcast(event, data);
   };
+  /** Repo files that changed during a round with a confined agent: said in the terminal; the page says it in a strip. */
+  const warnOutside = (paths: string[]) => {
+    if (paths.length) console.error(`specfit: ${outsideWarning(dir, paths)}`);
+  };
   const trimLine = (l: string) => (l.length > MAX_LINE ? `${l.slice(0, MAX_LINE)}…` : l);
   /** A log write that fails is said on stderr; it never fails the round. */
   const log = (conversation: string, line: ChatLine) => {
@@ -441,6 +445,7 @@ export function startServer(opts: { root: string; name: string; port?: number })
     })
       .then((res: ApplyResult) => {
         if (res.ok) {
+          warnOutside(res.outside);
           end('apply:done', res, res);
         } else {
           end('apply:error', { reason: res.reason, detail: res.detail, loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), timing: res.timing }, res);
@@ -488,7 +493,10 @@ export function startServer(opts: { root: string; name: string; port?: number })
       },
     })
       .then(res => {
-        if (res.ok) endRound(r, 'chat:done', { line: res.line, version: res.version, diff: res.diff, links: res.links, timing: res.timing });
+        if (res.ok) {
+          warnOutside(res.outside);
+          endRound(r, 'chat:done', { line: res.line, version: res.version, diff: res.diff, links: res.links, outside: res.outside, timing: res.timing });
+        }
         else endRound(r, 'chat:error', { reason: res.reason, detail: res.detail, line: res.line ?? null, ...fail });
       })
       .catch((e: unknown) => {
@@ -541,7 +549,10 @@ export function startServer(opts: { root: string; name: string; port?: number })
       },
     })
       .then(res => {
-        if (res.ok) endRound(r, 'import:done', { file: res.source, version: res.version, pending: res.pending, blocks: res.blocks, errors: res.errors, timing: res.timing });
+        if (res.ok) {
+          warnOutside(res.outside);
+          endRound(r, 'import:done', { file: res.source, version: res.version, pending: res.pending, blocks: res.blocks, errors: res.errors, outside: res.outside, timing: res.timing });
+        }
         else endRound(r, 'import:error', { reason: res.reason, detail: res.detail, version: res.version, ...fail });
       })
       .catch((e: unknown) => {

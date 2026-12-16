@@ -12,6 +12,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
+import { outsideWarning } from '../src/agent.ts';
 import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { DEFAULT_PORT, isDesignName, startServer } from '../src/server.ts';
@@ -115,6 +116,7 @@ async function importCommand(argv: string[]): Promise<never> {
   }
   console.log(`${where} v${res.version}: ${res.blocks.length} blocks, ${res.pending} 待確認 to confirm, in ${secs} s.`);
   for (const e of res.errors) console.log(`  a block does not parse: ${e}`);
+  if (res.outside.length) console.error(`specfit: ${outsideWarning(prep.dir, res.outside)}`);
   console.log(`Open it with: specfit ${prep.name}`);
   process.exit(0);
 }

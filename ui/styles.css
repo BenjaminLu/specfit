@@ -205,6 +205,7 @@ kbd{font:500 10px/1 var(--mono);padding:2px 5px;border-radius:5px;border:1px sol
 .apply-msg .detail{display:block;font:11.5px/1.5 var(--mono);color:var(--fg-2);margin-top:3px;word-break:break-word}
 .apply-msg code,.agent-warn code{font:12px var(--mono);background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:0 5px}
 .agent-warn{border-radius:14px;padding:8px 16px;background:var(--amber-bg);color:var(--amber-ink);line-height:1.5}
+.round-warn{align-items:flex-start;padding:8px 8px 8px 16px;word-break:break-word}
 .preview-banner b{font:600 13px var(--mono)}
 .coach{background:var(--surface);border:1px solid var(--line);box-shadow:var(--edge),0 1px 2px #00000008}
 .coach .step{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}

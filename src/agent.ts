@@ -219,6 +219,23 @@ export const cliName = (command: string[]) => basename(command.find((w, i) => !(
 /** A Claude command without `--restricted` can read and edit past the round's working dir. */
 export const unrestricted = (cfg: AgentConfig) => cliName(cfg.agent.command) === 'claude' && ![...cfg.agent.command, ...(cfg.agent.extraArgs ?? [])].includes('--restricted');
 
+/**
+ * Whether the agent's own sandbox keeps its writes in the round's working dir: Claude
+ * with `--restricted`, or Codex in a `workspace-write` or `read-only` sandbox, and no
+ * flag that lifts either. Then a change past the design dir during a round is not the
+ * agent's to blame: the captain saving code meanwhile, a build, a formatter. The round
+ * is committed and the change is reported. Any other command fails the round on it.
+ */
+export function confined(cfg: AgentConfig): boolean {
+  const all = [...cfg.agent.command, ...(cfg.agent.extraArgs ?? []), ...modelArgs(cfg.agent)];
+  if (unsafeArg(all)) return false;
+  const cli = cliName(cfg.agent.command);
+  if (cli === 'claude') return !unrestricted(cfg);
+  if (cli !== 'codex') return false;
+  const sandbox = flagValues(all, ['--sandbox', '-s']);
+  return sandbox.length > 0 && sandbox.every(v => v === 'workspace-write' || v === 'read-only');
+}
+
 /** `--flag value…` or `--flag=value`: the values a flag takes, up to the next flag. */
 function flagValues(args: string[], names: string[]): string[] {
   const out: string[] = [];
@@ -477,6 +494,8 @@ export type ApplyResult = (
       collateral: string[];
       /** Blocks the agent left unparseable: kept, and reported here. */
       errors: string[];
+      /** Repo files outside the design dir that changed during the round (a confined agent only; see confined()). */
+      outside: string[];
     }
   | { ok: false; reason: 'stale' | 'contract' | 'agent' | 'timeout' | 'notLoggedIn' | 'missingCli' | 'busy'; detail: string }
 ) & { timing: { firstByteMs: number | null; firstLineMs: number | null; totalMs: number } };
@@ -551,6 +570,8 @@ type RoundOk = {
   /** Null when nothing was committed (nothing to do, or an answer). */
   version: number | null;
   final: DesignDoc | null;
+  /** Repo files outside the design dir that changed during the run; see confined(). */
+  outside: string[];
 };
 
 /**
@@ -579,7 +600,7 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     const start = store.read();
     const prep = spec.prepare(start);
     if ('stop' in prep) {
-      if (prep.stop === 'nothing') return { ok: true, start, run: null, workDoc: null, version: null, final: null, timing: timing() };
+      if (prep.stop === 'nothing') return { ok: true, start, run: null, workDoc: null, version: null, final: null, outside: [], timing: timing() };
       return { ...prep.stop, timing: timing() };
     }
     const { workMd, prompt } = prep;
@@ -603,8 +624,9 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
     const touched = undoForeignChanges(store.dir, filesBefore);
     if (touched.length) return fail('contract', `the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
     // Before anything else: an answer (copy untouched) or a failed run must not hide a write past the design dir.
+    // A confined agent cannot have made it: the round goes on, and the change is reported.
     const outside = gitChanges(gitBefore, gitState(store.dir));
-    if (outside.length) return fail('contract', outside.map(p => `the agent wrote outside the design dir: ${p}`).join('; '));
+    if (outside.length && !confined(config)) return fail('contract', outside.map(p => `the agent wrote outside the design dir: ${p}`).join('; '));
     if (opts.signal?.aborted) return fail('contract', `${opts.signal.reason instanceof Error ? opts.signal.reason.message : String(opts.signal.reason)}; the agent was stopped and design.md is unchanged`);
     if (run.missing) return fail('missingCli', `${cmd} was not found. Install it, then log in: ${config.agent.loginHint}`);
     if (run.timedOut) return fail('timeout', `the agent ran past ${Math.round((opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000)} s and was stopped; design.md is unchanged`);
@@ -620,7 +642,7 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
       if (endMd === workMd) return fail('agent', `${cmd} exited with code ${run.exitCode}: ${lastLines(run.stderrTail || run.lines.join('\n'))}`);
     }
     if (endMd === null) return fail('contract', `the agent deleted ${WORKING_FILE}`);
-    const answer = { ok: true as const, start, run, workDoc, version: null, final: null, timing: timing() };
+    const answer = { ok: true as const, start, run, workDoc, version: null, final: null, outside, timing: timing() };
     if (spec.unchangedIsAnswer && endMd === workMd) return answer;
 
     const end = parseDoc(endMd);
@@ -650,7 +672,7 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
       if (e instanceof StaleError) return fail('stale', "design.md was edited during the round; the captain's edit is kept and the agent's changes were discarded");
       throw e;
     }
-    return { ok: true, start, run, workDoc, version, final: parseDoc(finalMd), timing: timing() };
+    return { ok: true, start, run, workDoc, version, final: parseDoc(finalMd), outside, timing: timing() };
   } finally {
     rmSync(applyDir, { recursive: true, force: true });
     liveDirs.delete(applyDir);
@@ -712,7 +734,7 @@ export async function applyRound(
   );
   if (!r.ok) return r;
   if (!r.run || r.version === null || !r.final || !r.workDoc) {
-    return { ok: true, version: r.start.version, diff: new Map(), resolved: [], questions: [], collateral: [], errors: [], timing: r.timing };
+    return { ok: true, version: r.start.version, diff: new Map(), resolved: [], questions: [], collateral: [], errors: [], outside: r.outside, timing: r.timing };
   }
   const before = new Set(r.start.doc.questions.map(q => q.id));
   return {
@@ -723,6 +745,7 @@ export async function applyRound(
     questions: r.final.questions.filter(q => ids.has(q.for) && !before.has(q.id)),
     collateral: collateralOf(r.run.lines),
     errors: newErrors(r.workDoc, r.final),
+    outside: r.outside,
     timing: r.timing,
   };
 }
@@ -1043,11 +1066,21 @@ function gitState(dir: string): GitState | null {
   return { root, designRel: relative(root, realpathSync(dir)), files };
 }
 
+/**
+ * Repo files whose status or mtime changed between the two states, outside the design
+ * dir. Git-ignored files are never listed (git status leaves them out), and neither are
+ * other designs' dirs (design/<other>/…): another Specfit may be working there.
+ */
 function gitChanges(before: GitState | null, after: GitState | null): string[] {
   if (!before || !after) return [];
+  const designs = dirname(before.designRel);
+  const otherDesign = (p: string) => designs !== '.' && p.startsWith(`${designs}/`) && p.slice(designs.length + 1).includes('/');
   const paths = new Set([...before.files.keys(), ...after.files.keys()]);
-  return [...paths].filter(p => before.files.get(p) !== after.files.get(p) && !p.startsWith(`${before.designRel}/`)).sort();
+  return [...paths].filter(p => before.files.get(p) !== after.files.get(p) && !p.startsWith(`${before.designRel}/`) && !otherDesign(p)).sort();
 }
+
+/** What the page and the CLI say about repo files that changed during a round (see confined()). */
+export const outsideWarning = (dir: string, paths: string[]) => `files outside design/${basename(dir)}/ changed during the round, by you or the agent: ${paths.join(', ')}`;
 
 /** Every file in the design dir except `.apply/`, with its bytes. */
 function designFiles(dir: string, rel = ''): Map<string, Buffer> {

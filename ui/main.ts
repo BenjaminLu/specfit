@@ -76,6 +76,7 @@ function skeleton(d: DocView): string {
   <div class="edit-pill" id="editPill" hidden role="status"></div>
   <div id="agentWarn" class="strip agent-warn" hidden role="note"></div>
   <div id="applyMsg" class="strip apply-msg" hidden role="alert"></div>
+  <div id="roundWarn" class="strip agent-warn round-warn" hidden role="note"></div>
   <div id="previewBanner" class="strip preview-banner" hidden></div>
   <div id="coach" class="strip coach" hidden></div>
   <div id="modeBar" class="strip modebar" hidden role="status"></div>
@@ -1018,6 +1019,19 @@ function showApplyMsg(html: string | null): void {
   m.innerHTML = html ? `<span>${html}</span><button class="btn sm" data-msg-close>${T('Got it', '知道了')}</button>` : '';
 }
 
+/**
+ * Repo files outside the design folder that changed during the round that just ended: the
+ * agent's sandbox keeps it in its working folder, so it is said, not failed. Stays until closed
+ * or the next round starts.
+ */
+function showRoundWarn(paths: string[] | undefined): void {
+  const w = $('#roundWarn');
+  w.hidden = !paths?.length;
+  w.innerHTML = paths?.length
+    ? `<span>${esc(Tf('Files outside design/{name}/ changed during the round, by you or the agent: {files}', 'design/{name}/ 以外的檔案在這一輪裡有改動，可能是你，也可能是 agent：{files}', { name: S.data?.name ?? '', files: paths.join(', ') }))}</span><button class="btn sm" data-warn-close>${T('Got it', '知道了')}</button>`
+    : '';
+}
+
 type ApplyError = RoundFailure;
 
 function beginRound(r: Round): void {
@@ -1025,6 +1039,7 @@ function beginRound(r: Round): void {
   S.round = { ...r, lines: [...r.lines] };
   if (fresh) {
     showApplyMsg(null);
+    showRoundWarn(undefined);
     closeExport();
   }
   renderTop();
@@ -1046,7 +1061,10 @@ function endRound(): void {
 function beginChat(r: ChatRound): void {
   const fresh = !S.chat;
   S.chat = { ...r, lines: [...r.lines] };
-  if (fresh) closeExport();
+  if (fresh) {
+    showRoundWarn(undefined);
+    closeExport();
+  }
   renderTop();
   renderSide();
   renderPill();
@@ -1095,9 +1113,10 @@ async function startApply(): Promise<void> {
   }
 }
 
-function onApplyDone(r: { version: number; resolved: string[]; questions: unknown[]; diff: Record<string, string>; errors: string[] }): void {
+function onApplyDone(r: { version: number; resolved: string[]; questions: unknown[]; diff: Record<string, string>; errors: string[]; outside?: string[] }): void {
   const before = S.data;
   endRound();
+  showRoundWarn(r.outside);
   const n = Object.keys(r.diff).length;
   // In the chat, the round shows in the conversation; elsewhere, the tab that shows what it did.
   if (UI.side !== 'chat') UI.side = n ? 'changes' : 'comments';
@@ -1121,9 +1140,10 @@ function onApplyError(e: ApplyError): void {
   void reload();
 }
 
-function onChatDone(d: { line: { version?: number | null; changes?: { kind: string }[] }; version: number | null }): void {
+function onChatDone(d: { line: { version?: number | null; changes?: { kind: string }[] }; version: number | null; outside?: string[] }): void {
   const before = S.data;
   endChat();
+  showRoundWarn(d.outside);
   void loadChat();
   void reload(before).then(() => {
     const n = d.line.changes?.length ?? 0;
@@ -1145,6 +1165,7 @@ interface ImportDone {
   pending: number;
   blocks: string[];
   errors: string[];
+  outside?: string[];
 }
 
 /** What the captain pasted, as the clipboard gave it: HTML when it had some, kept while the text is as pasted. */
@@ -1177,6 +1198,7 @@ function beginImport(r: ImportRound): void {
   S.imp = { ...r, lines: [...r.lines] };
   if (fresh) {
     showApplyMsg(null);
+    showRoundWarn(undefined);
     closeExport();
     renderAll();
     tickRound();
@@ -1242,6 +1264,7 @@ function importPasted(): void {
 function onImportDone(d: ImportDone): void {
   const before = S.data;
   endImport();
+  showRoundWarn(d.outside);
   void reload(before).then(() => {
     toast(Tf('v{v} · imported · {n} to confirm', 'v{v} · 匯入完成 · {n} 則待確認', { v: d.version, n: d.pending }), 'ok');
     if (d.pending) setSide('comments');
@@ -1323,6 +1346,9 @@ function wire(): void {
   $('#btnClearMarks').onclick = clearMarks;
   $('#applyMsg').addEventListener('click', e => {
     if ((e.target as Element).closest('[data-msg-close]')) showApplyMsg(null);
+  });
+  $('#roundWarn').addEventListener('click', e => {
+    if ((e.target as Element).closest('[data-warn-close]')) showRoundWarn(undefined);
   });
   $('#btnHelp').onclick = e => {
     e.stopPropagation();

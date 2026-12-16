@@ -502,6 +502,8 @@ export type ImportResult =
       source: string;
       /** Blocks the agent left unparseable: kept, and reported here. */
       errors: string[];
+      /** Repo files outside the design dir that changed during the round (see agent.ts confined()). */
+      outside: string[];
       timing: ApplyResult['timing'];
     }
   | { ok: false; name: string; version: number; source: string; reason: FailReason; detail: string; timing: ApplyResult['timing'] };
@@ -550,6 +552,7 @@ export async function importStage(prep: Prepared, opts: Omit<ImportOpts, 'root' 
     pending: doc.comments.filter(c => c.status === 'open' && PENDING_RE.test(c.text)).length,
     blocks: doc.nodes.filter(isBlock).map(b => `${b.kind}:${b.id}`),
     errors: r.workDoc && r.final ? newErrors(r.workDoc, r.final) : [],
+    outside: r.outside,
     timing: r.timing,
   };
 }

@@ -77,6 +77,8 @@ export type ChatResult =
       collateral: string[];
       links: string[];
       line: ChatLine;
+      /** Repo files outside the design dir that changed during the round (see agent.ts confined()). */
+      outside: string[];
       timing: ApplyResult['timing'];
     }
   | { ok: false; reason: FailReason | 'busy'; detail: string; line?: ChatLine; timing?: ApplyResult['timing'] };
@@ -348,7 +350,7 @@ export async function chatRound(store: DesignStore, config: AgentConfig, msg: Ch
     at,
   };
   appendChat(store.dir, msg.conversation, line);
-  return { ok: true, reply, version: r.version, diff, collateral, links, line, timing: r.timing };
+  return { ok: true, reply, version: r.version, diff, collateral, links, line, outside: r.outside, timing: r.timing };
 }
 
 /** The log line of an apply round's start: its comments. */
