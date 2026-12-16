@@ -1031,9 +1031,9 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       discuss.speak(b.lang);
       return json(discuss[m[1] as 'start' | 'answers' | 'ask' | 'reopen'](b), 202);
     } }],
-    [/^\/api\/discuss\/(drafts|retry|points)$/, { POST: async (req, m) => {
+    [/^\/api\/discuss\/(drafts|retry|points|deeper)$/, { POST: async (req, m) => {
       if (req.body) discuss.speak((await body(req)).lang);
-      return json(discuss[m[1] as 'drafts' | 'retry' | 'points'](), 202);
+      return json(discuss[m[1] as 'drafts' | 'retry' | 'points' | 'deeper'](), 202);
     } }],
     [/^\/api\/discuss\/(install|stop)$/, { POST: (_, m) => json(discuss[m[1] as 'install' | 'stop'](), 202) }],
     [/^\/api\/config$/, { GET: () => json(pageConfig()), PUT: async req => json(putConfig(await body(req))) }],

@@ -8,6 +8,7 @@ import type { Lang } from '../agent.ts';
 import { LANG_NAME, nonceFor } from '../chat.ts';
 import type { Point } from '../points.ts';
 import type { Decision, Discussion } from './log.ts';
+import { MAX_OWN } from './session.ts';
 
 const MAX_REPO_BYTES = 100 * 1024;
 const MAX_NAMES = 20;
@@ -31,9 +32,16 @@ const pointLines = (ps: Point[]) => jsonLines(ps.map(p => ({ point: p.id, target
 const POINTS = 'Points the design leaves open, which wait for the person. Ask about each of them, under its `point` as the question id, before anything else:';
 
 /** Where a question stands; a picked option with its label, so it reads without the question. */
-function standing({ question: q, status, answer, commentId, settled }: Decision) {
+function standing({ question: q, status, answer, commentId, settled, planned }: Decision) {
   const said = answer && 'pick' in answer ? { pick: answer.pick, label: q.options.find(o => o.key === answer.pick)?.label } : answer && 'own' in answer ? answer : undefined;
-  return { id: q.id, status, ...(said ? { answer: said } : {}), ...(commentId ? { comment: commentId } : {}), ...(settled ? { settled } : {}) };
+  return { id: q.id, status, ...(said ? { answer: said } : {}), ...(commentId ? { comment: commentId } : {}), ...(settled ? { settled } : {}), ...(planned && status === 'open' ? { inPlan: true } : {}) };
+}
+
+/** How much may still be asked; src/discuss/session.ts holds the agent to it. */
+function budget(d: Discussion): string {
+  const left = Math.max(0, MAX_OWN - d.own);
+  const own = left ? `You may still ask ${left} question${left === 1 ? '' : 's'} of your own one by one, only for what the person must decide.` : 'You have asked all the questions of your own you may ask one by one.';
+  return `${own} ${d.planned ? 'Your plan was shown already. When nothing else must be decided, close the discussion.' : 'Everything else you would settle goes in one plan, after the open points.'}`;
 }
 
 /** The files that fit, whole, in the order given, and the labels of the ones left out (too much, or not text). */
@@ -95,6 +103,7 @@ export function firstMessage(
     ...(d.decisions.length
       ? ['This discussion is already under way. Every question so far, oldest first, one JSON object per line, with where it stands:', ...fence('decisions'), 'Go on from there. Do not ask again what is decided or skipped. A question that is open may be asked again under its id.']
       : ['Start the discussion with your first round.']),
+    budget(d),
     `Write in ${LANG_NAME[lang]}.`,
   ]);
 }
@@ -103,6 +112,7 @@ export function firstMessage(
 export const askedBack = (id: string, text: string, lang: Lang) => `Before answering, the person asks about question ${id}: ${JSON.stringify(text)}\nWrite in ${LANG_NAME[lang]}.`;
 export const reopened = (id: string) => `The person reopened question ${id}.`;
 export const WANTS_POINTS = 'The person wants to settle the points the design leaves open now, whatever else the discussion is about. Ask about those that have no answer, up to 3 in this round.';
+export const WANTS_DEEPER = 'The person wants you to look further: read the design again for what was missed so far. If nothing is worth deciding, say so.';
 export const WANTS_COMMENTS = 'The person is done. Turn the decisions into comments now.';
 
 /** The message after the person answered: where every question stands now, and the design again when its version changed. */
@@ -117,6 +127,7 @@ export function answersMessage(d: Discussion, changed: { md: string; version: nu
     "The person's answers. Where every question stands now, oldest first; `own` is the answer in their own words. This list replaces what you remember:",
     ...fence('answers'),
     ...(points.length ? [POINTS, ...fence('points')] : []),
+    budget(d),
     `Go on with the discussion. Write in ${LANG_NAME[lang]}.`,
   ]);
 }

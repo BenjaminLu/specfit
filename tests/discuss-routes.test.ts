@@ -97,7 +97,7 @@ describe('discuss', () => {
   test('a whole discussion', async () => {
     start([
       ask(q('A'), q('B'), q('C')),
-      ask(q('D', { dependsOn: ['A'] })),
+      h => void expect(h.onPlan([q('D', { dependsOn: ['A'] })])).toBeNull(),
       says('Nothing else is open.'),
       propose([draft('d1', ['A', 'B']), draft('d2', ['D'], { targets: [BOOKINGS, M4] })]),
     ]);
@@ -462,6 +462,28 @@ describe('discuss', () => {
     await settled();
     expect(fake.sent[4]).toContain('The person reopened question A');
     expect((await post('discuss/reopen', { id: 'A' })).status).toBe(409); // open already
+  });
+
+  test('the list is accepted with its drafts in one go; after it only `deeper` lets the agent bring up more', async () => {
+    let told = '';
+    start([
+      h => void expect(h.onPlan([q('P'), q('R')])).toBeNull(),
+      h => void expect(h.onDrafts([{ id: 'd', decisions: ['P', 'R'], targets: [M4], text: 'Do it' }], [])).toBeNull(),
+      h => void expect(h.onPlan([q('S')])).toContain('once'),
+      (h, text) => ((told = text), void expect(h.onPlan([q('S')])).toBeNull()),
+    ]);
+    await post('discuss/start', { scope: null });
+    let s = await settled();
+    expect(s.discussion).toMatchObject({ planned: true, own: 0, decisions: [{ planned: true }, { planned: true }] });
+    await post('discuss/answers', { round: 1, answers: { P: { pick: 'a' }, R: { pick: 'a' } }, drafts: true });
+    s = await settled();
+    expect(s.discussion.drafts).toHaveLength(1);
+    await post('discuss/retry');
+    await settled();
+    expect((await post('discuss/deeper')).status).toBe(202);
+    s = await settled();
+    expect(told).toContain('look further');
+    expect(s.discussion.decisions).toHaveLength(3);
   });
 
   test('while a turn runs, another is 409; stop keeps everything and offers a retry', async () => {

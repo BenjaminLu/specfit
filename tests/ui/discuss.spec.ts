@@ -35,19 +35,21 @@ async function start(page: Page, app: App) {
   await page.getByRole('button', { name: '談整份設計' }).click();
   await round(page, 3);
 }
-/** Picks for the first round, sent; `mail` brings up the question that depends on it. */
+/** An item of the list of what the agent would settle itself. */
+const item = (page: Page, title: string) => page.locator('.dpi', { hasText: title });
+/** Picks for the first round, sent; what `mail` brings up comes in the agent's list. */
 async function firstRound(page: Page) {
   await pick(page, 'race', 'tx');
   await pick(page, 'dup', 'uniq');
   await pick(page, 'mail', 'mail');
   await foot(page).getByRole('button', { name: '決定，下一題' }).click();
-  await expect(card(page, 'fail')).toBeVisible();
+  await expect(item(page, '確認信寄失敗')).toBeVisible();
 }
+/** The list accepted as it is, which makes the drafts. */
 async function toTheEnd(page: Page) {
   await firstRound(page);
-  await pick(page, 'fail', 'retry');
-  await foot(page).getByRole('button', { name: '決定，下一題' }).click();
-  await expect(body(page)).toContainText('會影響這份設計的事都談完了。');
+  await foot(page).getByRole('button', { name: '照這樣定，整理成評論 (4)' }).click();
+  await expect(page.locator('.ddraft')).toHaveCount(4);
 }
 
 test('D opens the tab; a start asks, and lights up what the first question is about', async ({ page, app }) => {
@@ -194,7 +196,7 @@ test('what is not sent yet survives a reload and a change of language, and goes 
 
 test.describe(() => {
   test.use({ discuss: 'thinking' });
-  test('sent from the keyboard: the focus goes to the next round, which is announced', async ({ page, app }) => {
+  test('sent from the keyboard: the focus goes to the list that comes back, which is announced', async ({ page, app }) => {
     await start(page, app);
     for (const q of ['race', 'dup', 'mail']) {
       await card(page, q).locator('.dopt').first().click();
@@ -202,8 +204,8 @@ test.describe(() => {
     }
     await foot(page).getByRole('button', { name: '決定，下一題' }).focus();
     await page.keyboard.press('Enter');
-    await expect(card(page, 'fail').locator('.dq-t')).toBeFocused();
-    await expect(page.locator('#discSay')).toContainText('確認信寄失敗');
+    await expect(item(page, '確認信寄失敗').locator('[data-disc="item"]')).toBeFocused();
+    await expect(page.locator('#discSay')).toContainText('一張清單等你看過，共 1 項');
     await expect(page.locator('#discSay')).toHaveAttribute('aria-live', 'polite');
   });
 });
@@ -228,16 +230,46 @@ test.describe(() => {
   });
 });
 
+test('what is left comes as one list: an item can be talked over, changed or left open, the rest is accepted, and then it ends', async ({ page, app }) => {
+  await start(page, app);
+  await firstRound(page);
+  const fail = item(page, '確認信寄失敗');
+  await expect(page.locator('.dq')).toHaveCount(0);
+  await expect(fail).toContainText('算，背景重試 3 次');
+  // opened, it is a question like any other, and the talk keeps it in the list
+  await fail.getByRole('button', { name: /改或討論/ }).click();
+  await expect(card(page, 'fail').locator('.dopt').first()).toHaveAttribute('aria-checked', 'true');
+  await card(page, 'fail').getByRole('button', { name: '還不確定？先討論這一題' }).click();
+  await talkBox(page).locator('[data-disc="quick"]').first().click();
+  await expect(talkBox(page)).toContainText('放在背景寄');
+  await card(page, 'fail').locator('.dopt[data-o="roll"]').click();
+  await fail.getByRole('button', { name: /^收起：/ }).click();
+  await expect(fail).toContainText('你改的');
+  await expect(fail).toContainText('不算，整筆取消');
+  // left open: nothing of it becomes a comment
+  await fail.getByRole('button', { name: /改或討論/ }).click();
+  await card(page, 'fail').getByRole('button', { name: '先不定' }).click();
+  await expect(fail).toHaveClass(/skip/);
+  await expect(foot(page).getByRole('button', { name: '這些都先不定' })).toBeEnabled();
+  await fail.getByRole('button', { name: /改或討論/ }).click();
+  await card(page, 'fail').locator('.dopt[data-o="roll"]').click();
+  await foot(page).getByRole('button', { name: '照這樣定，整理成評論 (4)' }).click();
+  await expect(page.locator('.ddraft textarea').last()).toHaveValue(/取消這筆預約/);
+  // nothing goes on asking; looking for more is the person's to say
+  await foot(page).getByRole('button', { name: '回到討論' }).click();
+  await expect(page.locator('.dq, .dpi')).toHaveCount(0);
+  await expect(foot(page).getByRole('button', { name: '再深入找問題' })).toBeVisible();
+});
+
 test('reopening a decision opens the one that depended on it, and a line names it', async ({ page, app }) => {
   await start(page, app);
   await toTheEnd(page);
+  await foot(page).getByRole('button', { name: '回到討論' }).click();
   const mail = body(page).locator('.ddec', { hasText: '寄一封確認信' });
   await mail.getByRole('button', { name: '翻案' }).click();
   await turn(page, 'mail');
   await turn(page, 'fail');
   await expect(page.locator('.dnote')).toContainText('確認信寄失敗');
-  await expect(page.locator('.dnote')).not.toContainText('草稿');
-  await expect(body(page)).not.toContainText('都談完了');
   await expect(stat(page)).toContainText('已決定 2');
 });
 
@@ -246,8 +278,6 @@ test('drafts: edit one, delete the rest, add: the comments are there, and ⇧A a
   const before = app.md();
   await start(page, app);
   await toTheEnd(page);
-  await foot(page).getByRole('button', { name: '整理成評論 (4)' }).click();
-  await expect(page.locator('.ddraft')).toHaveCount(4);
   expect(app.md()).toBe(before);
   await page.locator('.ddraft textarea').first().fill('鎖住名額再寫入');
   await page.locator('.ddraft').nth(3).getByRole('button', { name: '刪掉' }).click();
@@ -260,7 +290,6 @@ test('drafts: edit one, delete the rest, add: the comments are there, and ⇧A a
   await expect(body(page)).toContainText('鎖住名額再寫入');
   // the deleted ones are still decisions, and the others say they are comments
   await page.keyboard.press('d');
-  await expect(page.locator('.dsay')).toContainText('都談完了');
   await expect(body(page).locator('.ddec .pill')).toHaveCount(2);
   await expect(foot(page).getByRole('button', { name: '整理成評論 (2)' })).toBeEnabled();
   await page.keyboard.press('Shift+A');
@@ -275,8 +304,6 @@ test('drafts: edit one, delete the rest, add: the comments are there, and ⇧A a
 test('back from the drafts, reopening a decision says once that they are dropped', async ({ page, app }) => {
   await start(page, app);
   await toTheEnd(page);
-  await foot(page).getByRole('button', { name: /整理成評論/ }).click();
-  await expect(page.locator('.ddraft')).toHaveCount(4);
   await foot(page).getByRole('button', { name: '回到討論' }).click();
   await body(page).locator('.ddec', { hasText: '擋，每堂課' }).getByRole('button', { name: '翻案' }).click();
   await expect(page.locator('.dnote')).toContainText('草稿');
@@ -315,7 +342,6 @@ test('decisions that need no change are settled by confirming, also with nothing
 test('a decision that is a comment can be reopened: the comment stays, and a line says so', async ({ page, app }) => {
   await start(page, app);
   await toTheEnd(page);
-  await foot(page).getByRole('button', { name: /整理成評論/ }).click();
   await foot(page).getByRole('button', { name: /加入 4 則/ }).click();
   await expect(page.locator('#sideBody .card')).toHaveCount(4);
   await page.keyboard.press('d');
@@ -419,13 +445,13 @@ test.describe(() => {
 
 test.describe(() => {
   test.use({ discuss: 'text' });
-  test('a turn of text alone: the text, escaped, with Continue and Turn into comments', async ({ page, app }) => {
+  test('a turn of text alone: the text, escaped, with Look for more and Turn into comments', async ({ page, app }) => {
     await open(page, app);
     await page.keyboard.press('d');
     await page.getByRole('button', { name: '談整份設計' }).click();
     await expect(page.locator('.dsay')).toContainText('先說明：這份設計 <img src=x onerror=alert(1)> 很小。');
     await expect(foot(page).getByRole('button', { name: '整理成評論' })).toBeDisabled();
-    await foot(page).getByRole('button', { name: '繼續' }).click();
+    await foot(page).getByRole('button', { name: '再深入找問題' }).click();
     await round(page, 3);
     await expect(page.locator('.dsay')).toHaveCount(0);
   });
@@ -500,9 +526,11 @@ test.describe(() => {
       if (q !== 'mail') await foot(page).getByRole('button', { name: /決定，下一題|Decide, next question/ }).click();
     }
     await foot(page).getByRole('button', { name: 'Decide, next question' }).click();
+    await item(page, 'Email fails').getByRole('button', { name: /Change or talk/ }).click();
     await expect(card(page, 'fail')).toBeVisible();
-    await foot(page).getByRole('button', { name: /Turn into comments/ }).click();
-    await expect(page.locator('.ddraft')).toHaveCount(3);
+    await fits();
+    await foot(page).getByRole('button', { name: /Settle these/ }).click();
+    await expect(page.locator('.ddraft')).toHaveCount(4);
     await fits();
     // no Chinese from the page itself
     expect(await page.locator('.side .tabs').innerText()).not.toMatch(/[一-鿿]/);

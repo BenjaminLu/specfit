@@ -19,7 +19,7 @@ New version
 ## 2. Goals, non-goals, anti-goals
 
 **Goals**
-- The agent leads: it finds what the design leaves open and asks, in rounds, until nothing is left or the captain stops.
+- The agent leads: it finds what the design leaves open and asks. It has an end: what only the captain can decide is asked, and the rest comes as one list to accept.
 - Every question can be answered by picking an option, typing an answer, skipping, or asking something back first.
 - Every decision ends as a comment draft, or is listed as needing no change. Nothing disappears silently.
 - No API key. Discuss uses the login of the `claude` CLI already on the machine (captain 2026-12-16: "Don't use an API key").
@@ -68,6 +68,7 @@ Q5  Two people take the last seat at once?   ◎ sequence:booking#m4
 - `D` or the tab opens it. Start on the whole design, or select an element first to discuss only that.
 - **One question at a time.** The agent prepares up to 3 questions that do not depend on each other, so the next one is there at once; the page shows one. "Decide, next question" goes on, and the last one sends the answers. Each question has 2 to 4 options with what the choice gives and what it costs, the recommended one first, and always a free-text answer.
 - **Open points come first.** What an import could not tell ("To confirm") and what an apply round had to ask back are questions, not comments: they are never applied, and Discuss asks about them. The decision replaces them.
+- **It ends.** After the open points the agent may ask at most 3 questions of its own, only for contradictions and for choices about money, security or losing data. Everything else it would settle comes as one list of at most 12 items, each with its recommendation and the cost. The captain accepts the list as a whole, which makes the drafts at once, or first opens an item to change it, talk it over or leave it open. The list comes once. The agent brings up more only after "Look for more". Specfit enforces the limits, not the prompt. (In the first real use every answer opened new questions: 10 of 19 were the agent's own, and 15 of the 17 answered took its recommendation.)
 - **A comment is a decision.** A draft that is a question is refused, and an apply round never decides for the captain: it asks, and the question comes to Discuss.
 - **The trade-offs stay as evidence.** The end of the Document view has an appendix: each decision with the options that were weighed, their costs and what was said. It is derived from the discussion logs, is not part of `design.md`, and goes into `handoff.md` once confirmed.
 - Clicking a question highlights its elements on the diagram, switching view if needed.
@@ -86,7 +87,7 @@ Q5  Two people take the last seat at once?   ◎ sequence:booking#m4
 ### 4.3 The session
 
 - One live SDK session per discussion with streaming input, so follow-ups do not restart the agent and there is no 6-turn limit. It closes after a period without activity and resumes by session id.
-- The agent has no file tools at all. Specfit puts the design's text in the message, and again whenever the version changes. The only tools are two of Specfit's own: `ask_round` (questions with their targets, reason and options) and `propose_comments` (the drafts). The built-in `AskUserQuestion` cannot say which element a question is about. User and project settings are not loaded.
+- The agent has no file tools at all. Specfit puts the design's text in the message, and again whenever the version changes. The only tools are three of Specfit's own: `ask_round` (questions with their targets, reason and options), `propose_plan` (the list, in the same form) and `propose_comments` (the drafts). The built-in `AskUserQuestion` cannot say which element a question is about. User and project settings are not loaded.
 - `ask_round` returns at once and the agent's turn ends. The answers go in as the next message, so nothing hangs while the captain thinks, and an answer can come after a restart. Tried on 2026-12-16: targets were right, no file was read, and a resumed session picked up the answers.
 - Specfit, not the agent's memory, owns the decisions. They are saved as they are made, so a discussion survives a restart. If the native session is gone, a new one starts from the saved decisions and open questions.
 - Discuss does not take the round lock, since it writes nothing to the design. When the design's version changes meanwhile, the next message carries the new text.

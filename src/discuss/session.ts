@@ -5,11 +5,13 @@
 
 import type { TurnEnd } from '../sdk.ts';
 import { PENDING_RE } from '../points.ts';
-import { due, type Discussion, type Draft, type Question } from './log.ts';
+import { due, isPointId, MAX_PLAN, type Discussion, type Draft, type Question } from './log.ts';
 
 export interface Handlers {
   /** null = shown; a string = why it is refused, returned to the agent. */
   onRound(qs: Question[]): string | null;
+  /** The list of what the agent would settle by itself, which the person accepts as a whole. */
+  onPlan(qs: Question[]): string | null;
   onDrafts(d: Draft[], noChange: { decision: string; reason: string }[]): string | null;
   onText(text: string): void;
 }
@@ -29,6 +31,23 @@ const twice = (ids: string[]) => ids.find((id, i) => ids.indexOf(id) !== i);
 const unknown = (ids: string[], known: Set<string>) => ids.find(id => !known.has(id));
 const noSuch = (target: string) => `${target} is not an element of the design; use a target that is in the current text`;
 
+/** How many questions of its own the agent may ask one by one; the rest goes in its list. So a discussion ends. */
+export const MAX_OWN = 3;
+
+/** What is wrong with a question itself, in a round or in the list. */
+function checkQuestion(q: Question, status: Map<string, string>, known: Set<string>): string | null {
+  const at = `question ${q.id}`;
+  if (q.options.length < 2 || q.options.length > 4) return `${at} needs 2 to 4 options, not ${q.options.length}`;
+  const key = twice(q.options.map(o => o.key));
+  if (key !== undefined) return `${at} has the option key ${key} twice`;
+  if (!q.targets.length) return `${at} needs at least one target: the element it is about`;
+  const bad = unknown([...q.targets, ...q.options.flatMap(o => o.targets)], known);
+  if (bad !== undefined) return `${at}: ${noSuch(bad)}`;
+  const dep = q.dependsOn.find(id => status.get(id) !== 'decided');
+  if (dep !== undefined) return `${at} depends on ${dep}, which is not a decided question; ask it in a later round, or leave ${dep} out of dependsOn`;
+  return null;
+}
+
 /**
  * Why this round cannot be shown, or null. A question that is still open may be asked again under its id.
  * `again`: this turn has shown a round already, so it may only do that. `points`: the ids of what the design leaves open (src/points.ts).
@@ -42,16 +61,33 @@ export function checkRound(qs: Question[], d: Discussion, known: Set<string>, ag
     const at = `question ${q.id}`;
     const old = status.get(q.id);
     if (again && old !== 'open') return `${at} is new, and this turn has shown a round already; ask it in the next one`;
-    if (!old && /^c\d+$/.test(q.id) && !points.has(q.id)) return `${at}: an id like ${q.id} is only for the open point of that name; give it another id`;
+    if (!old && isPointId(q.id) && !points.has(q.id)) return `${at}: an id like ${q.id} is only for the open point of that name; give it another id`;
     if (old && old !== 'open') return `${at} is already ${old}; a new question needs a new id`;
-    if (q.options.length < 2 || q.options.length > 4) return `${at} needs 2 to 4 options, not ${q.options.length}`;
-    const key = twice(q.options.map(o => o.key));
-    if (key !== undefined) return `${at} has the option key ${key} twice`;
-    if (!q.targets.length) return `${at} needs at least one target: the element it is about`;
-    const bad = unknown([...q.targets, ...q.options.flatMap(o => o.targets)], known);
-    if (bad !== undefined) return `${at}: ${noSuch(bad)}`;
-    const dep = q.dependsOn.find(id => status.get(id) !== 'decided');
-    if (dep !== undefined) return `${at} depends on ${dep}, which is not a decided question; ask it in a later round, or leave ${dep} out of dependsOn`;
+    const why = checkQuestion(q, status, known);
+    if (why !== null) return why;
+  }
+  const own = qs.filter(q => !status.has(q.id) && !isPointId(q.id)).length;
+  if (own && d.own + own > MAX_OWN) {
+    const left = Math.max(0, MAX_OWN - d.own);
+    return `you may ask ${left ? `only ${left} more` : 'no more'} of your own questions one by one; ${d.planned ? 'the plan was shown already, so leave the rest out and close the discussion' : 'put the rest in propose_plan, each with what you recommend'}`;
+  }
+  return null;
+}
+
+/** Why the agent's list cannot be shown, or null. It comes once, after the points the design leaves open. `again` and `points` as in `checkRound`. */
+export function checkPlan(qs: Question[], d: Discussion, known: Set<string>, again = false, points: Set<string> = new Set()): string | null {
+  if (d.planned) return 'the plan was shown already, and comes once; leave the rest out and close the discussion';
+  if (again) return 'this turn has shown questions already; show the plan in a later turn';
+  const asked = new Map(d.decisions.map(x => [x.question.id, x.status]));
+  const wait = d.scope === null ? [...points].find(id => !asked.has(id)) : undefined;
+  if (wait !== undefined) return `the open point ${wait} has not been asked yet; ask about the open points first`;
+  if (qs.length < 1 || qs.length > MAX_PLAN) return `a plan has 1 to ${MAX_PLAN} items, not ${qs.length}`;
+  const dup = twice(qs.map(q => q.id));
+  if (dup !== undefined) return `the id ${dup} is twice in this plan`;
+  for (const q of qs) {
+    if (asked.has(q.id) || isPointId(q.id)) return `${q.id} is the id of a question or an open point; an item of the plan needs a new id`;
+    const why = checkQuestion(q, asked, known);
+    if (why !== null) return why;
   }
   return null;
 }

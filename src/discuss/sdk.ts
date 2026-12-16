@@ -1,9 +1,9 @@
-// The agent of a discussion on the Claude Agent SDK (src/sdk.ts): its two tools, and what is
+// The agent of a discussion on the Claude Agent SDK (src/sdk.ts): its tools, and what is
 // particular to a discussion: once a round is shown, the rest of the turn is only its end.
 
 import { cliName, type AgentConfig } from '../agent.ts';
 import { openSession, type Zod } from '../sdk.ts';
-import type { Draft, Question } from './log.ts';
+import { MAX_PLAN, type Draft, type Question } from './log.ts';
 import type { OpenSession, Session } from './session.ts';
 
 export { installSdk, limits, sdkState } from '../sdk.ts';
@@ -11,39 +11,35 @@ export { installSdk, limits, sdkState } from '../sdk.ts';
 /** The model for a discussion: the one set for claude. Another CLI's model means nothing to it, so claude's own default then. */
 export const discussModel = (config: AgentConfig): string | undefined => (cliName(config.agent.command) === 'claude' ? config.agent.model : undefined);
 
-/** The shapes of the two tools, as in src/discuss/log.ts. What a round or a draft may hold is checked by the handlers. */
+/** The shapes of the tools, as in src/discuss/log.ts. What a round or a draft may hold is checked by the handlers. */
 function shapes(z: Zod) {
   const s = (d: string) => z.string().describe(d);
   const targets = (d: string) => z.array(z.string()).describe(d);
-  return {
-    round: {
-      questions: z
+  const question = () =>
+    z.object({
+      id: s('A short id, new for a new question; the id of an open question asks that one again'),
+      title: s('Two to five words, for a list'),
+      question: s('The question itself, one sentence'),
+      why: s('What this part does, in plain words, and why the answer matters'),
+      targets: targets('The elements the question is about; the first is the main one').min(1),
+      options: z
         .array(
           z.object({
-            id: s('A short id, new for a new question; the id of an open question asks that one again'),
-            title: s('Two to five words, for a list'),
-            question: s('The question itself, one sentence'),
-            why: s('What this part does, in plain words, and why the answer matters'),
-            targets: targets('The elements the question is about; the first is the main one').min(1),
-            options: z
-              .array(
-                z.object({
-                  key: s('A short id, e.g. "a"'),
-                  label: s('The choice, in a few words'),
-                  consequence: s('One line: what it gives'),
-                  cost: s('One line: what it costs, or what gets worse'),
-                  targets: targets('The elements this choice would change; empty when it changes none'),
-                }),
-              )
-              .min(2)
-              .max(4)
-              .describe('The recommended one first. The person can always write an answer of their own instead'),
-            dependsOn: z.array(z.string()).describe('Ids of decided questions this one only makes sense after; usually empty'),
+            key: s('A short id, e.g. "a"'),
+            label: s('The choice, in a few words'),
+            consequence: s('One line: what it gives'),
+            cost: s('One line: what it costs, or what gets worse'),
+            targets: targets('The elements this choice would change; empty when it changes none'),
           }),
         )
-        .min(1)
-        .max(4),
-    },
+        .min(2)
+        .max(4)
+        .describe('The recommended one first. The person can always write an answer of their own instead'),
+      dependsOn: z.array(z.string()).describe('Ids of decided questions this one only makes sense after; usually empty'),
+    });
+  return {
+    round: { questions: z.array(question()).min(1).max(4) },
+    plan: { items: z.array(question()).min(1).max(MAX_PLAN) },
     drafts: {
       drafts: z.array(
         z.object({
@@ -82,6 +78,16 @@ export const openSdkSession: OpenSession = ({ system, model, resume, handlers })
         shape: z => shapes(z).round,
         run: (a: { questions: Question[] }) => {
           const refused = handlers.onRound(a.questions);
+          if (refused === null) asked = true;
+          return answer(refused, 'Shown. End your turn now, without any text.');
+        },
+      },
+      {
+        name: 'propose_plan',
+        description: 'Show the person, as one list, what you would settle yourself: each item with your recommendation first. They accept it as a whole, or open the items they want to change. Only once in a discussion, after the questions. End your turn after it.',
+        shape: z => shapes(z).plan,
+        run: (a: { items: Question[] }) => {
+          const refused = handlers.onPlan(a.items);
           if (refused === null) asked = true;
           return answer(refused, 'Shown. End your turn now, without any text.');
         },

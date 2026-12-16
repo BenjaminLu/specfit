@@ -719,6 +719,11 @@ button.dloc{cursor:pointer}button.dloc:hover{color:var(--fg)}
 .ddec .w .muted{font-size:12px}
 .ddec .lnk,.ddec .pill{flex:none;margin-top:2px}
 .lnk[disabled]{opacity:.5;cursor:default}
+.dplan{margin-bottom:14px}.dplan-h{font-size:14px;font-weight:600}.dplan .dsay{margin:4px 0 6px}
+.dpi{border-bottom:1px solid var(--line);padding:10px 2px}.dpi-h{display:flex;gap:10px;align-items:flex-start}
+.dpi .w{flex:1;min-width:0}.dpi .w>button{border:0;background:none;padding:0;text-align:left;cursor:pointer;color:var(--muted);font:12px/1.5 var(--font)}
+.dpi .w>b{display:block;font-size:13.5px;font-weight:550;line-height:1.5;overflow-wrap:anywhere}.dpi .w>small{display:block;color:var(--muted);font-size:12px;line-height:1.5}
+.dpi .w>.pill{margin-left:6px}.dpi.skip .w>b{color:var(--muted);text-decoration:line-through}.dpi-h>.lnk{flex:none;margin-top:2px}.dpi .dq{margin:10px 0 4px}
 details.ddl{margin-bottom:14px}details.ddl summary{cursor:pointer;color:var(--fg-2);font-size:12.5px;font-weight:550;padding:4px 2px}
 .ddraft{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:var(--surface)}
 .ddraft textarea{resize:vertical;field-sizing:content;min-height:42px;display:block;margin-top:4px}

@@ -18,20 +18,31 @@ export const DISCUSS_DIR = '.discuss';
 export interface Option { key: string; label: string; consequence: string; cost?: string; targets: string[] }
 export interface Question { id: string; title: string; question: string; why: string; targets: string[]; options: Option[]; dependsOn: string[] }
 export type Answer = { pick: string } | { own: string } | { skip: true };
-/** `settled`: the person confirmed that the design needs no change for it. `advised`: talking it over changed which option the agent recommends. */
-export interface Decision { question: Question; answer: Answer | null; status: 'open' | 'decided' | 'skipped'; version: number; commentId?: string; settled?: true; advised?: true }
+/**
+ * `settled`: the person confirmed that the design needs no change for it. `advised`: talking it over changed which option the agent recommends.
+ * `planned`: it is in the list of what the agent would settle by itself, to accept as a whole.
+ */
+export interface Decision { question: Question; answer: Answer | null; status: 'open' | 'decided' | 'skipped'; version: number; commentId?: string; settled?: true; advised?: true; planned?: true }
 export interface Draft { id: string; decisions: string[]; targets: string[]; text: string }
 export interface Discussion {
   id: string; scope: string | null; session: string | null; round: number;
   decisions: Decision[]; said: { role: 'agent' | 'captain'; text: string; question?: string }[];
   drafts: Draft[] | null; noChange: { decision: string; reason: string }[];
+  /** Since the start, or since the person last asked to look further: the questions the agent brought up itself and asked one by one, and whether its list was shown. */
+  own: number; planned: boolean;
 }
 export type Event =
   | { t: 'start'; scope: string | null } | { t: 'session'; id: string }
-  | { t: 'round'; questions: Question[]; version: number } | { t: 'answers'; answers: Record<string, Answer>; version: number }
-  | { t: 'say'; role: 'agent' | 'captain'; text: string; question?: string } | { t: 'reopen'; id: string }
+  | { t: 'round'; questions: Question[]; version: number; plan?: true } | { t: 'answers'; answers: Record<string, Answer>; version: number }
+  | { t: 'say'; role: 'agent' | 'captain'; text: string; question?: string } | { t: 'reopen'; id: string } | { t: 'deeper' }
   | { t: 'drafts'; drafts: Draft[]; noChange: { decision: string; reason: string }[] } | { t: 'discard' }
   | { t: 'confirmed'; made: { draft: string; comment: string }[] };
+
+/** The most questions in one round, and in the agent's list. */
+const MAX_ROUND = 4;
+export const MAX_PLAN = 12;
+/** A question about a point the design leaves open has the comment's id; any other the agent brought up itself. */
+export const isPointId = (id: string) => /^c\d+$/.test(id);
 
 /** Decided, and neither a comment nor settled yet. */
 export const due = (x: Decision) => x.status === 'decided' && !x.commentId && !x.settled;
@@ -104,7 +115,7 @@ function cleanEvent(v: unknown): Event | null {
       return idOf(v.id) ? { t: 'session', id: v.id } : null;
     case 'round': {
       const questions = list(v.questions, cleanQuestion);
-      return questions && isVersion(v.version) ? { t: 'round', questions, version: v.version } : null;
+      return questions && isVersion(v.version) ? { t: 'round', questions, version: v.version, ...(v.plan === true ? { plan: true as const } : {}) } : null;
     }
     case 'answers': {
       if (!isObj(v.answers) || !isVersion(v.version)) return null;
@@ -130,7 +141,8 @@ function cleanEvent(v: unknown): Event | null {
       return drafts && noChange ? { t: 'drafts', drafts, noChange } : null;
     }
     case 'discard':
-      return { t: 'discard' };
+    case 'deeper':
+      return { t: v.t };
     case 'confirmed': {
       const made = list(v.made, m => (isObj(m) && idOf(m.draft) && idOf(m.comment) ? { draft: m.draft, comment: m.comment } : null));
       return made ? { t: 'confirmed', made } : null;
@@ -180,7 +192,8 @@ function apply(prev: Discussion, e: Event): Discussion {
       d.session = e.id;
       return d;
     case 'round': {
-      if (e.questions.length < 1 || e.questions.length > 4) fail('a round has 1 to 4 questions');
+      const max = e.plan ? MAX_PLAN : MAX_ROUND;
+      if (e.questions.length < 1 || e.questions.length > max) fail(`a ${e.plan ? 'plan' : 'round'} has 1 to ${max} questions`);
       const ids = new Set<string>();
       for (const q of e.questions) {
         if (ids.has(q.id)) fail(`question ${q.id} is twice in the round`);
@@ -197,9 +210,13 @@ function apply(prev: Discussion, e: Event): Discussion {
         const at = d.decisions.findIndex(x => x.question.id === q.id);
         const old = d.decisions[at];
         if (old && d.said.some(x => x.question === q.id) && (old.advised || old.question.options[0]!.label !== q.options[0]!.label)) next.advised = true;
+        // One of the list that was talked over stays in it.
+        if (e.plan || old?.planned) next.planned = true;
+        if (!old && !e.plan && !isPointId(q.id)) d.own++;
         if (at >= 0) d.decisions[at] = next;
         else d.decisions.push(next);
       }
+      if (e.plan) d.planned = true;
       d.round++;
       return d;
     }
@@ -230,12 +247,17 @@ function apply(prev: Discussion, e: Event): Discussion {
         // What its comment is or did in design.md stays; the next draft goes on from there.
         delete x.commentId;
         delete x.settled;
+        delete x.planned; // taken up again: a question of its own now
       }
       // The drafts were made from decisions that are now withdrawn.
       d.drafts = null;
       d.noChange = [];
       return d;
     }
+    case 'deeper':
+      d.own = 0;
+      d.planned = false;
+      return d;
     case 'drafts': {
       const seen = new Set<string>();
       const settled = (id: string) => {
@@ -294,7 +316,7 @@ function fold(id: string, text: string): Discussion | null {
     const e = cleanEvent(raw);
     if (!e) continue;
     if (!d) {
-      if (e.t === 'start') d = { id, scope: e.scope, session: null, round: 0, decisions: [], said: [], drafts: null, noChange: [] };
+      if (e.t === 'start') d = { id, scope: e.scope, session: null, round: 0, decisions: [], said: [], drafts: null, noChange: [], own: 0, planned: false };
       continue;
     }
     try {

@@ -138,7 +138,10 @@ export const talk: Step = (h: Handlers, text) => {
     return must(h.onDrafts(drafts, same));
   }
   const next = QS.filter(x => (!at.has(x.id) || at.get(x.id)!.status === 'open') && (!x.when || x.when(at))).slice(0, 3);
-  if (next.length) must(h.onRound(next.map(question)));
+  // What follows from the answers is more than the agent may ask one by one: it goes in the list.
+  const may = Number(/You may still ask (\d)/.exec(text)?.[1] ?? 0);
+  if (next.length && next.filter(x => !at.has(x.id)).length > may) must(h.onPlan(next.map(question)));
+  else if (next.length) must(h.onRound(next.map(question)));
   else h.onText(CLOSING[lang]);
 };
 

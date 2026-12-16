@@ -16,9 +16,9 @@ import { linkedFiles } from '../repo-read.ts';
 import { openPoints, pointIn, readyComments } from '../points.ts';
 import type { DesignStore } from '../store.ts';
 import { append, currentDiscussion, due, EventError, startDiscussion, type Discussion, type Event } from './log.ts';
-import { answersMessage, askedBack, firstMessage, reopened, WANTS_COMMENTS, WANTS_POINTS } from './prompt.ts';
+import { answersMessage, askedBack, firstMessage, reopened, WANTS_COMMENTS, WANTS_DEEPER, WANTS_POINTS } from './prompt.ts';
 import { discussModel, installSdk, openSdkSession, sdkState } from './sdk.ts';
-import { checkDrafts, checkRound, type OpenSession, type Session, type TurnEnd } from './session.ts';
+import { checkDrafts, checkPlan, checkRound, type OpenSession, type Session, type TurnEnd } from './session.ts';
 
 /** What runs the agent: the Claude Agent SDK, or a script in the tests. */
 export interface DiscussAgent {
@@ -40,8 +40,8 @@ export interface DiscussState {
   error?: { reason: Exclude<TurnEnd, { ok: true }>['reason'] | 'install' | 'internal'; detail: string; loginHint: string };
 }
 
-/** Why a turn runs, beyond the state of the questions: the person asked back, reopened one, or wants the drafts or the open points. */
-type Want = { t: 'go' | 'drafts' | 'points' } | { t: 'ask'; id: string; text: string } | { t: 'reopen'; id: string };
+/** Why a turn runs, beyond the state of the questions: the person asked back, reopened one, or wants the drafts, the open points or a further look. */
+type Want = { t: 'go' | 'drafts' | 'points' | 'deeper' } | { t: 'ask'; id: string; text: string } | { t: 'reopen'; id: string };
 
 interface Turn {
   want: Want;
@@ -129,6 +129,14 @@ export function discussController(o: {
     return null;
   };
 
+  const showQuestions: typeof handOver = (check, event) => {
+    const why = handOver(check, event);
+    if (why !== null) return why;
+    running!.asked = true;
+    announce();
+    return null;
+  };
+
   const openLive = (native: string | null): Live => {
     /** A session that was replaced has no say any more. */
     const here = (f: () => string | null) => (live === me ? f() : CLOSED);
@@ -138,14 +146,8 @@ export function discussController(o: {
       model,
       resume: native,
       handlers: {
-        onRound: questions =>
-          here(() => {
-            const why = handOver((d, known, t, points) => checkRound(questions, d, known, t.asked, points), t => ({ t: 'round', questions, version: t.version }));
-            if (why !== null) return why;
-            running!.asked = true;
-            announce();
-            return null;
-          }),
+        onRound: questions => here(() => showQuestions((d, known, t, points) => checkRound(questions, d, known, t.asked, points), t => ({ t: 'round', questions, version: t.version }))),
+        onPlan: questions => here(() => showQuestions((d, known, t, points) => checkPlan(questions, d, known, t.asked, points), t => ({ t: 'round', questions, version: t.version, plan: true }))),
         onDrafts: (drafts, noChange) =>
           here(() => {
             const why = handOver((d, known) => checkDrafts(drafts, noChange, d, known), () => ({ t: 'drafts', drafts, noChange }));
@@ -186,6 +188,7 @@ export function discussController(o: {
     if (t.want.t === 'ask') out.push(askedBack(t.want.id, t.want.text, lang));
     if (t.want.t === 'reopen') out.push(reopened(t.want.id));
     if (t.want.t === 'drafts') out.push(WANTS_COMMENTS);
+    if (t.want.t === 'deeper') out.push(WANTS_DEEPER);
     if (t.want.t === 'points') out.push(WANTS_POINTS);
     return out.join('\n');
   };
@@ -370,6 +373,13 @@ export function discussController(o: {
         if (x && x.status !== 'open' && !due(x)) d = write(d, { t: 'reopen', id: p.id });
       }
       return go({ t: 'points' });
+    },
+
+    /** The agent looks for more, past where a discussion ends by itself: it may ask and list again. */
+    deeper(): DiscussState {
+      notBusy();
+      write(current(), { t: 'deeper' });
+      return go({ t: 'deeper' });
     },
 
     /** Runs the turn that failed again; after one that ended well, or a restart, it goes on from the log. */

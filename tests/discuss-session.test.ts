@@ -10,7 +10,7 @@ import { openChatSession } from '../src/chat-session.ts';
 import { append, startDiscussion, type Answer, type Discussion, type Draft, type Option, type Question } from '../src/discuss/log.ts';
 import { answersMessage, firstMessage } from '../src/discuss/prompt.ts';
 import { discussModel, installSdk, limits, openSdkSession, sdkState } from '../src/discuss/sdk.ts';
-import { checkDrafts, checkRound, type Handlers, type TurnEnd } from '../src/discuss/session.ts';
+import { checkDrafts, checkPlan, checkRound, type Handlers, type TurnEnd } from '../src/discuss/session.ts';
 import { fakeSession } from './fake-session.ts';
 
 let dir: string;
@@ -34,7 +34,7 @@ const talk = (answers: Record<string, Answer | null>, scope: string | null = nul
 };
 
 describe('checkRound', () => {
-  const d = () => talk({ done: { pick: 'a' }, open: null, later: { skip: true } });
+  const d = () => ({ ...talk({ done: { pick: 'a' }, open: null, later: { skip: true } }), own: 0 });
 
   test('takes a good round, one that asks an open question again, and one that builds on a decision', () => {
     expect(checkRound([q('new'), q('open')], d(), known)).toBeNull();
@@ -65,6 +65,41 @@ describe('checkRound', () => {
   ])('refuses %s, naming it', (_name, qs, culprit) => {
     expect(checkRound(qs, d(), known)).toContain(culprit);
   });
+});
+
+test('of its own, the agent asks 3 questions at most; points and questions asked again do not count', () => {
+  let d = talk({ a: { pick: 'a' }, b: null });
+  expect(d.own).toBe(2);
+  expect(checkRound([q('b'), q('new'), q('c1')], d, known, false, new Set(['c1']))).toBeNull();
+  expect(checkRound([q('new'), q('two')], d, known)).toContain('only 1 more');
+  d = append(dir, d.id, { t: 'round', version: 1, questions: [q('b'), q('new'), q('c1')] });
+  expect(d.own).toBe(3);
+  expect(checkRound([q('four')], d, known)).toContain('propose_plan');
+  d = append(dir, d.id, { t: 'round', version: 1, plan: true, questions: [q('p')] });
+  expect(checkRound([q('four')], d, known)).toContain('close the discussion');
+  // the person asks for more: it starts again
+  d = append(dir, d.id, { t: 'deeper' });
+  expect(checkRound([q('four')], d, known)).toBeNull();
+  expect(checkPlan([q('five')], d, known)).toBeNull();
+});
+
+test('the plan comes once, after the open points, with new items only', () => {
+  let d = talk({ a: { pick: 'a' } });
+  const points = new Set(['c1']);
+  expect(checkPlan([q('p')], d, known, false, points)).toContain('c1');
+  expect(checkPlan([q('p')], { ...d, scope: 'flow:main#a' }, known, false, points)).toBeNull();
+  expect(checkPlan([q('p')], d, known, true)).toContain('later turn');
+  for (const [qs, why] of [[[], '0'], [[q('a')], 'a'], [[q('c2')], 'c2'], [[q('p'), q('p')], 'twice'], [[q('p', { targets: ['nope'] })], 'nope'], [Array.from({ length: 13 }, (_, i) => q(`p${i}`)), '13']] as [Question[], string][])
+    expect(checkPlan(qs, d, known)).toContain(why);
+  d = append(dir, d.id, { t: 'round', version: 1, plan: true, questions: Array.from({ length: 12 }, (_, i) => q(`p${i}`)) });
+  expect(d).toMatchObject({ planned: true, own: 1 });
+  expect(checkPlan([q('x')], d, known)).toContain('once');
+  // talked over, an item stays in the list; decided and reopened, it is a question of its own
+  d = append(dir, d.id, { t: 'round', version: 1, questions: [q('p0')] });
+  expect(d.decisions.find(x => x.question.id === 'p0')!.planned).toBe(true);
+  d = append(dir, d.id, { t: 'answers', version: 1, answers: { p0: { pick: 'a' } } });
+  d = append(dir, d.id, { t: 'reopen', id: 'p0' });
+  expect(d.decisions.find(x => x.question.id === 'p0')!.planned).toBeUndefined();
 });
 
 test('an id like a comment’s is only for the open point of that name', () => {
@@ -209,7 +244,7 @@ describe('answersMessage', () => {
 describe('the skill', () => {
   test('names the two tools', () => {
     const md = readFileSync(join(import.meta.dir, '../skills/design-discuss/SKILL.md'), 'utf8');
-    for (const t of ['ask_round', 'propose_comments']) expect(md).toContain(t);
+    for (const t of ['ask_round', 'propose_plan', 'propose_comments']) expect(md).toContain(t);
   });
 
   test('the model comes from the settings of claude only', () => {
@@ -334,6 +369,7 @@ describe('openSdkSession', () => {
   let refuse: string | null;
   const handlers = (): Handlers => ({
     onRound: qs => (refuse ? refuse : (seen.rounds.push(qs), null)),
+    onPlan: qs => (refuse ? refuse : (seen.rounds.push(qs), null)),
     onDrafts: ds => (refuse ? refuse : (seen.drafts.push(ds), null)),
     onText: t => void seen.text.push(t),
   });
@@ -373,7 +409,7 @@ describe('openSdkSession', () => {
       tools: [],
       settingSources: [],
       strictMcpConfig: true,
-      allowedTools: ['mcp__specfit__ask_round', 'mcp__specfit__propose_comments'],
+      allowedTools: ['mcp__specfit__ask_round', 'mcp__specfit__propose_plan', 'mcp__specfit__propose_comments'],
       // the design is in the prompt: an "@path" in it must not pull in a file
       verbatimPrompts: true,
     });
@@ -606,6 +642,7 @@ test('a fake session drives the log and the checks as the agent would', async ()
   const s = fake.open({
     system: 's', resume: null,
     handlers: {
+      onPlan: () => 'no plan here',
       onRound: questions => checkRound(questions, d, known) ?? ((d = append(dir, d.id, { t: 'round', questions, version: 1 })), null),
       onDrafts: () => null,
       onText: () => {},

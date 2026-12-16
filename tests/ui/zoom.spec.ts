@@ -284,15 +284,12 @@ test('maximised: a round is answered and sent from the strip, which shares the t
   await expect(page.locator('.side .dq[data-q="dup"] .dopt.own input')).toHaveValue('用電話擋一下');
   await page.keyboard.press('f');
   await s.getByRole('button', { name: '決定，下一題' }).click();
-  await expect(s).toContainText('確認信寄失敗');
-  await above('sequence:booking#m8');
-  await s.locator('.dopt').first().click();
-  await s.getByRole('button', { name: '決定，下一題' }).click();
+  // what is left is a list, which is in the tab
   await expect(s).toBeHidden();
   await expect(page.locator('.toast')).toContainText('按 D');
   await page.keyboard.press('d');
-  await expect(page.locator('#sideBody')).toContainText('都談完了');
-  await expect(page.locator('.dstat')).toContainText('已決定 4');
+  await expect(page.locator('#sideBody')).toContainText('確認信寄失敗');
+  await expect(page.locator('.dstat')).toContainText('已決定 3');
   expect(app.errors).toEqual([]);
 });
 
