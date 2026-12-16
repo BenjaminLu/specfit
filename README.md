@@ -1,4 +1,4 @@
-![Specfit: a sequence diagram with the changes an agent just made shown in green](docs/assets/hero.png)
+![Specfit after an apply round: the changed message in the sequence diagram is amber, and the side panel lists each comment with what it changed](docs/images/changes.webp)
 
 # Specfit
 
@@ -6,7 +6,7 @@ Fit the design before you write the code. Specfit turns a design document into d
 
 Everything lives in one Markdown file in your repository, `design/<name>/design.md`. The diagrams are drawn from it, so they never drift from the text. Specfit writes only under `design/` (in your repository; `specfit skills install` writes to your agent's skills folder); it never touches your code.
 
-The pictures in this README come from the prototype the page was ported from; the page looks the same.
+The pictures in this README are screenshots of the page on the example design in [`fixtures/coffee`](fixtures/coffee), with a stand-in agent; `bun scripts/screenshots.ts` takes them again.
 
 ## Install
 
@@ -50,26 +50,31 @@ Run them at the root of the repository the design belongs to.
    | `4` | Database | DBML |
    | `5` | API | OpenAPI 3.1 |
 
+   ![The sequence view: a message that calls an endpoint the API view lacks is red, and the chat panel offers questions to start with](docs/images/sequence.webp)
+
 2. **Circle it.** Press `C`, click an element or drag across a region, and write one sentence. The comment is saved in `design.md`, next to what it is about.
 
-   ![Comment mode: a message in the sequence diagram is circled, with a note being written under it](docs/assets/comment.webp)
+   ![Comment mode: a message in the sequence diagram is selected, with a note being written under it; the numbered dot is a comment already left](docs/images/comment.webp)
 
 3. **Apply it.** Press `⇧A`. The agent works through the open comments in one round, and the views follow its working copy live while it edits. When it is done the diagrams show what is new in green and what changed in amber, and the side panel lists the changes under the comment that caused them. If the agent breaks a rule (renames an id, drops a comment it did not answer, breaks a block), the round is refused and `design.md` stays as it was.
 
-   ![After applying two comments: a new branch for a full class, and the list of everything that changed](docs/assets/apply.webp)
 
 4. **Or just say it.** Press `A` to open the chat beside the diagrams. The element you selected goes along, so "add a retry here" is enough. A question gets an answer and leaves the design alone; a change becomes a new version, shown the same way as an apply round. The chat has a model picker: Opus (the default), Sonnet, Haiku, or Codex. In the measured apply rounds Sonnet was the quickest at the median: Sonnet 24.4 s, Haiku 31.8 s, Opus 32.5 s ([measurements](docs/measurements)).
 
+   ![The chat answering a question about the selected message; the element names in the answer link to the elements](docs/images/chat.webp)
+
 5. **Undo.** Every change is a version: a comment, an apply round, a chat edit, a hand edit of the file. `Z` undoes, `⇧Z` redoes, and the history rail opens any earlier version to look at.
 
-`E` opens the exports, `?` lists every key, `Esc` backs out of anything.
+`E` opens the exports, `?` lists every key, `Esc` backs out of anything. The page follows your system's light or dark theme; the buttons at the top right switch it.
+
+![The same round in the dark theme](docs/images/dark.webp)
 
 ### What the views give you
 
 - **Consistency checks, without an AI.** The views are checked against each other: a sequence message or flow step that calls an endpoint the API does not define, a table the API names that the ER view lacks, a response field the table does not have, a path parameter nobody declares, a relation to a field that does not exist or has another type, a duplicate id. Both ends turn red with a "!".
 - **API details.** Each endpoint shows its query, path and header parameters, its response headers, and JSON examples of requests and responses. A request signing scheme written as `x-signature` (algorithm, encoding, signed headers, the string to sign) is spelled out with a real signature for the worked example, and "Copy curl" gives the request with its signing headers.
 
-  ![The API view: an endpoint the sequence calls is missing, shown in red above the request signature](docs/assets/api.webp)
+  ![The API view: an endpoint the sequence calls is missing, shown in red above the request signing card with its worked example](docs/images/api.webp)
 
 ## Import
 
@@ -219,6 +224,7 @@ Specfit 把設計文件畫成五種圖（文件、流程、時序、資料庫、
 | [`ui`](ui) | The page |
 | [`skills`](skills) | The agent skills |
 | [`prototype`](prototype) | The interactive prototype the page was ported from |
+| [`scripts/screenshots.ts`](scripts/screenshots.ts) | Takes this README's pictures |
 | [`docs/specs`](docs/specs) | What Specfit is, and why |
 | [`docs/superpowers/plans`](docs/superpowers/plans) | How version 1 is being built |
 
