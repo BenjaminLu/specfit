@@ -23,7 +23,7 @@ import { importStage, prepareImport, readSourceFile, type ImportResult, type Pre
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { moveNestedDetailed } from '../src/designs.ts';
 import { ignoreChatLogs } from '../src/chat.ts';
-import { addLink, expandTilde, LinkError, readLinksDetailed, removeLinks, resolveLink, type Link } from '../src/link.ts';
+import { addLink, expandTilde, linkedPath, LinkError, readLinksDetailed, removeLinks, resolveLink, type Link } from '../src/link.ts';
 import { designHome, isDesignName, NAME_RULE, realPath, tildePath } from '../src/home.ts';
 import { DEFAULT_PORT, DesignOpenError, PORT_TRIES, startServer, type SpecfitServer } from '../src/server.ts';
 import { liveHolder, lockMessage, releaseHeldLocks, SERVER_LOCK, takeRoundLock, type LockHolder } from '../src/round-lock.ts';
@@ -113,7 +113,7 @@ function linkCommand(argv: string[]): never {
   if (path === undefined) {
     const { links, problem } = readLinksDetailed(dir);
     if (problem) console.error(`The link file .local.json cannot be read as it is (${problem}).`);
-    console.log(links.length ? links.map(l => `${l.repo}  ${l.branch}`).join('\n') : `${name} is not linked to a repo.`);
+    console.log(links.length ? links.map(l => `${linkedPath(l)}  ${l.branch}`).join('\n') : `${name} is not linked to a repo.`);
     process.exit(0);
   }
   if (liveHolder(dir)) die(`a round is running in ${name}; link or unlink when it ends`);
@@ -123,7 +123,7 @@ function linkCommand(argv: string[]): never {
   } else {
     const link = linkArg(path, branch);
     ignoreLocal(home);
-    console.log(addLink(dir, link) ? `${name} is linked to ${link.repo} on ${link.branch} (read only).` : `${name} was already linked to ${link.repo} on ${link.branch}.`);
+    console.log(addLink(dir, link) ? `${name} is linked to ${linkedPath(link)} on ${link.branch} (read only).` : `${name} was already linked to ${linkedPath(link)} on ${link.branch}.`);
   }
   process.exit(0);
 }
@@ -202,7 +202,7 @@ async function importCommand(argv: string[]): Promise<never> {
   if (link !== null) {
     ignoreLocal(home);
     addLink(prep.dir, link);
-    console.log(`Linked ${prep.name} to ${link.repo} on ${link.branch} (read only).`);
+    console.log(`Linked ${prep.name} to ${linkedPath(link)} on ${link.branch} (read only).`);
   }
   console.log(`Converted ${basename(file)} into ${where} (v${prep.version}); the original is in ${tildePath(join(prep.dir, prep.source))}.`);
   console.log('The agent is adding the flow, sequence, ER and API…');

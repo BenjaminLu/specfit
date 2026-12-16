@@ -1,5 +1,5 @@
 // A design's links to repos on this machine, read only: `<design>/.local.json`,
-// `{ "links": [{ "repo": "<absolute path>", "branch": "<name>" }] }`. A repo is only reference
+// `{ "links": [{ "repo": "<absolute path>", "path"?: "<subfolder>", "branch": "<name>" }] }`. A repo is only reference
 // context for the agent; the branch says which one of a monorepo's features is meant, and a spec may
 // name several repos and branches. The file is this machine's: git ignores it where Specfit writes
 // its .gitignore (src/chat.ts), and it is in no export, no handoff and no copy given to the agent.
@@ -15,8 +15,10 @@ import { atomicWrite } from './store.ts';
 export const LOCAL_FILE = '.local.json';
 
 export interface Link {
-  /** An absolute path: a git work tree, or a folder inside one. */
+  /** The absolute path of a git work tree. */
   repo: string;
+  /** The folder inside it to read, when not all of it. Kept apart, since only the linked branch may have it. */
+  path?: string;
   branch: string;
 }
 
@@ -37,7 +39,10 @@ export function git(cwd: string, args: string[], opts: { binary?: boolean } = {}
   });
 }
 
-const sameLink = (a: Link, b: Link) => a.repo === b.repo && a.branch === b.branch;
+/** The linked folder as an absolute path. */
+export const linkedPath = (l: Link): string => join(l.repo, l.path ?? '');
+
+const sameLink = (a: Link, b: Link) => linkedPath(a) === linkedPath(b) && a.branch === b.branch;
 
 /** The links in `.local.json`, and when it could not be read (or an entry was not a link), why. A broken file is no link, not a crash. */
 export function readLinksDetailed(dir: string): { links: Link[]; problem?: string } {
@@ -62,8 +67,8 @@ export function readLinksDetailed(dir: string): { links: Link[]; problem?: strin
   let bad = 0;
   for (const x of raw) {
     const l = x as Partial<Link> | null;
-    if (l && typeof l.repo === 'string' && isAbsolute(l.repo) && typeof l.branch === 'string' && l.branch) {
-      if (!links.some(k => sameLink(k, l as Link))) links.push({ repo: l.repo, branch: l.branch });
+    if (l && typeof l.repo === 'string' && isAbsolute(l.repo) && typeof l.branch === 'string' && l.branch && (l.path === undefined || typeof l.path === 'string')) {
+      if (!links.some(k => sameLink(k, l as Link))) links.push({ repo: l.repo, ...(l.path ? { path: l.path } : {}), branch: l.branch });
     } else bad++;
   }
   return { links, ...(bad ? { problem: `${bad} entr${bad === 1 ? 'y is' : 'ies are'} not a repo and a branch` } : {}) };
@@ -97,10 +102,10 @@ export function addLink(dir: string, link: Link): boolean {
   return true;
 }
 
-/** Removes the links to `repo` (an absolute path): the one on `branch`, or with no branch every one. Returns how many. */
-export function removeLinks(dir: string, repo: string, branch?: string): number {
+/** Removes the links to `path` (an absolute path): the one on `branch`, or with no branch every one. Returns how many. */
+export function removeLinks(dir: string, path: string, branch?: string): number {
   const links = readLinks(dir);
-  const left = links.filter(l => !(l.repo === repo && (branch === undefined || l.branch === branch)));
+  const left = links.filter(l => !(linkedPath(l) === path && (branch === undefined || l.branch === branch)));
   if (left.length !== links.length) writeLinks(dir, left);
   return links.length - left.length;
 }
@@ -135,5 +140,9 @@ export function resolveLink(given: string, branch?: string): Link {
     branch = name;
   }
   if (!hasBranch(repo, branch)) throw new LinkError(`the repo has no branch ${branch} with a commit on it: ${repo}`);
-  return { repo, branch };
+  // Strip the subfolder from the path as it was given, so a link on the way to the repo stays as the person wrote it.
+  const path = String(git(repo, ['rev-parse', '--show-prefix']).stdout).replace(/\/?\n$/, '');
+  if (!path) return { repo, branch };
+  const top = repo.endsWith(`/${path}`) ? repo.slice(0, -path.length - 1) : String(git(repo, ['rev-parse', '--show-toplevel']).stdout).replace(/\n$/, '');
+  return { repo: top, path, branch };
 }

@@ -171,8 +171,26 @@ describe('linkedFiles', () => {
     symlinkSync('schema.sql', join(repo, 'db', 'alias.sql'));
     commit(repo);
     const d = design('coffee');
-    addLink(d, { repo: join(repo, 'db'), branch: 'main' });
+    addLink(d, resolveLink(join(repo, 'db'), 'main'));
     expect([...linkedFiles(d).files.keys()].sort()).toEqual(['db@main/migrations/001.sql', 'db@main/schema.sql']);
+  });
+
+  test('a linked subfolder is read from its branch while a branch without it is checked out', () => {
+    git(repo, 'checkout', '-q', '-b', 'feat');
+    mkdirSync(join(repo, 'apps', 'booking'), { recursive: true });
+    writeFileSync(join(repo, 'apps', 'booking', 'schema.sql'), '-- booking\n');
+    commit(repo);
+    const d = design('coffee');
+    const sub = join(repo, 'apps', 'booking');
+    addLink(d, resolveLink(sub));
+    expect(readLinks(d)).toEqual([{ repo, path: 'apps/booking', branch: 'feat' }]);
+    git(repo, 'checkout', '-q', 'main');
+    expect(existsSync(sub)).toBe(false);
+    const { files, notes } = linkedFiles(d);
+    expect(notes).toEqual([]);
+    expect([...files.keys()]).toEqual(['booking@feat/schema.sql']);
+    expect(cli(['link', 'coffee']).stdout).toContain(`${sub}  feat`);
+    expect(removeLinks(d, sub)).toBe(1);
   });
 
   test('the total is shared evenly over the links, and the rules still apply', () => {

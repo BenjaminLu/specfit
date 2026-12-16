@@ -54,7 +54,7 @@ import { diffDocs } from './diff.ts';
 import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
-import { addLink, LinkError, readLinks, resolveLink, type Link } from './link.ts';
+import { addLink, linkedPath, LinkError, readLinks, resolveLink, type Link } from './link.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { ImportError, importStage, prepareImport, type ImportErrorCode, type ImportInput } from './importer.ts';
 import { atomicWrite, DesignStore, folderId, StaleError, type VersionEntry } from './store.ts';
@@ -359,7 +359,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
       apply: roundState(),
       chat: chatState(),
       import: importState(),
-      links: readLinks(dir).map(l => ({ folder: basename(l.repo) || l.repo, branch: l.branch })),
+      links: readLinks(dir).map(l => ({ folder: basename(linkedPath(l)) || l.repo, branch: l.branch })),
       importable: importable(doc),
     };
   };

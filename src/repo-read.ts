@@ -5,7 +5,7 @@
 // selection rules are the ones `repoContext` (src/importer.ts) uses for a work tree.
 
 import { basename } from 'node:path';
-import { git, hasBranch, isWorkTree, readLinksDetailed, type Link } from './link.ts';
+import { git, hasBranch, isWorkTree, linkedPath, readLinksDetailed, type Link } from './link.ts';
 
 const CODE = /\.(ts|tsx|js|mjs|cjs|py|rb|go|java|kt|rs|php|cs|ex|exs|scala|sql)$/i;
 export const SKIP = /(^|\/)(node_modules|vendor|dist|build|\.[^/]+)\/|(\.|_)(test|spec)\.|(^|\/)__tests__\//i;
@@ -40,11 +40,12 @@ function labelsOf(links: Link[]): string[] {
   const owner = new Map<string, string[]>(); // lower-case folder name -> the repos that have it
   const taken = new Set<string>();
   return links.map(l => {
-    const folder = basename(l.repo) || 'repo';
+    const path = linkedPath(l);
+    const folder = basename(path) || 'repo';
     const repos = owner.get(folder.toLowerCase()) ?? [];
-    if (!repos.includes(l.repo)) repos.push(l.repo);
+    if (!repos.includes(path)) repos.push(path);
     owner.set(folder.toLowerCase(), repos);
-    const n = repos.indexOf(l.repo) + 1;
+    const n = repos.indexOf(path) + 1;
     let label = `${enc(folder)}${n > 1 ? `-${n}` : ''}@${enc(l.branch)}`;
     for (let k = 2; taken.has(label.toLowerCase()); k++) label = `${enc(folder)}${n > 1 ? `-${n}` : ''}@${enc(l.branch)}-${k}`; // two branches that differ in case only
     taken.add(label.toLowerCase());
@@ -54,11 +55,11 @@ function labelsOf(links: Link[]): string[] {
 
 /** The files of one link's branch, best first, within `limit`, as `path` (relative to the linked folder) -> bytes. */
 function readBranch(link: Link, limit: Limit): { files: Map<string, Uint8Array> } | { note: string } {
-  const where = `${basename(link.repo) || 'repo'} on ${link.branch}`;
+  const where = `${basename(linkedPath(link)) || 'repo'} on ${link.branch}`;
   if (!isWorkTree(link.repo)) return { note: `The linked repo is not there any more: ${link.repo}` };
   if (!hasBranch(link.repo, link.branch)) return { note: `The branch is not there any more: ${where}` };
-  // From the linked folder: a subfolder of a work tree limits reading to it, with paths relative to it.
-  const ls = git(link.repo, ['ls-tree', '-r', '-z', '-l', `refs/heads/${link.branch}`]);
+  // A linked subfolder limits reading to it, with paths relative to it.
+  const ls = git(link.repo, ['ls-tree', '-r', '-z', '-l', `refs/heads/${link.branch}:${link.path ?? ''}`]);
   if (ls.status !== 0) return { note: `Nothing could be read from ${where}` };
   const entries: { p: string; sha: string; size: number; rank: number }[] = [];
   for (const rec of String(ls.stdout).split('\0')) {
