@@ -195,13 +195,18 @@ describe('DesignStore', () => {
     expect(s.history().map(h => h.note).slice(-3)).toEqual(['comment c2', 'edit comment c1', 'status applying c1,c2']);
   });
 
-  test('ensureIds is idempotent', () => {
+  test('ensureIds gives the elements without one an id, as one version, and is idempotent', () => {
+    writeFileSync(join(dir, 'design.md'), `${file()}\n## 新段落\n\n新的一段話。\n`);
     const s = mk();
+    const v0 = s.read().version;
     const first = s.ensureIds();
+    expect(first).toEqual(['prose:doc#h-1', 'prose:doc#p-1']);
+    expect(file()).toContain('<!-- @id h-1 -->\n## 新段落\n\n<!-- @id p-1 -->\n新的一段話。\n');
+    expect(s.read().version).toBe(v0 + 1);
+    expect(s.history().at(-1)!.note).toBe('ids 2');
     const v = s.read().version;
     expect(s.ensureIds()).toEqual([]);
     expect(s.read().version).toBe(v);
-    expect(first.length >= 0).toBe(true);
   });
 
   test('history survives a restart and handoff marks', () => {
