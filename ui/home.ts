@@ -17,7 +17,7 @@ interface DesignSummary {
 }
 interface Listing {
   home: string;
-  lang: string;
+  pageLang: string | null;
   designs: DesignSummary[];
 }
 
@@ -171,7 +171,7 @@ async function boot(): Promise<void> {
     root.innerHTML = `<div class="empty-view"><b>Specfit</b>${esc((e as Error).message)}</div>`;
     return;
   }
-  pickLang(l.lang);
+  pickLang(l.pageLang);
   document.title = 'Specfit';
   render(root, l);
   wire();

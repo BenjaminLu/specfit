@@ -1,7 +1,9 @@
 // The language menu both pages share, and which language a page opens in.
 // Order: ?lang= (a link or a test), the choice kept in this browser (`sf-lang`, next to
-// `sf-theme`), then the language in specfit.json. The page never follows the browser's
-// language, and choosing writes no file: it is a setting of this browser.
+// `sf-theme`), a `lang` actually written in a specfit.json, then the browser's language:
+// zh-TW, zh-HK, zh-MO and zh-Hant are Traditional, any other zh Simplified, and anything
+// else English. Choosing writes no file: it is a setting of this browser. Only the page
+// follows the browser; the language of the agent's replies and exports does not.
 
 import { setLang, T, type Lang } from './i18n.ts';
 import { esc, store } from './util.ts';
@@ -13,10 +15,17 @@ const LANGS: [Lang, string][] = [
 ];
 const valid = (l: string | null | undefined): l is Lang => LANGS.some(([x]) => x === l);
 
-/** Sets the page's language and returns it. */
-export function pickLang(configLang: string): Lang {
+/** The page language a browser language tag asks for. */
+export function fromBrowser(tag: string | undefined): Lang {
+  const t = (tag ?? '').toLowerCase().replace(/_/g, '-');
+  if (t !== 'zh' && !t.startsWith('zh-')) return 'en';
+  return /^zh-(tw|hk|mo|hant)(-|$)/.test(t) ? 'zh-TW' : 'zh-CN';
+}
+
+/** Sets the page's language and returns it. `written` is the lang a specfit.json holds, or null. */
+export function pickLang(written: string | null): Lang {
   const asked = new URLSearchParams(location.search).get('lang');
-  const l = valid(asked) ? asked : valid(store.get('sf-lang')) ? (store.get('sf-lang') as Lang) : valid(configLang) ? configLang : 'zh-TW';
+  const l = valid(asked) ? asked : valid(store.get('sf-lang')) ? (store.get('sf-lang') as Lang) : valid(written) ? written : fromBrowser(navigator.language);
   setLang(l);
   return l;
 }

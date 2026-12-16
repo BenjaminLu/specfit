@@ -29,7 +29,10 @@ export interface DocView {
   changes: ChangeGroup[] | null;
   history: VersionEntry[];
   config: {
+    /** The language of the agent's replies and exports. */
     lang: string;
+    /** The lang a specfit.json writes, which the page follows before the browser's language; null when none does. */
+    pageLang: string | null;
     configError?: string;
     /** The CLI the command runs (claude, codex, or another), and its name on the page. */
     cli: string;

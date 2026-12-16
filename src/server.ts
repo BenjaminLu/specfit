@@ -12,7 +12,7 @@
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
-import { loadConfig } from './agent.ts';
+import { writtenLang } from './agent.ts';
 import { createDesign, DesignExistsError, listDesigns } from './designs.ts';
 import { escHtml, fail, FONT_PATH, fontFile, HttpError, IMPORT_STATUS, importForm, importFormInput, startDesign, uiScript, uiStyles, type DesignApp } from './design-app.ts';
 import { deriveName, ImportError } from './importer.ts';
@@ -111,18 +111,12 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     start(at);
   }
 
-  /** The shared specfit.json's language, for the page's first paint. */
-  const homeLang = () => {
-    try {
-      return loadConfig(join(opts.home, '-')).lang; // the folder `-` is not there: only <home>/specfit.json is read
-    } catch {
-      return 'zh-TW';
-    }
-  };
+  /** The language the shared specfit.json writes, if it writes one: the page's first choice after its own. */
+  const homeLang = () => writtenLang(join(opts.home, '-')); // the folder `-` is not there: only <home>/specfit.json is read
   const homePage = async () => {
     const [js, css] = await Promise.all([uiScript('home.ts'), uiStyles()]);
     return new Response(
-      `<!doctype html>\n<html lang="${escHtml(homeLang())}"><head><meta charset="utf-8">` +
+      `<!doctype html>\n<html lang="${escHtml(homeLang() ?? 'en')}"><head><meta charset="utf-8">` +
         `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` +
         `<title>Specfit</title><style>${css}</style></head>` +
         `<body class="home"><div id="home"></div><script type="module">${js}</script></body></html>\n`,
@@ -197,7 +191,7 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     [FONT_PATH, { GET: (req) => fontFile(FONT_PATH.exec(new URL(req.url).pathname)!) }],
     [/^\/api\/ping$/, { GET: () => json({ app: 'specfit', home: realPath(opts.home) }) }],
     [/^\/api\/designs$/, {
-      GET: () => json({ home: tildePath(opts.home), lang: homeLang(), designs: listDesigns(opts.home) }),
+      GET: () => json({ home: tildePath(opts.home), pageLang: homeLang(), designs: listDesigns(opts.home) }),
       POST: async req => {
         const raw = (await jsonBody(req)).name;
         if (typeof raw !== 'string') throw new HttpError(400, `name must be a string: ${NAME_RULE}`);

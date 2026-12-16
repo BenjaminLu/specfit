@@ -44,7 +44,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import type { Server as BunServer } from 'bun';
-import { applyRound, cliName, defaultConfig, DesignGoneError, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, type AgentConfig, type ApplyResult } from './agent.ts';
+import { applyRound, cliName, defaultConfig, DesignGoneError, installCleanup, loadConfig, readWorking, unrestricted, WorkingCopyError, writtenLang, type AgentConfig, type ApplyResult } from './agent.ts';
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { groupChanges } from './export/changes.ts';
@@ -264,7 +264,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean }
       { cli: 'claude', name: 'Claude Code', models: (cmd === 'claude' ? c.agent.models : undefined) ?? defaultConfig('claude').agent.models ?? [] },
       { cli: 'codex', name: 'Codex', models: (cmd === 'codex' ? c.agent.models : undefined) ?? [] },
     ];
-    return { ...c, cli: cmd, agentName: cmd === 'claude' ? 'Claude Code' : cmd === 'codex' ? 'Codex' : cmd, unrestricted: unrestricted(c), agents, sharedFile: tildePath(sharedConfig) };
+    return { ...c, pageLang: writtenLang(dir), cli: cmd, agentName: cmd === 'claude' ? 'Claude Code' : cmd === 'codex' ? 'Codex' : cmd, unrestricted: unrestricted(c), agents, sharedFile: tildePath(sharedConfig) };
   };
 
   // The round in progress, if any: an apply round, a chat message or an import's agent stage.

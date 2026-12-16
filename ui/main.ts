@@ -1530,7 +1530,7 @@ async function boot(): Promise<void> {
     root.innerHTML = `<div class="empty-view"><b>Specfit</b>${esc((e as Error).message)}</div>`;
     return;
   }
-  pickLang(d.config.lang);
+  pickLang(d.config.pageLang);
   S.data = d;
   root.innerHTML = skeleton(d);
   document.body.insertAdjacentHTML('beforeend', overlays());

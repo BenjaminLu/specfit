@@ -162,6 +162,23 @@ export function defaultConfig(agent: 'claude' | 'codex' = 'claude', lang: Lang =
 const strings = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === 'string');
 
 /**
+ * The `lang` a specfit.json actually holds, the design's own before the shared one; null when neither
+ * writes one (or a file cannot be read: loadConfig is where that is said). It is what the page follows
+ * before it follows the browser; the language of the agent's replies is `loadConfig(...).lang`.
+ */
+export function writtenLang(designDir: string): Lang | null {
+  for (const p of [join(designDir, 'specfit.json'), join(designDir, '..', 'specfit.json')]) {
+    try {
+      const l = (JSON.parse(readFileSync(p, 'utf8')) as { lang?: unknown }).lang;
+      if (l === 'zh-TW' || l === 'zh-CN' || l === 'en') return l;
+    } catch {
+      // not there, or not JSON
+    }
+  }
+  return null;
+}
+
+/**
  * The designs folder's `specfit.json`, overridden by the design's own, over the Claude
  * default. The model fields (`model`, `modelFlag`, `models`) default to the CLI the
  * command ends up running, so a Codex command never inherits Claude's `--model opus`,
