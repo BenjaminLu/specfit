@@ -598,10 +598,10 @@ describe('applyRound', () => {
     process.env.FAKE_ARGV = argv;
     process.env.FAKE_RECORD = rec;
     process.env.FAKE_VIA = join(root, 'via');
-    const r = await applyRound(s, { agent: { command: [join(bin, 'codex'), 'exec', '--sandbox', 'workspace-write', '-C', '.'], modelFlag: ['-m'], model: 'o4', loginHint: '' }, lang: 'en' }, { timeoutMs: 10_000 });
+    const r = await applyRound(s, { agent: { command: [join(bin, 'codex'), ...defaultConfig('codex').agent.command.slice(1)], modelFlag: ['-m'], model: 'o4', loginHint: '' }, lang: 'en' }, { timeoutMs: 10_000 });
     if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
     expect(readFileSync(join(root, 'via'), 'utf8')).toBe('stdin');
-    expect(JSON.parse(readFileSync(argv, 'utf8'))).toEqual(['exec', '--sandbox', 'workspace-write', '-C', '.', '-m', 'o4', '-']);
+    expect(JSON.parse(readFileSync(argv, 'utf8'))).toEqual(['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', '.', '-m', 'o4', '-']);
     expect(readFileSync(rec, 'utf8')).toContain('File to edit: design.working.md');
   });
 
@@ -663,7 +663,7 @@ describe('defaultConfig', () => {
   });
   test('codex default runs in the design dir with workspace-write', () => {
     const c = defaultConfig('codex');
-    expect(c.agent.command.slice(0, 4)).toEqual(['codex', 'exec', '--sandbox', 'workspace-write']);
+    expect(c.agent.command).toEqual(['codex', 'exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', '.']);
     expect(c.agent.loginHint).toBe('codex login');
   });
   test('loadConfig: design/specfit.json, then design/<name>/specfit.json, over the Claude default', () => {

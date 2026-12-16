@@ -151,9 +151,13 @@ const NOT_LOGGED_IN = /not logged in|login required|please run \/login|run `?cod
  * whole toolset; acceptEdits lets those edits through without a prompt. The last
  * option before the prompt takes exactly one value, so the variadic `--tools`
  * cannot swallow the prompt. stream-json gives progress lines while it works.
+ *
+ * Codex: the sandbox keeps its writes in the cwd. `--skip-git-repo-check`, since designs live
+ * outside git by default, where `codex exec` otherwise stops with "Not inside a trusted
+ * directory"; it lifts nothing of the sandbox.
  */
 export function defaultConfig(agent: 'claude' | 'codex' = 'claude', lang: Lang = 'zh-TW'): AgentConfig {
-  if (agent === 'codex') return { agent: { command: ['codex', 'exec', '--sandbox', 'workspace-write', '-C', '.'], loginHint: 'codex login', ...modelDefaults('codex') }, lang };
+  if (agent === 'codex') return { agent: { command: ['codex', 'exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', '.'], loginHint: 'codex login', ...modelDefaults('codex') }, lang };
   return {
     agent: {
       command: [

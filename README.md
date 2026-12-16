@@ -169,10 +169,10 @@ claude -p --restricted --strict-mcp-config --tools Read,Edit --output-format str
 Codex:
 
 ```
-codex exec --sandbox workspace-write -C .
+codex exec --skip-git-repo-check --sandbox workspace-write -C .
 ```
 
-Codex runs commands inside its `workspace-write` sandbox, which limits where it writes (the working folder and temp), not what it reads. It runs its own default model unless you set one (`-m`).
+Codex runs commands inside its `workspace-write` sandbox, which limits where it writes (the working folder and temp), not what it reads. `--skip-git-repo-check` lets it run outside a git repository, where designs live; the sandbox still holds. It runs its own default model unless you set one (`-m`).
 
 ### `<home>/specfit.json`
 
