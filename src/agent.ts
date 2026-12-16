@@ -12,9 +12,9 @@
 // DesignStore.writeMd with the hash it started from, or throws it away. A change
 // to design.md during the run is the captain's (by hand or through Specfit): the
 // commit sees it through that hash, keeps it, and reports the round as stale.
-// Every other file in the design dir is compared before and after the run; a
-// change the store did not make is the agent's, and is undone. So a failed round
-// leaves no version behind and never overwrites the captain's work.
+// Every other file in the design dir, its own `.git` aside, is compared before and
+// after the run; a change the store did not make is the agent's, and is undone. So a
+// failed round leaves no version behind and never overwrites the captain's work.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -1086,12 +1086,17 @@ function gitChanges(before: GitState | null, after: GitState | null, { dir, sinc
   return [...paths].filter(p => before.files.get(p) !== after.files.get(p) && !p.startsWith(`${before.designRel}/`) && !ours(p)).sort();
 }
 
-/** Every file in the design dir except `.apply/`, with its bytes. */
+/**
+ * Every file in the design dir, with its bytes, except `.apply/` and the design's own
+ * `.git` (a folder, or a file in a worktree or submodule). A round never puts `.git` back:
+ * undoing a commit the captain makes meanwhile could corrupt their repository. An agent
+ * without a sandbox that writes there therefore goes unreported, which is the lesser harm.
+ */
 function designFiles(dir: string, rel = ''): Map<string, Buffer> {
   const out = new Map<string, Buffer>();
   for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
     const p = rel ? `${rel}/${e.name}` : e.name;
-    if (p === APPLY_DIR) continue;
+    if (p === APPLY_DIR || p === '.git') continue;
     if (e.isDirectory()) for (const [k, v] of designFiles(dir, p)) out.set(k, v);
     else if (e.isFile()) out.set(p, readFileSync(join(dir, p)));
   }

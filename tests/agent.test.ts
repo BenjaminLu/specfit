@@ -433,6 +433,27 @@ describe('applyRound', () => {
     expect(r.resolved).toEqual(['c1']);
   });
 
+  test("a commit made during a round, in a design that is its own git repo, stays; the round goes through and the repo is sound", async () => {
+    const git = (...a: string[]) => spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { encoding: 'utf8' });
+    git('init', '-q');
+    git('add', 'design.md');
+    expect(git('commit', '-qm', 'before').status).toBe(0);
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const round = run('comment-meanwhile', s, { FAKE_WAIT: '600' });
+    await Bun.sleep(150);
+    git('add', 'design.md', 'history.json');
+    expect(git('commit', '-qm', 'during').status).toBe(0);
+    const head = git('rev-parse', 'HEAD').stdout;
+    const r = await round;
+    if (!r.ok) throw new Error(r.detail);
+    expect(r.resolved).toEqual(['c1']);
+    expect(git('rev-parse', 'HEAD').stdout).toBe(head);
+    expect(git('log', '--format=%s').stdout).toBe('during\nbefore\n');
+    const fsck = git('fsck', '--strict');
+    expect([fsck.status, fsck.stdout + fsck.stderr]).toEqual([0, '']);
+  });
+
   test('no open comments → ok, nothing run, version unchanged', async () => {
     const s = new DesignStore(dir);
     const v = s.read().version;
