@@ -16,7 +16,7 @@ open prototype/index.html
 
 The interface comes in English, Traditional Chinese and Simplified Chinese. It follows your browser, and the menu at the top right switches it. Your design stays in the language you wrote it in.
 
-[Design](docs/specs/2026-12-15-specfit-design.md) · [Plan for version 1](docs/superpowers/plans/2026-12-16-specfit-v1.md) (the design document is in Chinese)
+[Design](docs/specs/2026-12-15-specfit-design.md) · [Plan for version 1](docs/superpowers/plans/2026-12-16-specfit-v1.md)
 
 ## Circle it
 
