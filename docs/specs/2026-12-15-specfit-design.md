@@ -106,6 +106,16 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 - **流程**（用户操作）、**Sequence**：Mermaid 渲染成 SVG；每个节点 / 消息可点。
 - **ER**：DBML 渲染成 SVG（表、字段、关系），可拖动布局（布局只存在 `design/.layout.json`，不进设计稿）。
 - **API**：OpenAPI 渲染成精简的文档视图（path 列表 → 展开看 request / response / 例子），不是完整的 Swagger UI。
+  - request body 和每个有 body 的 response 都显示**真正的 JSON 范例**（key 加值，可一键复制，复制出来是合法 JSON），每个 key 旁边一栏标型别、必填、enum、外键（`→ classes.id`）；这一栏不在 JSON 里。captain 2026-12-16：「json response 没有写出真的 json key value 格式」。
+  - 范例值确定性地产生：schema 写了 `example` 就用它，否则按型别 / format / enum 产生（integer → 1、email → `user@example.com`、date-time → 固定时间、enum → 第一个值）。response 层的 `example` 覆盖字段值（例如错误码 `{ "code": "class_full", "message": … }`）。
+  - schema 放 `components/schemas`，response 以 `$ref` 引用；数组显示成 `[ {…} ]`。只有描述、没有 schema 的 2xx response（204 除外）算不一致。
+  - **请求要写全**（captain 2026-12-16：「GET 请求如果有 query string 也要把参数写出来」「还有 http header、签章算法等等」）：
+    - 每个 operation 先显示一行范例请求（`GET /classes?from=2026-12-20&level=beginner&limit=20`，path 参数代入范例值，query 依 key 排序），再分组列出 Path / Query / Header 参数：名称、型别（含 format、enum、默认值、上限）、必填与否、说明、范例。
+    - response 的 header 也列出（例如 201 的 `Location`、429 的 `Retry-After`）。
+    - **认证与签章**放在 API 视图最上面一张卡：要带的 header（例如 `X-Client-Id`、`X-Timestamp`、`X-Nonce`、`X-Signature`）、签章字串的组成顺序、算法与编码（例如 hex(HMAC-SHA256(client_secret, 签章字串))）、时间窗、失败时的错误码。卡里用范例 secret 算出**真的签章值**（浏览器 WebCrypto），实作的人可以拿来对自己的程序。
+    - 每个 operation 有「复制 curl」：带好签章 header 和 body 的完整请求。
+    - 写法：OpenAPI 的 `parameters`（in: path/query/header）、response `headers`、`components/securitySchemes`，签章细节放在扩充字段 `x-signature`（`algorithm`、`encoding`、`window-seconds`、`headers`、`string-to-sign` 列表、`errors`）。
+    - path 里的 `{id}` 必须有对应的 path 参数，否则算不一致。
 - **跨视图联动**：hover 一个 API operation，sequence 里调用它的消息、ER 里它读写的表一起高亮（关联靠 5.5 的检查结果）。
 - 文件监听：`design.md` 一存档，当前视图一秒内重画，滚动位置与选中元素保留。
 
@@ -113,7 +123,7 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 
 - 按 `C` 进入评论模式：点一个元素，或拖出一块区域（区域内的元素都算 target）；输入框可打字，也可以用系统听写或 Here 口述。
 - 评论列在右侧面板，可编辑、删除；也能在原文视图直接改字（小改不必叫 agent）。
-- 「套用评论」一键：把未处理的评论交给使用者设定的 agent CLI（例如 `claude -p`、`codex exec`），用 skill `/design-apply`：
+- 「套用评论」一键（`⇧A`）：把未处理的评论交给使用者设定的 agent CLI（例如 `claude -p`、`codex exec`），用 skill `/design-apply`：
   - 只改评论 target 所在的区块和相关正文；为了保持一致而连带修改的其他区块，必须在回覆里列出。
   - 做不到或有疑问的评论不改，回写成一条「agent 的问题」挂在原处。
 - 套用中页面显示进度；完成后自动重画，**差异高亮**：新增绿、修改黄、删除以虚线残影显示几秒再淡出；右侧列出本轮改了什么，可逐条撤销或整轮撤销。
@@ -126,11 +136,29 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 - OpenAPI 里引用的资料实体，若写了 `x-table`，对应的表必须在 ER 里存在。
 - 用户操作流程里引用的画面动作若写了 `api:` 标注，对应 operation 必须存在。
 - ER 的关系两端字段都存在、型别一致。
+- OpenAPI schema 写了 `x-table` 时，它的每个字段都要在那张表里存在（例如 `Booking.email` ↔ `bookings.email`）；不一致标在引用这个 schema 的 response 上。
 - 解析失败（Mermaid / DBML / YAML 写坏）时：保留上一版渲染、标出错误行，不白屏。
+
+### 5.6 对话（Agent 面板，像 open-slide）
+
+captain 2026-12-16：「要像 open slide 一样有对话框」。open-slide 的 Agent 面板：按 `A` 打开，在浏览器里驱动本机的 Claude Code / Codex，当前页和选中的元素会跟着每则消息送出。Specfit 照做：
+
+- 按 `A` 或顶栏「Agent」打开右侧「对话」分页（和「评论」「本轮改动」并列，默认打开）。`⇧A` 改为套用评论。
+- **选中即上下文**：不在评论模式时，点一下图上的元素就选中它（虚线框），输入框上方显示成可移除的 chip；当前视图也一起送出。所以「这里加逾时重试」就够了。
+- **一则消息，一轮**：和套用评论走同一条路（§5.4、§5.9）——agent 只改工作副本，Specfit 验证后写回、存快照、版本 +1，图立刻重画并标差异。
+  - agent 没改工作副本：就是回答，不产生新版本（问「这支 API 牵动哪些地方？」「摘要一下」）。
+  - agent 改了：回复列出改了什么（含为保持一致而连带的）、新版本号和「撤销」；点任一项跳到那个视图并闪一下。
+  - 不知道要改哪里：agent 反问，不猜，不改。
+  - 回复里提到的元素 id 能对应到设计稿时，变成可点的链接。
+- **进行中**：画布上方显示「Claude Code 正在修改 · design.md」并加外框，对话里逐行显示 agent 的步骤；同一时间只跑一轮（对话或套用评论二选一），其间仍可看图、圈评论（排进下一轮）。
+- **对话就是操作纪录**：每轮套用评论也记进对话（「套用 3 则评论」→ 结果）。纪录存 `design/<name>/.chat/<id>.jsonl`，只在本机，不进 `design.md`、导出或 handoff。「新对话」开新纪录，设计不变。
+- **可以选模型**（captain 2026-12-16：「可以选模型」）：对话面板顶上的「✳ Claude Code · Sonnet ▾」打开选单，列出 agent 和它的模型（Claude Code：Opus / Sonnet / Haiku；Codex：它自己的默认）。选择存进 `design/<name>/specfit.json`，对话和套用评论都用它；每轮回复标出用的是哪个模型。只写模型名和用途（「最快，适合小改和问答」），不写价格或 token。
+- **多轮**：每则消息的 prompt 带上同一段对话最近 6 轮，不依赖某个 CLI 的 resume 功能，换 agent 也能用。
+- 速度：一轮改动和套用评论一样（实测中位数约 30 秒，见 `docs/measurements/2026-12-16-apply-speed.md`）；问答只读，目标 < 15 秒。
 
 ### 5.7 视觉
 
-- 一次一个焦点：中间是当前视图，右侧是评论 / 本轮改动，顶部一行状态（版本、未处理评论、不一致数）。
+- 一次一个焦点：中间是当前视图，右侧是对话 / 评论 / 本轮改动，顶部一行状态（版本、未处理评论、不一致数）。
 - 颜色只表达状态：有评论（蓝点）、新增（绿）、修改（黄）、不一致（红）、来自现有 code（灰底）。
 - 动画只用于差异出现（淡入、残影淡出），不做无限循环。
 
@@ -152,7 +180,7 @@ captain 的话：「跟 open slide 一样是通用工具」「都是本地处理
 
 ### 5.9 Agent 与 skills
 
-- 设定档 `design/specfit.json`：agent 指令（`claude -p` / `codex exec` / 自订）、语言。agent 以只能写 `design/` 的权限调用（例如 Claude 的 acceptEdits 加限定目录、Codex 的 workspace-write 指向 `design/`），不跑 shell。
+- 设定档 `design/specfit.json`：agent 指令（`claude -p` / `codex exec` / 自订）、模型（`model`，加在指令上，例如 Claude 的 `--model sonnet`、Codex 的 `-m <model>`；可选模型列表 `models` 可自订）、语言。agent 以只能写 `design/` 的权限调用（例如 Claude 的 acceptEdits 加限定目录、Codex 的 workspace-write 指向 `design/`），不跑 shell。
 - 随包附带 skills：`/design-import`、`/design-apply`。可安装到 Claude Code / Codex 的 skills 目录，也可以直接在 agent 里手动调用（和 open-slide 一样，页面只是其中一个入口）。
 - 工具从不保存凭证；agent 没登录时显示该 CLI 的登录指令，由 captain 自己执行。
 
