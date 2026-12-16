@@ -416,6 +416,7 @@ if (name !== undefined) {
   if (holder) openRunning(name, holder);
   const mdPath = join(home, name, 'design.md');
   if (!existsSync(mdPath)) {
+    if (!opts.here && existsSync(join('design', name, 'design.md'))) die(`there is no ${name} in ${tildePath(home)}, but there is one in ./design. Open it with: specfit ${name} --here`);
     mkdirSync(join(home, name), { recursive: true });
     writeFileSync(mdPath, `# ${name}\n`);
     console.log(`Created ${tildePath(mdPath)}`);

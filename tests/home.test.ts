@@ -67,6 +67,17 @@ describe('in a temp folder', () => {
       rmSync(home, { recursive: true });
     }
   });
+
+  test('a name that is in ./design is not made again in ~/Specfit: it says to use --here', () => {
+    mkdirSync(join(root, 'cwd', 'design', 'coffee'), { recursive: true });
+    mkdirSync(join(root, 'me'));
+    writeFileSync(join(root, 'cwd', 'design', 'coffee', 'design.md'), '# Coffee\n');
+    const r = specfit(['coffee', '--no-open', '--port', '0']);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('specfit coffee --here');
+    expect(existsSync(join(root, 'me', 'Specfit', 'coffee'))).toBe(false);
+  });
+
   describe('designs an older build kept in <home>/design/<name>', () => {
     const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
     const home = () => join(root, 'h');
