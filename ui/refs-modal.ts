@@ -17,7 +17,7 @@ const tag = (p: Page) =>
 
 const pagesHTML = (d: DocView) =>
   d.refs.pages
-    .map(p => `<div class="rf-ref">${tag(p)}<span class="rf-u" title="${esc(p.url)}">${esc(p.url)}</span><button class="rf-x" data-del="${esc(p.url)}" aria-label="${esc(T('Remove', '移除'))}">✕</button></div>`)
+    .map(p => `<div class="rf-ref">${tag(p)}<span class="rf-u" title="${esc(p.url)}">${esc(p.url)}</span>${d.prd?.added.includes(p.url) ? `<span class="rf-tag new">${esc(T('new', '新加'))}</span>` : ''}<button class="rf-x" data-del="${esc(p.url)}" aria-label="${esc(T('Remove', '移除'))}">✕</button></div>`)
     .join('');
 const reposHTML = (d: DocView) =>
   d.refs.repos
@@ -31,7 +31,22 @@ function body(d: DocView): string {
 <form class="rf-add" id="rfAdd"><input type="url" id="rfUrl" required placeholder="${esc(T('Paste a Confluence or Figma address', '貼上 Confluence 或 Figma 網址'))}"><button class="btn sm" type="submit">Add</button></form>
 <label class="rf-prd"><input type="checkbox" id="rfPrd"${d.refs.pages.some(p => p.prd) ? ' checked' : ''}> ${esc(T('This is a PRD', '這是 PRD'))}</label>
 <h4>Repos</h4><div id="rfRepos">${reposHTML(d)}</div>
+<div id="rfWarn">${warnHTML(d)}</div>
 <div class="rf-foot"><span class="rf-note">${esc(T('A Figma address is kept as a link; its content is not read.', 'Figma 只存連結，不讀內容。'))}</span><button class="btn" id="rfDone">Done</button></div>`;
+}
+
+/** Not now: the box stays away until the modal opens again. */
+let notNow = false;
+
+/** The PRD references differ from those the design was written from: offer to write it again. */
+function warnHTML(d: DocView): string {
+  if (notNow || !d.prd || d.prd.stage !== 'designed' || !d.prd.changed) return '';
+  return `<div class="rf-warn"><b>${esc(T('The PRD changed.', 'PRD 變了。'))}</b>${esc(
+    T(
+      'Write the design again from the new PRD? Your part and what Discuss decided are kept, and it becomes one new version (the old one stays in the history).',
+      '要依新的 PRD 重新產生 design 嗎？會保留你的範圍和討論中已決定的事，產生成新的一版（舊版可以在歷史裡找回）。',
+    ),
+  )}<div class="rf-acts"><button class="btn sm" id="rfNotNow">${esc(T('Not now', '先不要'))}</button><button class="btn sm primary" id="rfRegen">${esc(T('Regenerate', 'Regenerate / 重新產生'))}</button></div></div>`;
 }
 
 /** Only the lists: what the captain is typing stays. */
@@ -39,6 +54,26 @@ function lists(d: DocView): void {
   if (!$('#rfModal')) return;
   $('#rfPages').innerHTML = pagesHTML(d);
   $('#rfRepos').innerHTML = reposHTML(d);
+  $('#rfWarn').innerHTML = warnHTML(d);
+}
+
+async function regenerate(): Promise<void> {
+  const b = $<HTMLButtonElement>('#rfRegen');
+  if (b) {
+    b.disabled = true;
+    b.textContent = T('Reading the PRD…', '讀取 PRD 中…');
+  }
+  try {
+    const r = await api<{ notes: string[] }>('POST', 'api/prd/regenerate', { lang: document.documentElement.lang });
+    closeRefs();
+    for (const n of r.notes) toast(n);
+  } catch (e) {
+    toast((e as Error).message);
+    if (b) {
+      b.disabled = false;
+      b.textContent = T('Regenerate', 'Regenerate / 重新產生');
+    }
+  }
 }
 
 let busy = false;
@@ -51,6 +86,7 @@ async function edit(method: string, b: Record<string, unknown>): Promise<void> {
       S.data.refs = r.refs;
       lists(S.data);
     }
+    // The PRD box depends on the doc's prd view, which the doc event brings.
     if (method === 'POST' && b.url) ($('#rfUrl') as HTMLInputElement).value = '';
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e));
@@ -77,11 +113,16 @@ function render(d: DocView): void {
     if (repo) return void edit('DELETE', { folder: repo.dataset.repo, branch: repo.dataset.branch });
     const prd = t.closest<HTMLElement>('[data-prd]');
     if (prd) return void edit('PATCH', { url: prd.dataset.prd, prd: !prd.classList.contains('prd') });
+    if (t.closest('#rfNotNow')) {
+      notNow = true;
+      $('#rfWarn').innerHTML = '';
+    } else if (t.closest('#rfRegen')) void regenerate();
   };
 }
 
 export function openRefs(d: DocView): void {
   closePopover();
+  notNow = false;
   $('#modalRoot').innerHTML = `<div class="scrim" id="scrim"><div class="rf-modal" id="rfModal" role="dialog" aria-modal="true" aria-label="References"></div></div>`;
   $('#scrim').onclick = e => {
     if ((e.target as Element).id === 'scrim') closeRefs();

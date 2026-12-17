@@ -5,7 +5,9 @@
 
 import { readFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { slugName, toMarkdown } from './importer.ts';
+import { parsePageUrl, readPage, type Page } from './confluence.ts';
+import { ImportError, saveSource, slugName, toMarkdown } from './importer.ts';
+import { readRefs } from './refs.ts';
 import { parseDoc } from './parse/doc.ts';
 import { atomicWrite } from './store.ts';
 
@@ -82,4 +84,37 @@ export function prdMarkdown(dir: string, s: PrdState | null = readPrd(dir)): { n
     out.push({ name: `prd/${out.length + 1}-${slugName(title) || 'prd'}.md`, md });
   }
   return out;
+}
+
+/** A source that came from a page address (readPage names it so), not from a file the captain gave. */
+const FROM_PAGE = /^source\/confluence-\d+(?:-\d+)?\.html$/;
+
+/**
+ * Reads every PRD reference again, for a regenerate: each Confluence page as a new source, beside the
+ * sources that came from files. A page that cannot be read throws ImportError naming its address, and
+ * nothing is saved; a PRD reference that is not a Confluence page is kept as a link and said in `notes`.
+ * The caller writes the returned sources into prd.json.
+ */
+export async function refreshSources(dir: string, read: (address: string, say: (l: string) => void) => Promise<Page> = readPage): Promise<{ sources: string[]; notes: string[] }> {
+  const s = readPrd(dir);
+  if (!s) throw new ImportError('this design was not written from a PRD', 'notFile');
+  const notes: string[] = [];
+  const pages: Page[] = [];
+  for (const r of readRefs(dir).filter(x => x.prd)) {
+    try {
+      parsePageUrl(r.url);
+    } catch {
+      notes.push(`${r.url}: kept as a link, not read (only Confluence pages are read)`);
+      continue;
+    }
+    try {
+      pages.push(await read(r.url, () => {}));
+    } catch (e) {
+      throw new ImportError(`${r.url} could not be read: ${e instanceof Error ? e.message : String(e)}`, e instanceof ImportError ? e.code : 'unsupported');
+    }
+  }
+  // Read them all first: one that fails leaves source/ as it was.
+  const fresh = pages.map(p => saveSource(dir, p.input.filename, p.input.bytes));
+  const kept = s.sources.filter(x => !FROM_PAGE.test(x) || !pages.length);
+  return { sources: [...new Set([...kept, ...fresh])], notes };
 }

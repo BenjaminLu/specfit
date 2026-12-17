@@ -67,7 +67,7 @@ import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
 import { addLink, linkedPath, LinkError, readLinks, removeLinks, resolveLink, type Link } from './link.ts';
 import { generateDesign } from './generate.ts';
-import { PRD_FILE, readPrdDetailed, writePrd } from './prd.ts';
+import { PRD_FILE, readPrdDetailed, refreshSources, writePrd } from './prd.ts';
 import { proposeScope } from './scope.ts';
 import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setPrd, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
@@ -431,6 +431,31 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
         if (!closed) announcePrd();
       });
     return prdView();
+  };
+  let refreshing = false;
+  /** Reads the PRD references again and writes the design anew for the same scope, with what Discuss decided. */
+  const regenerate = async (b: Record<string, unknown>) => {
+    notClosed();
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; regenerate when it is done`);
+    if (proposal.running) throw new HttpError(409, 'busy: the agent is reading the PRD');
+    const state = readPrdDetailed(dir).state;
+    if (!state) throw new HttpError(400, 'this design was not written from a PRD');
+    if (!state.scope) throw new HttpError(400, 'pick your part of the PRD first');
+    if (refreshing) throw new HttpError(409, 'busy: the PRD pages are being read already');
+    let fresh: Awaited<ReturnType<typeof refreshSources>>;
+    refreshing = true;
+    try {
+      fresh = await refreshSources(dir);
+    } catch (e) {
+      if (e instanceof ImportError) throw new HttpError(502, e.message);
+      throw e;
+    } finally {
+      refreshing = false;
+    }
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; regenerate when it is done`);
+    writePrd(dir, { ...(readPrdDetailed(dir).state ?? state), sources: fresh.sources });
+    const decisions = decisionRecords(dir).map(r => JSON.stringify({ question: r.title || r.question, answer: r.answer }));
+    return { ...startGenerate('regenerate', sentLang(b.lang) ?? config().lang, decisions), notes: fresh.notes };
   };
   /** The captain's part of the PRD: the pieces picked and a note; then the design is written for it. */
   const pickScope = (b: Record<string, unknown>) => {
@@ -1222,6 +1247,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       return json(exportText(store, kind, { lang: config().lang, delta: q.get('delta') === '1', comments: q.get('comments') === '1' }));
     } }],
     [/^\/api\/import$/, { POST: async req => json(await startImport(req), 202) }],
+    [/^\/api\/prd\/regenerate$/, { POST: async req => json(await regenerate(req.body ? await body(req) : {}), 202) }],
     [/^\/api\/prd\/scope$/, { POST: async req => json(pickScope(await body(req)), 202) }],
     [/^\/api\/prd\/propose$/, { POST: async req => json(propose(req.body ? sentLang((await body(req)).lang) : undefined), 202) }],
     [/^\/api\/refs$/, {

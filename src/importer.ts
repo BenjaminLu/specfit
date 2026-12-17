@@ -291,7 +291,7 @@ export const deriveName = (home: string, input: ImportInput): string => nameFor(
  * never rewritten: the same bytes reuse it, other bytes go beside it (`prd-2.md`), and
  * a name that is not a regular file (a planted link) is passed over.
  */
-function saveSource(dir: string, filename: string, bytes: Uint8Array): string {
+export function saveSource(dir: string, filename: string, bytes: Uint8Array): string {
   const srcDir = join(dir, 'source');
   try {
     if (!lstatSync(srcDir).isDirectory()) throw new ImportError(`${tildePath(srcDir)} is not a folder`, 'notFile');

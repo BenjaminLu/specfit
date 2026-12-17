@@ -1,12 +1,14 @@
 // The design written for the captain's part of a PRD (src/generate.ts, skill design-generate).
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentConfig } from '../src/agent.ts';
+import type { Page } from '../src/confluence.ts';
 import { generateDesign } from '../src/generate.ts';
-import { prepareImport } from '../src/importer.ts';
-import { readPrd, writePrd } from '../src/prd.ts';
+import { ImportError, prepareImport } from '../src/importer.ts';
+import { readPrd, refreshSources, writePrd } from '../src/prd.ts';
+import { addRef } from '../src/refs.ts';
 import { DesignStore } from '../src/store.ts';
 
 const fake = join(import.meta.dir, 'fake-agent.ts');
@@ -74,4 +76,43 @@ test('decisions from Discuss go in the prompt, as data', async () => {
   process.env.FAKE_AGENT = 'generate';
   await generateDesign(dir, cfg(), { lang: 'en', decisions: ['{"question":"Hold seats how long?","answer":"10 minutes"}'] });
   expect(readFileSync(record, 'utf8')).toMatch(/<decisions-[0-9a-f]+>\n\{"question":"Hold seats how long\?","answer":"10 minutes"\}\n<\/decisions-/);
+});
+
+describe('regenerate', () => {
+  const page = (title: string, text: string): Page => ({ title, input: { filename: 'confluence-1.html', bytes: Buffer.from(`<h1>${title}</h1><p>${text}</p>`) }, images: 0, macros: [] });
+
+  test('the PRD pages are read again and kept as a new source; files not from an address stay', async () => {
+    const r = await refreshSources(dir, async () => page('Group booking v2', 'Groups of up to eight.'));
+    expect(r.notes).toEqual([]);
+    expect(r.sources).toEqual(['source/prd.md', 'source/confluence-1.html']);
+    expect(readFileSync(join(dir, 'source', 'confluence-1.html'), 'utf8')).toContain('up to eight');
+  });
+
+  test('a page that cannot be read throws, naming it, and nothing is saved', async () => {
+    await expect(refreshSources(dir, async () => { throw new ImportError('the page needs a login', 'unsupported'); })).rejects.toThrow(PRD);
+    expect(readPrd(dir)!.sources).toEqual(['source/prd.md']);
+  });
+
+  test('a PRD reference that is not a Confluence page is kept as a link, and said', async () => {
+    addRef(dir, { url: 'https://www.figma.com/design/x/Y', kind: 'figma' });
+    addRef(dir, { url: 'https://example.com/prd', kind: 'page', prd: true });
+    const r = await refreshSources(dir, async () => page('Group booking', 'x'));
+    expect(r.notes).toEqual(['https://example.com/prd: kept as a link, not read (only Confluence pages are read)']);
+  });
+
+  test('regenerate makes one new version noted regenerate, with the decisions in the prompt', async () => {
+    process.env.FAKE_AGENT = 'generate';
+    await generateDesign(dir, cfg(), { lang: 'en' });
+    process.env.FAKE_AGENT = 'regenerate';
+    const before = new DesignStore(dir).history().length;
+    const r = await generateDesign(dir, cfg(), { lang: 'en', note: 'regenerate', decisions: ['{"question":"Hold how long?","answer":"10 minutes"}'] });
+    expect(r.ok).toBe(true);
+    const h = new DesignStore(dir).history();
+    expect(h.length).toBe(before + 1);
+    expect(h.at(-1)!.note).toBe('regenerate');
+    expect(readFileSync(join(dir, 'design.md'), 'utf8')).toContain('version two');
+    // The comment the first run left is kept.
+    expect(readFileSync(join(dir, 'design.md'), 'utf8')).toContain('how many seats can one group hold?');
+    expect(readFileSync(record, 'utf8')).toContain('10 minutes');
+  });
 });

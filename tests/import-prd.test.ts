@@ -222,3 +222,39 @@ describe('POST /api/prd/scope', () => {
     expect(d.prd.scope).toEqual({ picked: [], note: 'The API only' });
   });
 });
+
+test('POST /api/prd/regenerate: a PRD that is not a Confluence page is kept as a link, and the design is written again', async () => {
+  writeFileSync(join(home, 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=generate', process.execPath, fake], loginHint: 'fake login' }, lang: 'en' }));
+  startHome();
+  const r = await importForm([['kind', 'prd']], { name: 'prd.md', text: '# Group booking\n\nText.\n' });
+  const name = ((await r.json()) as { name: string }).name;
+  const dir = join(home, name);
+  const at = `${server!.url}d/${encodeURIComponent(name)}/`;
+  const send = (path: string, b: unknown) => fetch(`${at}${path}`, { method: 'POST', headers: { origin: originOf(server!.url), 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  expect((await send('api/prd/regenerate', {})).status).toBe(400);
+  writePrd(dir, { ...readPrd(dir)!, pieces: [{ id: 'a', title: 'A', summary: 'a' }, { id: 'b', title: 'B', summary: 'b' }] });
+  expect((await send('api/prd/scope', { picked: ['a'], note: '' })).status).toBe(202);
+  const settle = async () => {
+    let d: any;
+    for (let i = 0; i < 300; i++) {
+      d = await (await fetch(`${at}api/doc`)).json();
+      if (d.prd.stage !== 'generating') return d;
+      await Bun.sleep(50);
+    }
+    return d;
+  };
+  let d = await settle();
+  expect(d.prd.stage).toBe('designed');
+  expect(d.prd.changed).toBe(false);
+  expect((await send('api/refs', { url: 'https://example.com/prd-v2', prd: true })).status).toBe(201);
+  d = await (await fetch(`${at}api/doc`)).json();
+  expect(d.prd.changed).toBe(true);
+  expect(d.prd.added).toEqual(['https://example.com/prd-v2']);
+  const go = await send('api/prd/regenerate', {});
+  expect(go.status).toBe(202);
+  expect(((await go.json()) as { notes: string[] }).notes).toEqual(['https://example.com/prd-v2: kept as a link, not read (only Confluence pages are read)']);
+  d = await settle();
+  expect(d.prd.stage).toBe('designed');
+  expect(d.prd.changed).toBe(false);
+  expect(d.history.at(-1).note).toBe('regenerate');
+});
