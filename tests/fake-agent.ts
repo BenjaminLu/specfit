@@ -94,6 +94,22 @@ paths:
 const step = () => Bun.sleep(Number(process.env.FAKE_STEP ?? 0));
 
 switch (mode) {
+  case 'scope':
+    console.log('Read the PRD.');
+    console.log('piece: booking-api | Booking API | Create and cancel group bookings, hold seats');
+    console.log('piece: seat-data | Seat & waitlist data | Seats, the waitlist and releasing held seats');
+    console.log('piece: booking-ui | Booking UI | The group booking button and party size');
+    break;
+  case 'scope-bad':
+    console.log('piece: everything | Everything | All of it');
+    break;
+  case 'scope-files': {
+    const names = /<prd-[0-9a-f]+>\n([\s\S]*?)\n<\/prd-/.exec(prompt)?.[1]?.split('\n') ?? [];
+    if (!names.length || !names.every(n => readFileSync(n, 'utf8').length > 0)) process.exit(3);
+    console.log('piece: a | A | First');
+    console.log('piece: b | B | Second');
+    break;
+  }
   case 'happy':
     write(editM4(dropMarkers(read())));
     console.log('Checked seats before booking.');

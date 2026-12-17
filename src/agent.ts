@@ -322,7 +322,7 @@ function swallowingFlag(argv: string[]): string | null {
   return name && VARIADIC.has(name) ? name : null;
 }
 
-export type Skill = 'design-apply' | 'design-chat' | 'design-chat-session' | 'design-import' | 'design-discuss';
+export type Skill = 'design-apply' | 'design-chat' | 'design-chat-session' | 'design-import' | 'design-discuss' | 'design-scope' | 'design-generate';
 
 export function skillText(skill: Skill): string {
   const md = readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8');
@@ -579,7 +579,7 @@ const byTarget = (a: Comment, b: Comment) => {
   return x < y ? -1 : x > y ? 1 : num(a.id) - num(b.id);
 };
 
-const LANG_NAME: Record<Lang, string> = { 'zh-TW': 'Traditional Chinese (zh-TW)', 'zh-CN': 'Simplified Chinese (zh-CN)', en: 'English' };
+export const LANG_NAME: Record<Lang, string> = { 'zh-TW': 'Traditional Chinese (zh-TW)', 'zh-CN': 'Simplified Chinese (zh-CN)', en: 'English' };
 
 /** A fence tag none of the round's text contains. */
 export function nonceFor(...texts: string[]): string {

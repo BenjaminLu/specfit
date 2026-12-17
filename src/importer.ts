@@ -589,7 +589,7 @@ export interface ImportOpts extends RoundOpts {
  * `repo/<folder>@<branch>/`), else (as before) from the work tree its folder sits in. What cannot be read
  * is said through `say`, and the rest is still read; a link that cannot be followed is never replaced by another repo.
  */
-function repoFiles(dir: string, say?: (line: string) => void): Map<string, Uint8Array> {
+export function repoFiles(dir: string, say?: (line: string) => void): Map<string, Uint8Array> {
   const { links, problem } = readLinksDetailed(dir);
   if (problem) say?.(`The link file ${LOCAL_FILE} cannot be read as it is (${problem}).`);
   if (!links.length) return repoContext(surroundingRepo(dir), dirname(dir));

@@ -67,6 +67,7 @@ import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
 import { addLink, linkedPath, LinkError, readLinks, removeLinks, resolveLink, type Link } from './link.ts';
 import { PRD_FILE, readPrdDetailed } from './prd.ts';
+import { proposeScope } from './scope.ts';
 import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setPrd, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
@@ -345,7 +346,32 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   };
 
   /** The agent proposing the pieces of the PRD (src/scope.ts), and how the last proposal or generate round failed. */
-  let proposal: { running: boolean; error: { reason: string; detail: string } | null } = { running: false, error: null };
+  let proposal: { running: boolean; error: { reason: string; detail: string } | null; stop?: AbortController } = { running: false, error: null };
+  const announcePrd = () => broadcast('prd', prdView());
+  /** Asks the agent for the pieces of work in the PRD; the page hears `prd` when it starts and ends. */
+  const propose = (lang?: Lang) => {
+    notClosed();
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; ask again when it is done`);
+    if (proposal.running) throw new HttpError(409, 'busy: the agent is reading the PRD already');
+    if (!readPrdDetailed(dir).state) throw new HttpError(400, 'this design was not written from a PRD');
+    const cfg = config();
+    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
+    const stop = new AbortController();
+    proposal = { running: true, error: null, stop };
+    announcePrd();
+    void proposeScope(dir, cfg, { lang: lang ?? cfg.lang, signal: stop.signal })
+      .then(r => {
+        proposal = { running: false, error: r.ok ? null : { reason: r.reason, detail: r.detail } };
+      })
+      .catch((e: unknown) => {
+        console.error('specfit: the scope proposal failed:', e);
+        proposal = { running: false, error: { reason: 'internal', detail: e instanceof Error ? e.message : String(e) } };
+      })
+      .finally(() => {
+        if (!closed) announcePrd();
+      });
+    return prdView();
+  };
   /** Where a PRD design stands, for the page; null for any other design. */
   const prdView = () => {
     const { state, problem } = readPrdDetailed(dir);
@@ -1141,6 +1167,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       return json(exportText(store, kind, { lang: config().lang, delta: q.get('delta') === '1', comments: q.get('comments') === '1' }));
     } }],
     [/^\/api\/import$/, { POST: async req => json(await startImport(req), 202) }],
+    [/^\/api\/prd\/propose$/, { POST: async req => json(propose(req.body ? sentLang((await body(req)).lang) : undefined), 202) }],
     [/^\/api\/refs$/, {
       POST: async req => json(editRefs('POST', await body(req)), 201),
       PATCH: async req => json(editRefs('PATCH', await body(req))),
@@ -1173,6 +1200,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       gone = !!how.gone;
       closed = true;
       discuss.close();
+      proposal.stop?.abort(new Error('Specfit is stopping'));
       if (!gone && round) {
         // Before the page's stream closes, so it hears how the round ended: agent killed, working dir removed, lock released.
         round.stop.abort(new Error('Specfit is stopping'));

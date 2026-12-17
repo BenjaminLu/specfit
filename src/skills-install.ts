@@ -19,7 +19,7 @@ import { join, relative } from 'node:path';
 export type SkillsAgent = 'claude' | 'codex';
 
 /** Only work inside Specfit, which gives the agent its tools: never installed. */
-const INSIDE_ONLY = ['design-discuss', 'design-chat-session'];
+const INSIDE_ONLY = ['design-discuss', 'design-chat-session', 'design-scope', 'design-generate'];
 
 export const SHIPPED_SKILLS = join(import.meta.dir, '..', 'skills');
 

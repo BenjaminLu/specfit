@@ -136,3 +136,41 @@ test("the doc view says where a PRD design stands; it offers no import over it",
   const other = await importForm([['kind', 'design']], { name: 'x.md', text: '# Plain\n' });
   expect(other.status).toBe(202);
 });
+
+test('POST /api/prd/propose: the pieces come, and the page hears prd as it starts and ends', async () => {
+  writeFileSync(join(home, 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=scope', process.execPath, fake], loginHint: 'fake login' }, lang: 'en' }));
+  startHome();
+  const r = await importForm([['kind', 'prd']], { name: 'prd.md', text: '# Group booking\n\nText.\n' });
+  const name = ((await r.json()) as { name: string }).name;
+  const at = `${server!.url}d/${encodeURIComponent(name)}/`;
+  const go = await fetch(`${at}api/prd/propose`, { method: 'POST', headers: { origin: originOf(server!.url) } });
+  expect(go.status).toBe(202);
+  expect(((await go.json()) as { proposing: boolean }).proposing).toBe(true);
+  const again = await fetch(`${at}api/prd/propose`, { method: 'POST', headers: { origin: originOf(server!.url) } });
+  expect(again.status).toBe(409);
+  let d: any;
+  for (let i = 0; i < 200; i++) {
+    d = await (await fetch(`${at}api/doc`)).json();
+    if (!d.prd.proposing) break;
+    await Bun.sleep(50);
+  }
+  expect(d.prd.error).toBeNull();
+  expect(d.prd.pieces.map((p: { id: string }) => p.id)).toEqual(['booking-api', 'seat-data', 'booking-ui']);
+});
+
+test('a failed proposal says why, and can be asked again', async () => {
+  startHome();
+  const r = await importForm([['kind', 'prd']], { name: 'prd.md', text: '# Group booking\n\nText.\n' });
+  const name = ((await r.json()) as { name: string }).name;
+  const at = `${server!.url}d/${encodeURIComponent(name)}/`;
+  await fetch(`${at}api/prd/propose`, { method: 'POST', headers: { origin: originOf(server!.url) } });
+  let d: any;
+  for (let i = 0; i < 200; i++) {
+    d = await (await fetch(`${at}api/doc`)).json();
+    if (!d.prd.proposing) break;
+    await Bun.sleep(50);
+  }
+  expect(d.prd.error.reason).toBe('agent');
+  expect(d.prd.pieces).toBeNull();
+  expect((await fetch(`${at}api/prd/propose`, { method: 'POST', headers: { origin: originOf(server!.url) } })).status).toBe(202);
+});
