@@ -386,7 +386,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     return {
       stage,
       /** Until the design is written, the PRD itself, as Markdown, so the page has it to read. */
-      text: stage === 'designed' ? null : prdMarkdown(dir, state).map(x => x.md.trim()).join('\n\n---\n\n') || null,
+      text: state.generated !== null ? null : prdMarkdown(dir, state).map(x => x.md.trim()).join('\n\n---\n\n') || null,
       pieces: state.pieces,
       scope: state.scope,
       generated: state.generated,

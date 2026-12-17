@@ -10,9 +10,14 @@ import { $, esc, toast } from './util.ts';
 
 const draft = { picked: new Set<string>(), note: '', from: '' };
 let asked = false;
+/** Why the last request for the pieces was refused (busy, a broken config): the page's own error, not the agent's. */
+let refused: string | null = null;
 let sending = false;
 
 /** The card shows instead of the side's tab body: a PRD design not yet written, unless the captain is in Chat. */
+/** A PRD design with no design written yet (a regenerate keeps the one there on view). */
+export const noDesignYet = (p: PrdView | null | undefined): boolean => !!p && p.stage !== 'designed' && p.generated === null;
+
 export const scopeCardShown = (): boolean => !!S.data?.prd && S.data.prd.stage !== 'designed' && UI.side !== 'chat' && !S.preview;
 
 /** The header's second line for a PRD design; null for any other. */
@@ -20,6 +25,7 @@ export function prdSubtitle(): string | null {
   const p = S.data?.prd;
   if (!p) return null;
   if (p.stage === 'scope') return T('PRD · no design yet', 'PRD · 還沒有 design');
+  if (p.stage === 'generating' && p.generated !== null) return T('Writing the design again', '正在重新產生 design');
   if (p.stage === 'generating') return T('PRD · writing the design', 'PRD · 正在產生 design');
   return Tf('v{v} · written from the PRD', 'v{v} · 從 PRD 產生', { v: S.data!.version });
 }
@@ -27,8 +33,8 @@ export function prdSubtitle(): string | null {
 /** What Prose says where the design will be. */
 export function prdPlaceholder(): string | null {
   const p = S.data?.prd;
-  if (!p || p.stage === 'designed') return null;
-  return p.stage === 'generating'
+  if (!noDesignYet(p)) return null;
+  return p!.stage === 'generating'
     ? T('It shows here when it is written, all at once, with the five views drawn.', '寫好後會一次出現在這裡，並畫出五個視圖。')
     : T('Nothing here yet. Pick your part on the right, and the agent writes this design from the PRD.', '還沒有內容。在右邊選好你負責的範圍，agent 會依 PRD 寫出這份 design。');
 }
@@ -36,7 +42,7 @@ export function prdPlaceholder(): string | null {
 /** The PRD itself, read-only, under the placeholder: headings, paragraphs, lists, tables and code as they are. */
 export function prdSourceHTML(title: string): string {
   const p = S.data?.prd;
-  if (!p || p.stage === 'designed' || !p.text) return '';
+  if (!p || !noDesignYet(p) || !p.text) return '';
   let out = '';
   let chunk: string[] = [];
   let fence: string[] | null = null;
@@ -78,7 +84,9 @@ export function prdSourceHTML(title: string): string {
 }
 
 const why = (p: PrdView) =>
-  p.error ? `<div class="sc-err" role="alert">${esc(p.error.reason === 'notLoggedIn' ? T('The agent is not logged in.', 'agent 沒有登入。') : T('The agent could not do it.', 'agent 沒能完成。'))} <span class="muted">${esc(p.error.detail)}</span></div>` : '';
+  refused && !p.pieces && !p.proposing
+    ? `<div class="sc-err" role="alert">${esc(refused)}</div>`
+    : p.error ? `<div class="sc-err" role="alert">${esc(p.error.reason === 'notLoggedIn' ? T('The agent is not logged in.', 'agent 沒有登入。') : T('The agent could not do it.', 'agent 沒能完成。'))} <span class="muted">${esc(p.error.detail)}</span></div>` : '';
 
 function scopeHTML(p: PrdView): string {
   const key = JSON.stringify([p.pieces, p.scope]);
@@ -87,7 +95,7 @@ function scopeHTML(p: PrdView): string {
     draft.picked = new Set(p.scope?.picked ?? []);
     if (p.scope) draft.note = p.scope.note;
   }
-  const reading = p.proposing || (!p.pieces && !p.error);
+  const reading = p.proposing || (!p.pieces && !p.error && !refused);
   const pieces = (p.pieces ?? [])
     .map(
       x =>
@@ -108,7 +116,7 @@ function scopeHTML(p: PrdView): string {
   ${pieces}
   <label class="sc-label" for="scNote">${esc(T('Note (optional)', '補充（選填）'))}</label>
   <textarea id="scNote" rows="3">${esc(draft.note)}</textarea>
-  <div class="sc-acts"><button class="sc-link" id="scAgain"${reading ? ' disabled' : ''}>${esc(p.error && !p.pieces ? T('Retry', 'Retry / 再試一次') : T('Not divided right? Ask again', 'Agent 沒拆對？重新拆'))}</button><button class="btn primary" id="scGo"${reading || sending ? ' disabled' : ''}>${esc(T('Write the design', 'Write the design / 產生 design'))}</button></div>
+  <div class="sc-acts"><button class="sc-link" id="scAgain"${reading ? ' disabled' : ''}>${esc((p.error || refused) && !p.pieces ? T('Retry', 'Retry / 再試一次') : T('Not divided right? Ask again', 'Agent 沒拆對？重新拆'))}</button><button class="btn primary" id="scGo"${reading || sending ? ' disabled' : ''}>${esc(T('Write the design', 'Write the design / 產生 design'))}</button></div>
 </div>
 <div class="sc-after">${esc(T('To ask about the PRD first, ask the agent in Chat, then come back to tick.', '想先問 PRD 的內容，可以開對話問 agent，再回來勾。'))}</div>`;
 }
@@ -136,8 +144,23 @@ export function afterScopeCard(): void {
   const p = S.data?.prd;
   if (p?.stage === 'scope' && !p.pieces && !p.proposing && !p.error && !asked) {
     asked = true;
-    void api('POST', 'api/prd/propose', { lang: document.documentElement.lang }).catch(e => toast((e as Error).message));
+    propose();
   }
+}
+
+let redrawCard: () => void = () => {};
+
+function propose(): void {
+  refused = null;
+  void api('POST', 'api/prd/propose', { lang: document.documentElement.lang })
+    .then(prd => {
+      if (S.data && prd && typeof prd === 'object' && 'stage' in prd) S.data.prd = prd as PrdView;
+      redrawCard();
+    })
+    .catch(err => {
+      refused = (err as Error).message;
+      redrawCard();
+    });
 }
 
 async function go(): Promise<void> {
@@ -157,6 +180,7 @@ async function go(): Promise<void> {
 
 /** Wires the card's controls once, on the side body. */
 export function initScopeCard(redraw: () => void): void {
+  redrawCard = redraw;
   const body = $('#sideBody');
   body.addEventListener('change', e => {
     const box = (e.target as Element).closest<HTMLInputElement>('[data-piece]');
@@ -171,14 +195,7 @@ export function initScopeCard(redraw: () => void): void {
   body.addEventListener('click', e => {
     const t = e.target as Element;
     if (t.closest('#scGo')) void go();
-    else if (t.closest('#scAgain')) {
-      void api('POST', 'api/prd/propose', { lang: document.documentElement.lang })
-        .then(prd => {
-          if (S.data) S.data.prd = prd as PrdView;
-          redraw();
-        })
-        .catch(err => toast((err as Error).message));
-    }
+    else if (t.closest('#scAgain')) propose();
   });
 }
 

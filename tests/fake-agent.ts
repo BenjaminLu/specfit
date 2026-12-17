@@ -117,6 +117,15 @@ switch (prdMode) {
   case 'generate-break-refs':
     write(read().replace('## References', '## References (edited)') + '\n```flow id=f\nflowchart LR\n  a --> b\n```\n');
     break;
+  case 'regenerate-drop': {
+    // Writes the design anew without the flow the existing comment points at.
+    const md = read();
+    const at = md.indexOf('<!-- specfit:references -->');
+    const head = at < 0 ? md : md.slice(0, at);
+    const kept = (head.match(/<!-- @sf-comment[\s\S]*?<!-- \/@sf-comment -->\n?/g) ?? []).join('');
+    write(`${head.split('\n')[0]!}\n\n## Scope\n\nOnly the data.\n\n\`\`\`erd id=only\nTable a {\n  id int\n}\n\`\`\`\n\n${kept}${at < 0 ? '' : md.slice(at)}`);
+    break;
+  }
   case 'generate':
   case 'regenerate': {
     // The PRD files must be there while it runs.

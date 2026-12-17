@@ -32,7 +32,7 @@ import { chatFailed, curAgent, failureHTML, initChat, liveLine, loadChat, onChat
 import { initDiscuss, loadDiscuss, onDiscuss, showLit, showPoint } from './discuss.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { openRefs, refreshRefs } from './refs-modal.ts';
-import { initScopeCard, prdSubtitle } from './scope-card.ts';
+import { initScopeCard, noDesignYet, prdSubtitle } from './scope-card.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
 import { drawMermaid, onTheme } from './mermaid.ts';
@@ -258,7 +258,7 @@ function renderAll(opts: { side?: boolean } = {}): void {
   const sub = prdSubtitle();
   $('#docSub').textContent = sub ?? d.path;
   $('#docSub').classList.toggle('prd-sub', sub !== null);
-  $('#rail').classList.toggle('dim', !!d.prd && d.prd.stage !== 'designed');
+  $('#rail').classList.toggle('dim', noDesignYet(d.prd));
   $('#btnRefs').innerHTML = `<span class="rf-l">References · </span><span class="rf-n">${d.refs.pages.length + d.refs.repos.length}</span>`;
   $('#lgFrom').hidden = !fromCodeOf(d.doc).size;
   UI.relKey = null;
@@ -1794,8 +1794,8 @@ async function boot(): Promise<void> {
   renderMax();
   readZoom();
   UI.coachOff = store.get('sf-hint') === 'off';
-  UI.view = viewFromHash() ?? (d.importable || (d.prd && d.prd.stage !== 'designed') ? 'prose' : UI.view);
-  if (d.prd && d.prd.stage !== 'designed') UI.side = 'discuss';
+  UI.view = viewFromHash() ?? (d.importable || noDesignYet(d.prd) ? 'prose' : UI.view);
+  if (noDesignYet(d.prd)) UI.side = 'discuss';
   wire();
   wireImport();
   initCommentMode(scheduleRel);

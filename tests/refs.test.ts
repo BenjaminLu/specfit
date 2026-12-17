@@ -58,6 +58,16 @@ describe('kept in .local.json', () => {
 });
 
 describe('the References section', () => {
+  test('a start marker whose end was lost is left alone, and the captain\'s text after it survives the next two syncs', () => {
+    const md = `# T\n\n${REFS_START}\n## References\n\nMy own paragraph.\n`;
+    const s1 = referencesMarkdown([{ url: 'https://a.atlassian.net/wiki/x', kind: 'page', prd: true }], []);
+    const once = withReferences(md, s1);
+    expect(once).toContain('My own paragraph.');
+    const twice = withReferences(once, referencesMarkdown([], []) || s1.replace('PRD', 'Page'));
+    expect(twice).toContain('My own paragraph.');
+    expect(withReferences(twice, '')).toContain('My own paragraph.');
+  });
+
   const section = referencesMarkdown(
     [{ url: PRD, kind: 'page', prd: true }, { url: FIG, kind: 'figma' }, { url: 'https://example.com/notes', kind: 'page' }],
     [{ repo: '/code/booking-api', branch: 'feat/group-booking' }],

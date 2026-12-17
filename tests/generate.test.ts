@@ -72,6 +72,18 @@ test('the agent touching the References section breaks the contract: nothing wri
   expect(readFileSync(join(dir, 'design.md'), 'utf8')).toBe(before);
 });
 
+test('a regenerate that drops what an open comment points at breaks the contract: nothing written', async () => {
+  process.env.FAKE_AGENT = 'generate';
+  await generateDesign(dir, cfg(), { lang: 'en' });
+  const before = readFileSync(join(dir, 'design.md'), 'utf8');
+  expect(before).toContain('flow:booking-flow#pick');
+  process.env.FAKE_AGENT = 'regenerate-drop';
+  const r = await generateDesign(dir, cfg(), { lang: 'en', note: 'regenerate' });
+  expect(r.ok).toBe(false);
+  expect((r as { detail: string }).detail).toContain('flow:booking-flow#pick');
+  expect(readFileSync(join(dir, 'design.md'), 'utf8')).toBe(before);
+});
+
 test('decisions from Discuss go in the prompt, as data', async () => {
   process.env.FAKE_AGENT = 'generate';
   await generateDesign(dir, cfg(), { lang: 'en', decisions: ['{"question":"Hold seats how long?","answer":"10 minutes"}'] });

@@ -91,8 +91,10 @@ export function referencesMarkdown(refs: PageRef[], links: Link[]): string {
 
 /** `md` with its section replaced by `section`; with none there, added at the end; '' removes it. */
 export function withReferences(md: string, section: string): string {
-  const a = md.indexOf(REFS_START);
-  const b = a < 0 ? -1 : md.indexOf(REFS_END, a);
+  // The section is the last end marker and the start marker nearest before it: a start whose end was lost
+  // (an edit, another round) is the captain's text now, and never the beginning of what gets replaced.
+  const b = md.lastIndexOf(REFS_END);
+  const a = b < 0 ? -1 : md.lastIndexOf(REFS_START, b);
   if (a >= 0 && b >= 0) {
     const head = md.slice(0, a);
     const tail = md.slice(b + REFS_END.length);

@@ -1079,6 +1079,10 @@ function generateProblems(work: DesignDoc, end: DesignDoc, given: Set<string>): 
     return a < 0 || b < a ? null : md.slice(a, b + REFS_END.length);
   };
   if (section(work) !== section(end)) problems.push('the References section was changed; leave it as it is');
+  // Elements may go, but not one that a comment or question already there points at.
+  const left = targetsOf(end);
+  for (const c of work.comments) for (const t of c.target) if (!left.has(t)) problems.push(`comment ${c.id} points at ${t}; keep ${t}, which the comment is about`);
+  for (const q of work.questions) for (const t of q.target) if (!left.has(t)) problems.push(`question ${q.id || `for ${q.for}`} points at ${t}; keep ${t}`);
   // The rest are the import's own rules, prose aside.
   for (const p of importProblems(work, end, given)) if (!/^the text of prose:doc#|was removed or renamed|^the agent added no flow/.test(p)) problems.push(p);
   if (!end.nodes.some(isBlock)) problems.push('the design has no flow, sequence, ER or API block');

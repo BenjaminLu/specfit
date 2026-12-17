@@ -59,7 +59,7 @@ test('when the agent cannot divide the PRD, the card says why and offers Retry; 
 });
 
 test('a new PRD reference offers to write the design again; Regenerate makes one new version', async ({ page, app }) => {
-  useFake(app, 'prd', { FAKE_WAIT: '800' });
+  useFake(app, 'prd', { FAKE_WAIT: '2500' });
   await page.goto(app.url);
   await dropPrd(page);
   await page.locator('#scopeCard [data-piece=booking-api]').check();
@@ -79,8 +79,29 @@ test('a new PRD reference offers to write the design again; Regenerate makes one
   await page.locator('#rfRegen').click();
   await expect(page.locator('#rfModal')).toHaveCount(0);
   await expect(page.locator('.sc-card h3')).toHaveText('依你選的範圍寫 design');
+  // The design there stays on view while it is written again: no PRD placeholder, no dimmed views.
+  await expect(page.locator('.pane.show .prd-wait')).toHaveCount(0);
+  await expect(page.locator('.pane.show .prd-src')).toHaveCount(0);
+  await expect(page.locator('#rail')).not.toHaveClass(/dim/);
+  await expect(page.locator('#docSub')).toHaveText('正在重新產生 design');
   await expect(page.locator('.sc-intro')).toBeVisible({ timeout: 20_000 });
   const h = (await (await fetch(`${app.url}api/doc`)).json()) as { history: { note: string }[] };
   expect(h.history.at(-1)!.note).toBe('regenerate');
   expect(app.errors).toEqual([]);
+});
+
+test('when the request for the pieces is refused, the card stops reading, says why, and Retry asks again', async ({ page, app }) => {
+  useFake(app, 'prd');
+  let refuse = true;
+  await page.route('**/api/prd/propose', r => (refuse ? r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'busy: the agent is applying comments' }) }) : r.continue()));
+  await page.goto(app.url);
+  await dropPrd(page);
+  await expect(page.locator('.sc-err')).toContainText('busy: the agent is applying comments');
+  await expect(page.locator('#scopeCard .sc-spin')).toHaveCount(0);
+  await expect(page.locator('#scAgain')).toBeEnabled();
+  await expect(page.locator('#scGo')).toBeEnabled();
+  refuse = false;
+  await page.locator('#scAgain').click();
+  await expect(page.locator('#scopeCard .sc-piece')).toHaveCount(3);
+  await expect(page.locator('.sc-err')).toHaveCount(0);
 });
