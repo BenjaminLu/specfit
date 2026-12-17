@@ -10,6 +10,7 @@ import { chatHTML, renderCtx } from './chat.ts';
 import { deleteComment, findEl, numOf, showHoverOn, curPane, hideHover, popOpen, targetLabel, updateComment } from './comment-mode.ts';
 import { answerPoints, lightDiscuss, renderDiscuss, renderStrip, renderTalk } from './discuss.ts';
 import { T, Tf } from './i18n.ts';
+import { afterScopeCard, scopeCardHTML, scopeCardShown } from './scope-card.ts';
 import { api, editable, fullLabel, hooks, liveComments, noteText, points, S, statusOf, UI, type Mark } from './state.ts';
 import { $, $$, esc, isEnter, toast, trunc } from './util.ts';
 
@@ -155,6 +156,25 @@ export function renderSide(): void {
   lightDiscuss();
   renderStrip();
   renderTalk();
+  if (scopeCardShown()) {
+    // A PRD design not written yet: the card, in Discuss's place.
+    $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === 'discuss'));
+    $('#discFoot').hidden = true;
+    const html = scopeCardHTML();
+    if (body.dataset.tab !== 'prd' || html !== drawn) {
+      const ta = document.activeElement?.id === 'scNote' ? (document.activeElement as HTMLTextAreaElement) : null;
+      const caret = ta ? [ta.selectionStart, ta.selectionEnd] : null;
+      body.innerHTML = drawn = html;
+      body.dataset.tab = 'prd';
+      if (caret) {
+        const n = $<HTMLTextAreaElement>('#scNote');
+        n?.focus();
+        n?.setSelectionRange(caret[0]!, caret[1]!);
+      }
+    }
+    afterScopeCard();
+    return;
+  }
   if (UI.side === 'discuss') {
     renderDiscuss(body.dataset.tab !== 'discuss');
     body.dataset.tab = 'discuss';

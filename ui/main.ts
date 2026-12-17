@@ -32,6 +32,7 @@ import { chatFailed, curAgent, failureHTML, initChat, liveLine, loadChat, onChat
 import { initDiscuss, loadDiscuss, onDiscuss, showLit, showPoint } from './discuss.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { openRefs, refreshRefs } from './refs-modal.ts';
+import { initScopeCard, prdSubtitle } from './scope-card.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
 import { drawMermaid, onTheme } from './mermaid.ts';
@@ -254,6 +255,8 @@ function renderAll(opts: { side?: boolean } = {}): void {
     }
   }
   $('#docTitle').textContent = plainTitle(d.doc.title) || d.name;
+  $('#docSub').textContent = prdSubtitle() ?? d.path;
+  $('#rail').classList.toggle('dim', !!d.prd && d.prd.stage !== 'designed');
   $('#btnRefs').innerHTML = `<span class="rf-l">References · </span><span class="rf-n">${d.refs.pages.length + d.refs.repos.length}</span>`;
   $('#lgFrom').hidden = !fromCodeOf(d.doc).size;
   UI.relKey = null;
@@ -1077,6 +1080,22 @@ function listen(): void {
       onApplyError(d);
     });
     on<Parameters<typeof onDiscuss>[0]>('discuss', onDiscuss);
+    // A PRD design: the pieces came, the design is being written, or it was.
+    on<DocView['prd']>('prd', p => {
+      if (S.data) S.data.prd = p;
+      renderSide();
+      void reload();
+    });
+    on<{ version: number; pending: number }>('generate:done', d => {
+      clearTimeout(t);
+      UI.side = 'discuss';
+      void reload().then(() => toast(Tf('v{v} · the design is written · {n} to confirm', 'v{v} · design 寫好了 · {n} 則待確認', { v: d.version, n: d.pending }), 'ok'));
+    });
+    on<ApplyError>('generate:error', d => {
+      clearTimeout(t);
+      void reload();
+      toast(Tf('The design was not written: {m}', 'design 沒有寫成：{m}', { m: d.detail }));
+    });
     // on connect and after a reconnect, catch up on whatever changed since the last read
     es.addEventListener('open', () => {
       if (S.data) void reload();
@@ -1381,7 +1400,10 @@ async function sendImport(form: FormData): Promise<void> {
     importNote = null;
     pastedHtml = null;
     // A PRD runs no agent stage: the page asks for the captain's part next.
-    if (j.prd) return void reload();
+    if (j.prd) {
+      UI.side = 'discuss';
+      return void reload();
+    }
     // The stream usually says so first.
     if (counters.events === seen) beginImport({ file: j.source ?? '', at: j.at ?? new Date().toISOString(), lines: [] });
     void reload();
@@ -1770,7 +1792,8 @@ async function boot(): Promise<void> {
   renderMax();
   readZoom();
   UI.coachOff = store.get('sf-hint') === 'off';
-  UI.view = viewFromHash() ?? (d.importable ? 'prose' : UI.view);
+  UI.view = viewFromHash() ?? (d.importable || (d.prd && d.prd.stage !== 'designed') ? 'prose' : UI.view);
+  if (d.prd && d.prd.stage !== 'designed') UI.side = 'discuss';
   wire();
   wireImport();
   initCommentMode(scheduleRel);
@@ -1788,6 +1811,7 @@ async function boot(): Promise<void> {
     placePopover();
   });
   initDiscuss();
+  initScopeCard(renderSide);
   initAppendix();
   enableTableDrag(() => {
     renderPane('er');

@@ -12,6 +12,7 @@ import type { Answer, Decision, Discussion } from '../src/discuss/log.ts';
 import { replyHTML } from './reply.ts';
 import { popOpen } from './comment-mode.ts';
 import { getLang, T, Tf } from './i18n.ts';
+import { prdIntroHTML } from './scope-card.ts';
 import { renderSide } from './side.ts';
 import { loadAppendix } from './views/appendix.ts';
 import { api, fullLabel, hooks, points, REG, S, SEEN, UI } from './state.ts';
@@ -680,6 +681,10 @@ function lineHTML(d: Discussion, closing = false): string {
 }
 
 export function discussHTML(): string {
+  return prdIntroHTML() + discussBodyHTML();
+}
+
+function discussBodyHTML(): string {
   const s = S.disc;
   if (!s || !S.data) return `<div class="empty-note">${T('Loading…', '讀取中…')}</div>`;
   if (s.state !== 'ready') return setupHTML(s);

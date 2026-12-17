@@ -93,7 +93,11 @@ paths:
 /** FAKE_STEP ms between the steps of a slow agent, so a test can watch the working copy change. */
 const step = () => Bun.sleep(Number(process.env.FAKE_STEP ?? 0));
 
-switch (mode) {
+// One fake for a PRD design's whole way: the pieces when asked for them, the design otherwise.
+const prdMode = mode === 'prd' ? (prompt.includes('List the pieces of work') ? 'scope' : 'generate') : mode;
+if (mode === 'prd' && prdMode === 'generate') await Bun.sleep(Number(process.env.FAKE_WAIT ?? 0));
+
+switch (prdMode) {
   case 'scope':
     console.log('Read the PRD.');
     console.log('piece: booking-api | Booking API | Create and cancel group bookings, hold seats');
