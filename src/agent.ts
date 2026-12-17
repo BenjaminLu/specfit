@@ -325,9 +325,25 @@ function swallowingFlag(argv: string[]): string | null {
 
 export type Skill = 'design-apply' | 'design-chat' | 'design-chat-session' | 'design-import' | 'design-discuss' | 'design-scope' | 'design-generate';
 
+const skillBody = (skill: Skill) => readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '').trim();
+
+/** design-import's sections that say how the blocks, the "To confirm" comments and the marks are written. */
+const IMPORT_FORMATS = ['The four blocks', 'Where you cannot tell: "To confirm"', 'Existing code'];
+
+/**
+ * A skill's text for the prompt. The agent sees only this text, never the skills folder, so design-generate gets
+ * design-import's block formats appended rather than a pointer to them.
+ */
 export function skillText(skill: Skill): string {
-  const md = readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8');
-  return md.replace(/^---\n[\s\S]*?\n---\n/, '').trim();
+  const md = skillBody(skill);
+  if (skill !== 'design-generate') return md;
+  const sections = skillBody('design-import').split(/\n(?=## )/);
+  const formats = IMPORT_FORMATS.map(h => {
+    const s = sections.find(x => x.startsWith(`## ${h}\n`));
+    if (!s) throw new Error(`skills/design-import/SKILL.md has no "## ${h}" section`);
+    return s.trim();
+  });
+  return `${md}\n\n${formats.join('\n\n')}`;
 }
 
 export interface RunResult {

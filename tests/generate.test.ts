@@ -128,3 +128,14 @@ describe('regenerate', () => {
     expect(readFileSync(record, 'utf8')).toContain('10 minutes');
   });
 });
+
+test('the generate prompt carries the block formats itself: the agent cannot read another skill', async () => {
+  process.env.FAKE_AGENT = 'generate';
+  await generateDesign(dir, cfg(), { lang: 'en' });
+  const prompt = readFileSync(record, 'utf8');
+  expect(prompt).toContain('```flow id=<id>');
+  expect(prompt).toContain('```erd id=<id>');
+  expect(prompt).toContain('`target` is the closest element');
+  expect(prompt).toContain("[note: 'from: <path>']");
+  expect(prompt).not.toContain('skills/design-import/SKILL.md');
+});
