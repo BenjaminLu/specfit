@@ -1,0 +1,66 @@
+// A design written from a PRD: `<design>/prd.json` says where it stands. The PRD itself is kept as
+// it came, in source/ (src/importer.ts); the pieces of work the agent saw in it (src/scope.ts),
+// the part the captain picked, and the version the last generate round made (src/generate.ts).
+// A broken file is no state, with the reason, not a crash.
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { atomicWrite } from './store.ts';
+
+export const PRD_FILE = 'prd.json';
+
+export interface Piece {
+  id: string;
+  title: string;
+  summary: string;
+}
+
+export interface PrdState {
+  /** File names under source/, oldest first. */
+  sources: string[];
+  /** Null until the agent proposed them. */
+  pieces: Piece[] | null;
+  /** Null until the captain decided. */
+  scope: { picked: string[]; note: string } | null;
+  /** The version the last generate round made. */
+  generated: number | null;
+  /** The PRD addresses that round was written from: a reference added or removed since shows. */
+  generatedFrom?: string[];
+}
+
+export function readPrdDetailed(dir: string): { state: PrdState | null; problem?: string } {
+  let text: string;
+  try {
+    text = readFileSync(join(dir, PRD_FILE), 'utf8');
+  } catch (e) {
+    if (['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')) return { state: null };
+    return { state: null, problem: e instanceof Error ? e.message : String(e) };
+  }
+  let j: Partial<PrdState> | null;
+  try {
+    j = JSON.parse(text) as Partial<PrdState> | null;
+  } catch (e) {
+    return { state: null, problem: e instanceof Error ? e.message : String(e) };
+  }
+  const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
+  const piece = (p: unknown): p is Piece => !!p && typeof p === 'object' && ['id', 'title', 'summary'].every(k => typeof (p as Record<string, unknown>)[k] === 'string');
+  if (!j || typeof j !== 'object' || !strings(j.sources)) return { state: null, problem: 'sources is not a list of file names' };
+  if (j.pieces !== null && !(Array.isArray(j.pieces) && j.pieces.every(piece))) return { state: null, problem: 'pieces is not a list of pieces' };
+  if (j.scope !== null && !(j.scope && strings(j.scope.picked) && typeof j.scope.note === 'string')) return { state: null, problem: 'scope is not picked pieces and a note' };
+  if (j.generated !== null && typeof j.generated !== 'number') return { state: null, problem: 'generated is not a version' };
+  return {
+    state: {
+      sources: j.sources,
+      pieces: j.pieces ?? null,
+      scope: j.scope ?? null,
+      generated: j.generated ?? null,
+      ...(strings(j.generatedFrom) ? { generatedFrom: j.generatedFrom } : {}),
+    },
+  };
+}
+
+export const readPrd = (dir: string): PrdState | null => readPrdDetailed(dir).state;
+
+export function writePrd(dir: string, s: PrdState): void {
+  atomicWrite(join(dir, PRD_FILE), `${JSON.stringify(s, null, 2)}\n`);
+}

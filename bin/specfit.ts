@@ -30,11 +30,12 @@ import { designHome, isDesignName, NAME_RULE, realPath, tildePath } from '../src
 import { DEFAULT_PORT, DesignOpenError, PORT_TRIES, startServer, type SpecfitServer } from '../src/server.ts';
 import { liveHolder, lockMessage, releaseHeldLocks, SERVER_LOCK, takeRoundLock, type LockHolder } from '../src/round-lock.ts';
 import { DesignStore } from '../src/store.ts';
+import { readRefs, referencesMarkdown, refKind, withReferences } from '../src/refs.ts';
 import { installSkills, skillsDir, SkillsInstallError, type SkillsAgent } from '../src/skills-install.ts';
 
 const USAGE = `usage: specfit [name] [--here] [--port N] [--no-open]
        specfit export [name] [--here] [--kind K]... [--delta] [--comments]
-       specfit import <file or Confluence page address> [--here] [--name N] [--force] [--repo PATH [--branch B]]
+       specfit import <file or Confluence page address> [--prd] [--here] [--name N] [--force] [--repo PATH [--branch B]]...
        specfit link <name> [PATH [--branch B] | --remove PATH [--branch B]] [--here]
        specfit skills install [--claude|--codex] [--force]
 
@@ -50,7 +51,11 @@ keep them in another folder; --here uses design/ in the current folder instead.
                    agent adds the flow, sequence, ER and API and marks what it could not
                    tell as "To confirm". The name is --name, else the document's first heading.
                    --force replaces an existing design that has blocks or open comments.
-                   --repo links the design to that repo first (see specfit link).
+                   --repo links the design to that repo first (see specfit link); give it
+                   once per repo, each --branch after the --repo it belongs to.
+                   --prd: the document is a PRD, not yet a design. It is kept as a reference,
+                   and the design starts empty: open it to pick your part, and the agent
+                   writes the design for that part.
                    A page of a Confluence Cloud site can be given by its address, in quotes:
                    one that needs a login is read in your Chrome, through Claude in Chrome.
   specfit link     link a design to git repos on this machine, each with a branch (the one
@@ -129,6 +134,11 @@ function linkCommand(argv: string[]): never {
     ignoreLocal(home);
     console.log(addLink(dir, link) ? `${name} is linked to ${linkedPath(link)} on ${link.branch} (read only).` : `${name} was already linked to ${linkedPath(link)} on ${link.branch}.`);
   }
+  // design.md's References section lists the repos too.
+  const store = new DesignStore(dir);
+  const cur = store.read();
+  const next = withReferences(cur.md, referencesMarkdown(readRefs(dir), readLinksDetailed(dir).links));
+  if (next !== cur.md) store.writeMd(next, 'references', { expectHash: cur.hash });
   process.exit(0);
 }
 
@@ -167,20 +177,27 @@ async function importCommand(argv: string[]): Promise<never> {
   let name: string | undefined;
   let force = false;
   let here = false;
-  let repoGiven: string | undefined;
-  let branch: string | undefined;
+  let prd = false;
+  /** Each --repo, with the --branch that follows it. */
+  const repos: { repo: string; branch?: string }[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '-h' || a === '--help') {
       console.log(USAGE);
       process.exit(0);
     } else if (a === '--repo') {
-      repoGiven = argv[++i];
-      if (!repoGiven) die('--repo needs the path of a git repo');
+      const repo = argv[++i];
+      if (!repo) die('--repo needs the path of a git repo');
+      repos.push({ repo });
     } else if (a === '--branch') {
-      branch = argv[++i];
+      const branch = argv[++i];
       if (!branch) die('--branch needs a branch name');
-    } else if (a === '--name') {
+      const last = repos.at(-1);
+      if (!last) die('--branch goes with the --repo before it');
+      if (last.branch !== undefined) die(`--repo ${last.repo} has a --branch already`);
+      last.branch = branch;
+    } else if (a === '--prd') prd = true;
+    else if (a === '--name') {
       name = argv[++i]?.normalize('NFC');
       if (!name) die('--name needs a design name');
     } else if (a === '--force') force = true;
@@ -192,27 +209,28 @@ async function importCommand(argv: string[]): Promise<never> {
   if (!file) die(`which file?\n\n${USAGE}`);
   const home = homeFor(here);
   refuseUnmoved(migrate(home, here), name);
-  if (branch !== undefined && repoGiven === undefined) die('--branch goes with --repo');
-  const link = repoGiven === undefined ? null : linkArg(repoGiven, branch); // before anything is made
+  const links = repos.map(r => linkArg(r.repo, r.branch)); // before anything is made
   const flag = here ? ' --here' : '';
   const t0 = performance.now();
   let prep: Prepared;
   let page: Page | null = null;
   try {
     if (isUrl(file)) page = await readPage(file, l => console.error(l));
-    prep = prepareImport(page?.input ?? readSourceFile(resolve(file)), { home, name, force });
+    const refs = page ? [{ url: file, kind: refKind(file), ...(prd && refKind(file) === 'page' ? { prd: true as const } : {}) }] : [];
+    if (links.length) ignoreLocal(home);
+    prep = prepareImport(page?.input ?? readSourceFile(resolve(file)), { home, name, force, kind: prd ? 'prd' : 'design', refs, links });
   } catch (e) {
     die(e instanceof Error ? e.message : String(e));
   }
   const where = tildePath(join(prep.dir, 'design.md'));
-  if (link !== null) {
-    ignoreLocal(home);
-    addLink(prep.dir, link);
-    console.log(`Linked ${prep.name} to ${linkedPath(link)} on ${link.branch} (read only).`);
-  }
+  for (const link of links) console.log(`Linked ${prep.name} to ${linkedPath(link)} on ${link.branch} (read only).`);
   if (page?.images) console.log(`${page.images} picture${page.images === 1 ? ' was' : 's were'} not imported; the text keeps the name and link of each.`);
   if (page?.macros.length) console.log(`Not imported, as Confluence gives no text for them: ${page.macros.join(', ')}.`);
   console.log(`Converted ${page ? `"${page.title}"` : basename(file)} into ${where} (v${prep.version}); the original is in ${tildePath(join(prep.dir, prep.source))}.`);
+  if (prep.prd) {
+    console.log(`Kept as a PRD: design.md has its title and references for now. Open the design to pick your part of it, and the agent writes the design for that part: specfit ${prep.name}${flag}`);
+    process.exit(0);
+  }
   console.log('The agent is adding the flow, sequence, ER and API…');
   let res: ImportResult;
   try {

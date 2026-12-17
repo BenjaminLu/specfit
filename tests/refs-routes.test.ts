@@ -51,7 +51,8 @@ test('a page, a Figma file and a repo are listed, and written into design.md', a
   expect((await send('POST', '/api/refs', { repo })).status).toBe(201);
   const d = await get('/api/doc');
   expect(d.refs.pages).toEqual([{ url: PRD, kind: 'page', prd: true }, { url: FIG, kind: 'figma' }]);
-  expect(d.refs.repos).toEqual([{ path: repo, shown: expect.any(String), folder: 'booking-api', branch: 'main' }]);
+  expect(d.refs.repos).toEqual([{ folder: 'booking-api', branch: 'main' }]);
+  expect(JSON.stringify(d)).not.toContain(repo);
   expect(md()).toContain(`- PRD: [acme.atlassian.net/…/1/A](${PRD})`);
   expect(md()).toContain(`- Figma: [www.figma.com/…/AbC/B](${FIG})`);
   expect(md()).toContain('- Repo: `booking-api` @ `main`');
@@ -76,7 +77,7 @@ test('marking, removing and a bad repo', async () => {
 test('removing a repo', async () => {
   start();
   await send('POST', '/api/refs', { repo });
-  expect((await send('DELETE', '/api/refs', { path: repo, branch: 'main' })).status).toBe(200);
+  expect((await send('DELETE', '/api/refs', { folder: 'booking-api', branch: 'main' })).status).toBe(200);
   expect((await get('/api/doc')).refs.repos).toEqual([]);
 });
 

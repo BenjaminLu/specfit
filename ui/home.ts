@@ -99,21 +99,27 @@ function render(root: HTMLElement, l: Listing): void {
     <div class="hm-line"><input id="newName" class="hm-in mono" autocomplete="off" spellcheck="false" placeholder="coffee"><button class="btn primary" type="submit">${esc(T('Create', '建立'))}</button><button class="btn" type="button" data-cancel>${esc(T('Cancel', '取消'))}</button></div>
     <div class="hm-err" id="newErr" role="alert"></div>
   </form>
-  <form class="hm-form" id="impForm" hidden>
-    <label class="hm-label" for="impFile">${esc(T('A .md or .html document', '一份 .md 或 .html 文件'))}</label>
-    <div class="hm-line"><input id="impFile" class="hm-in" type="file" accept=".md,.markdown,.txt,.html,.htm"></div>
-    <label class="hm-label" for="impUrl">${esc(T('Or the address of a Confluence page', '或一個 Confluence 頁面的網址'))}</label>
-    <div class="hm-line"><input id="impUrl" class="hm-in mono" type="url" autocomplete="off" spellcheck="false" placeholder="https://<site>.atlassian.net/wiki/spaces/…/pages/…"></div>
-    <div class="hm-tip">${esc(T('Copy it from the page in your browser. A page that needs a login is read in your Chrome, where you are logged in to Confluence: about 20 to 40 seconds. Only that page, not the pages under it; its pictures are not imported, only their names and links.', '在瀏覽器打開那一頁，複製網址貼上。需要登入的頁面會用你已登入 Confluence 的 Chrome 讀取，約 20 到 40 秒。只匯入這一頁，不含底下的子頁；頁面裡的圖片不會帶進來，只留名稱和連結。'))}</div>
-    <label class="hm-label" for="impName">${esc(T('Name (optional: the document’s first heading by default)', '名稱（可不填，預設用文件的第一個標題）'))}</label>
-    <div class="hm-line"><input id="impName" class="hm-in mono" autocomplete="off" spellcheck="false"></div>
-    <label class="hm-label" for="impRepo">${esc(T('Repo to read (optional): the full path of a git work tree. Only read, never changed.', '要參考的倉庫（可不填）：git 工作目錄的完整路徑。只讀取，不會改動。'))}</label>
-    <div class="hm-line"><input id="impRepo" class="hm-in mono" autocomplete="off" spellcheck="false" placeholder="/Users/me/app"></div>
-    <label class="hm-label" for="impBranch">${esc(T('Branch (optional: the one checked out by default)', '分支（可不填，預設用目前檢出的分支）'))}</label>
-    <div class="hm-line"><input id="impBranch" class="hm-in mono" autocomplete="off" spellcheck="false" placeholder="main"><button class="btn primary" type="submit">${esc(T('Import', '匯入'))}</button><button class="btn" type="button" data-cancel>${esc(T('Cancel', '取消'))}</button></div>
+  <section class="hm-imp" id="impSec" hidden>
+  <h2>${esc(T('Import', 'Import / 匯入'))}</h2>
+  <form class="hm-form" id="impForm">
+    <div class="hm-label">${esc(T('This document is', '這份文件是？'))}</div>
+    <div class="hm-seg" id="impKind" role="radiogroup">
+      <button type="button" role="radio" data-kind="prd" aria-checked="true" class="on"><b>PRD</b><span>${esc(T('Requirements, with nothing built yet. Pick your part first, then the design is written', '需求，還沒有實作。先選你負責的範圍，再產生 design'))}</span></button>
+      <button type="button" role="radio" data-kind="design" aria-checked="false"><b>Design spec</b><span>${esc(T('A design that says how it is built: import it and go on from there', '已經有實作設計，直接匯入接著改'))}</span></button>
+    </div>
+    <label class="hm-label" for="impUrl">${esc(T('Address of a Confluence page', 'Confluence 頁面網址'))}</label>
+    <input id="impUrl" class="hm-in" type="url" autocomplete="off" spellcheck="false" placeholder="https://<site>.atlassian.net/wiki/spaces/…/pages/…">
+    <div class="hm-tip">${esc(T('With the Confluence page open, copy the address bar and paste it here. A public page is read directly; one that needs a login is read in your Chrome.', '開著 Confluence 頁面，複製網址列貼上。公開頁面直接讀；需要登入的頁面會用你的 Chrome 讀。'))}</div>
+    <div class="hm-drop" id="impDrop" role="button" tabindex="0">${esc(T('Or drop a file here (.md / .html)', '或拖一個檔案進來（.md / .html）'))}</div>
+    <input id="impFile" type="file" accept=".md,.markdown,.txt,.html,.htm" hidden>
+    <div class="hm-label">${esc(T('Repos to read (any number)', '要參考的倉庫（可多個）'))}</div>
+    <div id="impRepos">${repoRow(true)}</div>
+    <button type="button" class="hm-more" id="impMore">${esc(T('+ Another repo', '+ Another repo / 再加一個'))}</button>
     <div class="hm-tip" id="impWait" role="status" hidden></div>
     <div class="hm-err" id="impErr" role="alert"></div>
+    <div class="hm-foot"><span class="hm-tip">${esc(T("A PRD's address is kept as a reference.", 'PRD 網址會自動存成 reference。'))}</span><button class="btn primary" type="submit">${esc(T('Import', 'Import / 匯入'))}</button></div>
   </form>
+  </section>
   ${
     l.designs.length
       ? `<ul class="hm-list" id="list">${l.designs.map(row).join('')}</ul>`
@@ -122,14 +128,61 @@ function render(root: HTMLElement, l: Listing): void {
 </main>`;
 }
 
+/** One repo row: the path of a git work tree and a branch (the checked-out one when empty). The first keeps the ids. */
+function repoRow(first = false): string {
+  return `<div class="hm-repo"><input${first ? ' id="impRepo"' : ''} class="hm-in mono" data-repo autocomplete="off" spellcheck="false" placeholder="${esc(T('/path/to/repo', '/path/to/repo'))}" aria-label="${esc(T('Repo path', '倉庫路徑'))}"><input${first ? ' id="impBranch"' : ''} class="hm-in mono" data-branch autocomplete="off" spellcheck="false" placeholder="${esc(T('branch', '分支'))}" aria-label="${esc(T('Branch', '分支'))}"></div>`;
+}
+
+/** The file dropped on, or chosen through, the drop area. */
+let picked: File | null = null;
+
 function wire(): void {
   const form = (id: string) => $<HTMLFormElement>(`#${id}`);
   const show = (which: 'newForm' | 'impForm' | null) => {
-    for (const id of ['newForm', 'impForm']) form(id).hidden = id !== which;
-    if (which) $<HTMLInputElement>(which === 'newForm' ? '#newName' : '#impFile').focus();
+    form('newForm').hidden = which !== 'newForm';
+    $('#impSec').hidden = which !== 'impForm';
+    if (which) $<HTMLInputElement>(which === 'newForm' ? '#newName' : '#impUrl').focus();
   };
   $('#btnNew').onclick = () => show('newForm');
-  $('#btnImport').onclick = () => show('impForm');
+  $('#btnImport').onclick = () => show($('#impSec').hidden ? 'impForm' : null);
+  $('#impKind').onclick = e => {
+    const b = (e.target as Element).closest<HTMLElement>('[data-kind]');
+    if (!b) return;
+    for (const x of $('#impKind').querySelectorAll<HTMLElement>('[data-kind]')) {
+      x.classList.toggle('on', x === b);
+      x.setAttribute('aria-checked', String(x === b));
+    }
+  };
+  $('#impMore').onclick = () => {
+    $('#impRepos').insertAdjacentHTML('beforeend', repoRow());
+    $<HTMLInputElement>('#impRepos .hm-repo:last-child [data-repo]').focus();
+  };
+  const drop = $('#impDrop');
+  const file = $<HTMLInputElement>('#impFile');
+  const pick = (f: File | null) => {
+    picked = f;
+    drop.classList.toggle('has', !!f);
+    drop.textContent = f ? Tf('{file} · drop another to change it', '{file} · 再拖一個可以換掉', { file: f.name }) : T('Or drop a file here (.md / .html)', '或拖一個檔案進來（.md / .html）');
+  };
+  drop.onclick = () => file.click();
+  drop.onkeydown = e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      file.click();
+    }
+  };
+  file.onchange = () => pick(file.files?.[0] ?? null);
+  drop.ondragover = e => {
+    e.preventDefault();
+    drop.classList.add('over');
+  };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => {
+    e.preventDefault();
+    drop.classList.remove('over');
+    const f = e.dataTransfer?.files[0];
+    if (f) pick(f);
+  };
   document.querySelectorAll<HTMLElement>('[data-cancel]').forEach(b => (b.onclick = () => show(null)));
   $('#noteX').onclick = () => {
     store.set(NOTE_KEY, 'off');
@@ -157,12 +210,12 @@ function wire(): void {
 
   form('impForm').onsubmit = async ev => {
     ev.preventDefault();
-    const file = $<HTMLInputElement>('#impFile').files?.[0];
+    const file = picked ?? $<HTMLInputElement>('#impFile').files?.[0];
     const address = $<HTMLInputElement>('#impUrl').value.trim();
-    const name = $<HTMLInputElement>('#impName').value.trim().normalize('NFC');
+    const kind = $('#impKind .on')?.dataset.kind === 'design' ? 'design' : 'prd';
     $('#impErr').textContent = '';
     if (!file && !address) {
-      $('#impErr').textContent = T('Choose a document, or paste the address of a Confluence page.', '先選一份文件，或貼上 Confluence 頁面的網址。');
+      $('#impErr').textContent = T('Paste the address of a Confluence page, or drop a document.', '貼上 Confluence 頁面的網址，或拖一份文件進來。');
       return;
     }
     if (file && address) {
@@ -172,11 +225,13 @@ function wire(): void {
     const body = new FormData();
     if (file) body.set('file', file);
     else body.set('address', address);
-    if (name) body.set('name', name);
-    const repo = $<HTMLInputElement>('#impRepo').value.trim();
-    if (repo) body.set('repo', repo);
-    const branch = $<HTMLInputElement>('#impBranch').value.trim();
-    if (branch) body.set('branch', branch);
+    body.set('kind', kind);
+    for (const row of document.querySelectorAll<HTMLElement>('#impRepos .hm-repo')) {
+      const repo = $<HTMLInputElement>('[data-repo]', row).value.trim();
+      if (!repo) continue;
+      body.append('repo', repo);
+      body.append('branch', $<HTMLInputElement>('[data-branch]', row).value.trim());
+    }
     busy(form('impForm'), true);
     $('#impWait').hidden = !address;
     if (address) $('#impWait').textContent = T('Reading the page… a page behind a login opens in your Chrome for a moment.', '讀取頁面中…需要登入的頁面會在你的 Chrome 開一下分頁。');
@@ -186,7 +241,7 @@ function wire(): void {
       location.href = designUrl(r.name);
     } catch (e) {
       $('#impWait').hidden = true;
-      $('#impErr').textContent = whyNot(e, name);
+      $('#impErr').textContent = whyNot(e, '');
       busy(form('impForm'), false);
     }
   };

@@ -24,6 +24,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import TurndownService from 'turndown';
+import { addLink, readLinks, type Link } from './link.ts';
+import { writePrd } from './prd.ts';
+import { addRef, readRefs, referencesMarkdown, withReferences, type PageRef } from './refs.ts';
 import {
   importRound,
   loadConfig,
@@ -339,6 +342,8 @@ export interface Prepared {
   source: string;
   /** The version holding the converted text. */
   version: number;
+  /** A PRD: no agent stage; the captain picks their part first. */
+  prd?: true;
 }
 
 /** Reads a file the way Specfit reads anything it did not write: a regular file, no symlink, at most 2 MB. */
@@ -379,7 +384,20 @@ function wouldReplace(mdPath: string, file: string): string | null {
  * a running round, and refuses a design another Specfit server has open (its
  * `.server.lock`); a directory it made for a refused or failed import is removed.
  */
-export function prepareImport(input: ImportInput, opts: { home: string; name?: string; force?: boolean; lock?: typeof takeRoundLock }): Prepared {
+export function prepareImport(
+  input: ImportInput,
+  opts: {
+    home: string;
+    name?: string;
+    force?: boolean;
+    lock?: typeof takeRoundLock;
+    /** A PRD is kept as a source and a reference: design.md starts with only its title. Default 'design'. */
+    kind?: 'prd' | 'design';
+    /** References and repo links to keep with the design, listed in its References section. */
+    refs?: PageRef[];
+    links?: Link[];
+  },
+): Prepared {
   const md = toMarkdown(input.filename, input.bytes);
   const given = opts.name?.normalize('NFC');
   if (given !== undefined && !isDesignName(given)) throw new ImportError(`"${given}" is not a design name: use letters, digits, "-", "_" and ".", not starting with "."`, 'name');
@@ -405,7 +423,14 @@ export function prepareImport(input: ImportInput, opts: { home: string; name?: s
     const replace = !opts.force && existsSync(mdPath0) ? wouldReplace(mdPath0, input.filename) : null;
     if (replace) throw new ImportError(replace, 'exists');
     const source = saveSource(dir, input.filename, input.bytes);
-    const text = serializeDoc(assignIds(parseDoc(md)).doc);
+    const prd = opts.kind === 'prd';
+    for (const r of opts.refs ?? []) addRef(dir, r);
+    for (const l of opts.links ?? []) addLink(dir, l);
+    const title = parseDoc(md).title.trim() || basename(input.filename, extname(input.filename));
+    const body = prd ? `# ${title}\n` : md;
+    const section = referencesMarkdown(readRefs(dir), readLinks(dir));
+    const text = serializeDoc(assignIds(parseDoc(section ? withReferences(body, section) : body)).doc);
+    if (prd) writePrd(dir, { sources: [source], pieces: null, scope: null, generated: null });
     const mdPath = join(dir, 'design.md');
     let version: number;
     if (!existsSync(mdPath)) {
@@ -416,7 +441,7 @@ export function prepareImport(input: ImportInput, opts: { home: string; name?: s
       version = new DesignStore(dir).writeMd(text, `import ${basename(source)} · text`);
     }
     done = true;
-    return { name, dir, source, version };
+    return { name, dir, source, version, ...(prd ? { prd: true as const } : {}) };
   } finally {
     lock.release();
     if (made && !done) rmSync(dir, { recursive: true, force: true });

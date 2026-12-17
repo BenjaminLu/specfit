@@ -95,11 +95,6 @@ test('a plain folder holding the name is said as it is, and a failed list shows 
   await page.locator('#newName').fill('plain');
   await page.locator('#newForm [type=submit]').click();
   await expect(page.locator('#newErr')).toContainText('is taken: a design or a folder');
-  await page.locator('#btnImport').click();
-  await page.locator('#impFile').setInputFiles({ name: 'x.md', mimeType: 'text/markdown', buffer: Buffer.from('# T\n') });
-  await page.locator('#impName').fill('plain');
-  await page.locator('#impForm [type=submit]').click();
-  await expect(page.locator('#impErr')).toContainText('"plain" is taken');
 
   await page.route('**/api/designs', route => (route.request().method() === 'GET' ? route.fulfill({ status: 500, json: { error: 'EACCES: permission denied, scandir' } }) : route.continue()));
   await page.goto(app.url);
@@ -110,18 +105,19 @@ test('Import: a refused document leaves nothing behind and the same name works n
   useFake(app, 'import', { FAKE_STEP: '300' });
   await page.goto(app.url);
   await page.locator('#btnImport').click();
-  await page.locator('#impName').fill('prd');
+  await page.locator('#impKind [data-kind=design]').click();
+  const before = readdirSync(join(app.dir, '..')).sort();
   await page.locator('#impFile').setInputFiles({ name: 'spec.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK') });
   await page.locator('#impForm [type=submit]').click();
   await expect(page.locator('#impErr')).toContainText('Word files');
-  expect(existsSync(join(app.dir, '..', 'prd'))).toBe(false);
+  expect(readdirSync(join(app.dir, '..')).sort()).toEqual(before);
 
   await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
   await page.locator('#impForm [type=submit]').click();
-  await expect(page).toHaveURL(/\/d\/prd\/$/);
+  await expect(page).toHaveURL(/\/d\/Booking-rules\/$/);
   await expect(page.locator('.pane.show .content')).toContainText('A class holds 8.');
   await expect(page.locator('#status .agent')).toHaveCount(0, { timeout: 20_000 });
-  expect(readdirSync(join(app.dir, '..', 'prd', 'source'))).toEqual(['spec.md']);
+  expect(readdirSync(join(app.dir, '..', 'Booking-rules', 'source'))).toEqual(['spec.md']);
 });
 
 test('Import says how to bring a Confluence page in, and refuses an address that is not one, or a file and an address together', async ({ page, app }) => {
@@ -129,12 +125,12 @@ test('Import says how to bring a Confluence page in, and refuses an address that
   await page.locator('#btnImport').click();
   await expect(page.locator('#impForm')).toContainText('Confluence');
   await expect(page.locator('#impForm .hm-tip').first()).toContainText('Chrome');
+  const before = readdirSync(join(app.dir, '..')).sort();
   await page.locator('#impUrl').fill('https://example.com/doc');
-  await page.locator('#impName').fill('prd');
   await page.locator('#impForm [type=submit]').click();
   await expect(page.locator('#impErr')).toContainText('Confluence Cloud');
   await expect(page.locator('#impWait')).toBeHidden();
-  expect(existsSync(join(app.dir, '..', 'prd'))).toBe(false);
+  expect(readdirSync(join(app.dir, '..')).sort()).toEqual(before);
   await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# A\n') });
   await page.locator('#impForm [type=submit]').click();
   await expect(page.locator('#impErr')).toHaveText('A document or an address, not both.');
@@ -148,7 +144,7 @@ test('Import with a repo path links the design; a path that is not a work tree i
     spawnSync('git', ['-C', repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x']);
     await page.goto(`${app.url}?lang=en`);
     await page.locator('#btnImport').click();
-    await page.locator('#impName').fill('linked');
+    await page.locator('#impKind [data-kind=design]').click();
     await page.locator('#impRepo').fill('relative/repo');
     await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
     await page.locator('#impForm [type=submit]').click();
@@ -156,9 +152,10 @@ test('Import with a repo path links the design; a path that is not a work tree i
     await page.locator('#impRepo').fill(join(repo, 'missing'));
     await page.locator('#impForm [type=submit]').click();
     await expect(page.locator('#impErr')).toContainText('is not a git work tree');
-    expect(existsSync(join(app.dir, '..', 'linked'))).toBe(false);
+    expect(existsSync(join(app.dir, '..', 'Booking-rules'))).toBe(false);
     await page.goto(`${app.url}?lang=zh-TW`);
     await page.locator('#btnImport').click();
+    await page.locator('#impKind [data-kind=design]').click();
     await page.locator('#impRepo').fill('relative/repo');
     await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n') });
     await page.locator('#impForm [type=submit]').click();
@@ -184,9 +181,55 @@ test('Import without a name takes it from the document', async ({ page, app }) =
   useFake(app, 'import', { FAKE_STEP: '300' });
   await page.goto(app.url);
   await page.locator('#btnImport').click();
+  await page.locator('#impKind [data-kind=design]').click();
   await page.locator('#impFile').setInputFiles({ name: 'x.md', mimeType: 'text/markdown', buffer: Buffer.from('# Refund policy\n\ntext\n') });
   await page.locator('#impForm [type=submit]').click();
   await expect(page).toHaveURL(/\/d\/Refund-policy\/$/);
+});
+
+test('Import asks what the document is, PRD first; repo rows are added and each sends its repo and branch', async ({ page, app }) => {
+  useFake(app, 'crash');
+  await page.goto(app.url);
+  await page.locator('#btnImport').click();
+  await expect(page.locator('#impKind [data-kind]')).toHaveText([/^PRD/, /^Design spec/]);
+  await expect(page.locator('#impKind .on')).toHaveAttribute('data-kind', 'prd');
+  await page.locator('#impMore').click();
+  await expect(page.locator('#impRepos .hm-repo')).toHaveCount(2);
+  await page.locator('#impRepos .hm-repo').nth(0).locator('[data-repo]').fill('/nowhere/a');
+  await page.locator('#impRepos .hm-repo').nth(1).locator('[data-repo]').fill('/nowhere/b');
+  await page.locator('#impRepos .hm-repo').nth(1).locator('[data-branch]').fill('feat-x');
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Group booking\n') });
+  // The form's fields as the page sends them (a body with a file is not visible to the test as text).
+  await page.evaluate(() => {
+    const real = window.fetch.bind(window);
+    const record = (input: RequestInfo | URL, init?: RequestInit) => {
+      const b = init?.body;
+      if (b instanceof FormData) (window as unknown as { sent: [string, string][] }).sent = [...b.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : `file:${(v as File).name}`]);
+      return real(input, init);
+    };
+    window.fetch = record as typeof fetch;
+  });
+  await page.locator('#impForm [type=submit]').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { sent?: [string, string][] }).sent)).toEqual([
+    ['file', 'file:spec.md'],
+    ['kind', 'prd'],
+    ['repo', '/nowhere/a'],
+    ['branch', ''],
+    ['repo', '/nowhere/b'],
+    ['branch', 'feat-x'],
+  ]);
+  await expect(page.locator('#impErr')).toContainText('/nowhere/a');
+});
+
+test('A PRD import opens the design with only its title, and no agent runs', async ({ page, app }) => {
+  useFake(app, 'crash');
+  await page.goto(app.url);
+  await page.locator('#btnImport').click();
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Group booking\n\nGroups of up to six.\n') });
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page).toHaveURL(/\/d\/Group-booking\/$/);
+  expect(readFileSync(join(app.dir, '..', 'Group-booking', 'design.md'), 'utf8').trim()).toMatch(/^# Group booking/);
+  expect(existsSync(join(app.dir, '..', 'Group-booking', 'prd.json'))).toBe(true);
 });
 
 test.describe('language and theme', () => {

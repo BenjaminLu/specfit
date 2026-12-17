@@ -21,7 +21,7 @@ const pagesHTML = (d: DocView) =>
     .join('');
 const reposHTML = (d: DocView) =>
   d.refs.repos
-    .map(r => `<div class="rf-ref"><span class="rf-tag">repo</span><span class="rf-u">${esc(r.shown)} @ ${esc(r.branch)}</span><button class="rf-x" data-repo="${esc(r.path)}" data-branch="${esc(r.branch)}" aria-label="${esc(T('Remove', '移除'))}">✕</button></div>`)
+    .map(r => `<div class="rf-ref"><span class="rf-tag">repo</span><span class="rf-u">${esc(r.folder)} @ ${esc(r.branch)}</span><button class="rf-x" data-repo="${esc(r.folder)}" data-branch="${esc(r.branch)}" aria-label="${esc(T('Remove', '移除'))}">✕</button></div>`)
     .join('') || `<div class="rf-none">${esc(T('No repo. Link one when you import, or with: specfit link <path>', '沒有倉庫。匯入時可以加，或用 specfit link <路徑>'))}</div>`;
 
 function body(d: DocView): string {
@@ -74,7 +74,7 @@ function render(d: DocView): void {
     const del = t.closest<HTMLElement>('[data-del]');
     if (del) return void edit('DELETE', { url: del.dataset.del });
     const repo = t.closest<HTMLElement>('[data-repo]');
-    if (repo) return void edit('DELETE', { path: repo.dataset.repo, branch: repo.dataset.branch });
+    if (repo) return void edit('DELETE', { folder: repo.dataset.repo, branch: repo.dataset.branch });
     const prd = t.closest<HTMLElement>('[data-prd]');
     if (prd) return void edit('PATCH', { url: prd.dataset.prd, prd: !prd.classList.contains('prd') });
   };

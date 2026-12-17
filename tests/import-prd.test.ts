@@ -1,0 +1,121 @@
+// Import says what the document is: a PRD is kept as a source and a reference, and design.md
+// starts with only its title; a design spec imports as before. Several repos at once.
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readLinks } from '../src/link.ts';
+import { readPrd } from '../src/prd.ts';
+import { readRefs } from '../src/refs.ts';
+import { startServer } from '../src/server.ts';
+import { originOf } from './urls.ts';
+
+const prdMd = join(import.meta.dir, '../fixtures/import/prd.md');
+const fake = join(import.meta.dir, 'fake-agent.ts');
+const bin = join(import.meta.dir, '../bin/specfit.ts');
+
+let root: string;
+let home: string;
+let server: { url: string; stop(): Promise<void> } | undefined;
+const git = (cwd: string, ...a: string[]) => spawnSync('git', ['-C', cwd, ...a], { encoding: 'utf8' });
+function makeRepo(name: string, branches: string[] = []) {
+  const dir = join(root, name);
+  mkdirSync(dir);
+  git(dir, 'init', '-q', '-b', 'main');
+  writeFileSync(join(dir, 'a.txt'), 'a\n');
+  git(dir, 'add', '-A');
+  git(dir, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'x');
+  for (const b of branches) git(dir, 'branch', b);
+  return dir;
+}
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'specfit-import-prd-')));
+  home = join(root, 'home');
+  mkdirSync(home);
+  // A run of the agent would crash: a PRD import runs none.
+  writeFileSync(join(home, 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=crash', process.execPath, fake], loginHint: 'fake login' }, lang: 'en' }));
+});
+afterEach(async () => {
+  await server?.stop();
+  server = undefined;
+  rmSync(root, { recursive: true, force: true });
+});
+
+const startHome = () => (server = startServer({ home, port: 0 }));
+const importForm = (fields: [string, string][], file?: { name: string; text: string }) => {
+  const f = new FormData();
+  if (file) f.append('file', new File([file.text], file.name, { type: 'text/markdown' }));
+  for (const [k, v] of fields) f.append(k, v);
+  return fetch(`${server!.url}api/designs/import`, { method: 'POST', headers: { origin: originOf(server!.url) }, body: f });
+};
+
+test('a PRD import keeps the title and the references, writes prd.json and runs no agent', async () => {
+  startHome();
+  const r = await importForm([['kind', 'prd']], { name: 'prd.md', text: readFileSync(prdMd, 'utf8') });
+  expect(r.status).toBe(202);
+  const body = (await r.json()) as { name: string; prd?: boolean };
+  expect(body.prd).toBe(true);
+  const dir = join(home, body.name);
+  const md = readFileSync(join(dir, 'design.md'), 'utf8');
+  expect(md.trim().split('\n')[0]).toMatch(/^# \S/);
+  expect(md).not.toContain('```');
+  expect(md.split('\n').filter(l => l.trim()).length).toBe(1);
+  expect(readPrd(dir)).toEqual({ sources: ['source/prd.md'], pieces: null, scope: null, generated: null });
+  await Bun.sleep(300);
+  const doc = (await (await fetch(`${server!.url}d/${encodeURIComponent(body.name)}/api/doc`)).json()) as { import: unknown };
+  expect(doc.import).toBeNull();
+});
+
+test('two repo rows link both, each on its branch; an empty row is none', async () => {
+  const a = makeRepo('svc-a');
+  const b = makeRepo('svc-b', ['feat-x']);
+  startHome();
+  const r = await importForm(
+    [['kind', 'prd'], ['repo', a], ['branch', ''], ['repo', b], ['branch', 'feat-x'], ['repo', ''], ['branch', '']],
+    { name: 'prd.md', text: '# Group booking\n\nText.\n' },
+  );
+  expect(r.status).toBe(202);
+  const dir = join(home, ((await r.json()) as { name: string }).name);
+  expect(readLinks(dir)).toEqual([{ repo: a, branch: 'main' }, { repo: b, branch: 'feat-x' }]);
+  const md = readFileSync(join(dir, 'design.md'), 'utf8');
+  expect(md).toContain('- Repo: `svc-a` @ `main`');
+  expect(md).toContain('- Repo: `svc-b` @ `feat-x`');
+});
+
+test('a Confluence address imported as a PRD is kept as a PRD reference', async () => {
+  const real = globalThis.fetch;
+  const url = 'https://acme.atlassian.net/wiki/spaces/PM/pages/123/Booking+rules';
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const u = String(input instanceof Request ? input.url : input);
+    if (!u.startsWith('https://acme.atlassian.net/')) return real(input, init);
+    return new Response(JSON.stringify({ id: '123', title: 'Booking rules', body: { export_view: { value: '<p>Groups of up to six.</p>' } } }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  try {
+    startHome();
+    const r = await importForm([['kind', 'prd'], ['address', url]]);
+    expect(r.status).toBe(202);
+    const dir = join(home, ((await r.json()) as { name: string }).name);
+    expect(readRefs(dir)).toEqual([{ url, kind: 'page', prd: true }]);
+    expect(readFileSync(join(dir, 'design.md'), 'utf8')).toContain(`- PRD: [acme.atlassian.net/…/123/Booking+rules](${url})`);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test('specfit import --prd with two repos, each --branch after its --repo', () => {
+  const a = makeRepo('svc-a');
+  const b = makeRepo('svc-b', ['x']);
+  const env = { ...process.env, HOME: root, SPECFIT_HOME: home };
+  const r = spawnSync(process.execPath, [bin, 'import', prdMd, '--prd', '--name', 'g', '--repo', a, '--repo', b, '--branch', 'x'], { cwd: root, env, encoding: 'utf8', timeout: 20_000 });
+  expect(r.stderr).toBe('');
+  expect(r.status).toBe(0);
+  expect(r.stdout).toContain('Kept as a PRD');
+  expect(readLinks(join(home, 'g'))).toEqual([{ repo: a, branch: 'main' }, { repo: b, branch: 'x' }]);
+  expect(readPrd(join(home, 'g'))?.sources).toEqual(['source/prd.md']);
+  const first = spawnSync(process.execPath, [bin, 'import', prdMd, '--branch', 'x', '--repo', a], { cwd: root, env, encoding: 'utf8' });
+  expect(first.status).toBe(1);
+  expect(first.stderr).toContain('--branch goes with the --repo before it');
+  expect(existsSync(join(home, 'prd'))).toBe(false);
+});

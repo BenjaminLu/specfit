@@ -343,9 +343,10 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     }
   };
 
+  const folderOf = (l: Link) => basename(linkedPath(l)) || l.repo;
   const refsView = () => ({
     pages: readRefs(dir),
-    repos: readLinks(dir).map(l => ({ path: linkedPath(l), shown: tildePath(linkedPath(l)), folder: basename(linkedPath(l)) || l.repo, branch: l.branch })),
+    repos: readLinks(dir).map(l => ({ folder: folderOf(l), branch: l.branch })),
   });
   /** Rewrites design.md's References section from the list, as one version; nothing to change, no version. */
   const syncReferences = (note = 'references') => {
@@ -354,7 +355,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     if (next !== cur.md) store.writeMd(next, note, { expectHash: cur.hash });
     return changed();
   };
-  /** Adds, removes or marks a reference: `{ url, prd? }` a page or Figma file, `{ repo, branch? }` or `{ path, branch }` a repo. */
+  /** Adds, removes or marks a reference: `{ url, prd? }` a page or Figma file, `{ repo, branch? }` a repo; a repo is removed by `{ folder, branch }`, as the page knows it. */
   const editRefs = (method: string, b: Record<string, unknown>) => {
     notClosed();
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; change the references when it is done`);
@@ -376,9 +377,11 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       if (!setPrd(dir, u, b.prd)) throw new HttpError(404, `${u} is not a reference`);
     } else if (u) {
       if (!removeRef(dir, u)) throw new HttpError(404, `${u} is not a reference`);
-    } else if (typeof b.path === 'string') {
-      if (!removeLinks(dir, b.path, typeof b.branch === 'string' ? b.branch : undefined)) throw new HttpError(404, `${b.path} is not linked`);
-    } else throw new HttpError(400, 'give a url, or a path and a branch');
+    } else if (typeof b.folder === 'string' && typeof b.branch === 'string') {
+      const l = readLinks(dir).find(k => folderOf(k) === b.folder && k.branch === b.branch);
+      if (!l) throw new HttpError(404, `${b.folder} on ${b.branch} is not linked`);
+      removeLinks(dir, linkedPath(l), l.branch);
+    } else throw new HttpError(400, 'give a url, or a folder and a branch');
     return { version: syncReferences(), refs: refsView() };
   };
 
@@ -742,25 +745,34 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     if (!importable(store.read().doc)) {
       throw new HttpError(409, `${tildePath(dir)} already has diagrams or comments, so the page will not import over it; import into a new design with: specfit import <file> --name <new name>${opts.here ? ' --here' : ''}`);
     }
-    let link: Link | null = null;
-    const given = form.get('repo');
-    const branch = form.get('branch');
-    if (typeof given === 'string' && given.trim()) {
+    const kind = form.get('kind') === 'prd' ? 'prd' : 'design';
+    // Repo rows: each `repo` with the `branch` at the same place; an empty row is none.
+    const branches = form.getAll('branch');
+    const links: Link[] = [];
+    for (const [i, given] of form.getAll('repo').entries()) {
+      if (typeof given !== 'string' || !given.trim()) continue;
+      const b = branches[i];
       try {
-        link = resolveLink(given.trim(), typeof branch === 'string' && branch.trim() ? branch.trim() : undefined);
+        links.push(resolveLink(given.trim(), typeof b === 'string' && b.trim() ? b.trim() : undefined));
       } catch (e) {
         if (e instanceof LinkError) throw new HttpError(400, e.message);
         throw e;
       }
     }
+    const ref = form.get('ref');
+    const refs = typeof ref === 'string' && /^https?:\/\//.test(ref) ? [{ url: ref, kind: refKind(ref), ...(kind === 'prd' && refKind(ref) === 'page' ? { prd: true as const } : {}) }] : [];
     let prep: ReturnType<typeof prepareImport>;
     try {
-      prep = prepareImport(input, { home: opts.home, name: opts.name });
+      prep = prepareImport(input, { home: opts.home, name: opts.name, kind, refs, links });
     } catch (e) {
       if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
       throw e;
     }
-    if (link !== null) addLink(prep.dir, link);
+    if (prep.prd) {
+      // No agent stage: the captain picks their part of the PRD first.
+      changed();
+      return { name: prep.name, source: prep.source, version: prep.version, prd: true };
+    }
     installCleanup();
     const r: Round = { kind: 'import', file: prep.source, ids: [], known: new Set(), at: new Date().toISOString(), lines: [], stop: new AbortController() };
     round = r;

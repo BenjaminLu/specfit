@@ -1368,17 +1368,20 @@ function endImport(): void {
 
 async function sendImport(form: FormData): Promise<void> {
   if (!canImport()) return toast(T('The agent is busy; import when it is done', 'agent 正在忙，等它結束再匯入'));
+  form.set('kind', UI.importKind);
   const go = document.getElementById('importGo') as HTMLButtonElement | null;
   if (go) go.disabled = true;
   importMsg(T('Converting…', '轉換中…'), false);
   const seen = counters.events;
   try {
     const r = await fetch('api/import', { method: 'POST', body: form });
-    const j = (await r.json().catch(() => ({}))) as { error?: string; source?: string; at?: string };
+    const j = (await r.json().catch(() => ({}))) as { error?: string; source?: string; at?: string; prd?: boolean };
     if (!r.ok) throw new Error(j.error ?? String(r.status));
     importDraft = '';
     importNote = null;
     pastedHtml = null;
+    // A PRD runs no agent stage: the page asks for the captain's part next.
+    if (j.prd) return void reload();
     // The stream usually says so first.
     if (counters.events === seen) beginImport({ file: j.source ?? '', at: j.at ?? new Date().toISOString(), lines: [] });
     void reload();
@@ -1442,7 +1445,14 @@ function wireImport(): void {
   const panesEl = $('#panes');
   panesEl.addEventListener('click', e => {
     const t = e.target as Element;
-    if (t.closest('#importPick')) $<HTMLInputElement>('#importFile').click();
+    const kind = t.closest<HTMLElement>('[data-ikind]');
+    if (kind) {
+      UI.importKind = kind.dataset.ikind === 'design' ? 'design' : 'prd';
+      for (const b of document.querySelectorAll<HTMLElement>('[data-ikind]')) {
+        b.classList.toggle('on', b === kind);
+        b.setAttribute('aria-checked', String(b === kind));
+      }
+    } else if (t.closest('#importPick')) $<HTMLInputElement>('#importFile').click();
     else if (t.closest('#importGo')) importPasted();
   });
   panesEl.addEventListener('change', e => {

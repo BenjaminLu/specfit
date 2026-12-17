@@ -54,8 +54,8 @@ export interface DocView {
   chat: ChatRound | null;
   /** An import's agent stage in progress. */
   import: ImportRound | null;
-  /** The references: pages (a PRD among them) and Figma files, and the repos and branches it is read against. */
-  refs: { pages: { url: string; kind: 'page' | 'figma'; prd?: true }[]; repos: { path: string; shown: string; folder: string; branch: string }[] };
+  /** The references: pages (a PRD among them) and Figma files, and the repos and branches it is read against, by folder name: never a full path. */
+  refs: { pages: { url: string; kind: 'page' | 'figma'; prd?: true }[]; repos: { folder: string; branch: string }[] };
   /** Nothing structured in the design yet (no block, no comment): the page offers to import a document. */
   importable: boolean;
 }
@@ -164,6 +164,8 @@ export function liveComments(): Comment[] {
 
 export const UI = {
   view: 'seq' as ViewId,
+  /** What a document imported into an empty design is: a PRD (the default, as on the home page) or a design spec. */
+  importKind: 'prd' as 'prd' | 'design',
   side: 'chat' as 'discuss' | 'chat' | 'comments' | 'changes',
   modelOpen: false,
   sel: null as string | null,

@@ -6,7 +6,7 @@ import { isBlock, plainTitle, type Block, type SeqItem } from '../../src/model.t
 import { T } from '../i18n.ts';
 import { blockHTML, codeHTML, inlineHTML, plainText } from '../markdown.ts';
 import { appendixHTML } from './appendix.ts';
-import { attrs, reg, S, viewName, viewOf, type RC } from '../state.ts';
+import { attrs, reg, S, UI, viewName, viewOf, type RC } from '../state.ts';
 import { esc, trunc } from '../util.ts';
 import { REFS_END, REFS_START } from '../../src/refs-markers.ts';
 
@@ -39,6 +39,10 @@ function importPanel(): string {
     'Drop a .md or .html file here (a Confluence export works), or paste its text. The text goes in as it is; the agent then draws the flow, sequence, ER and API, and leaves 待確認 where the document does not say.',
     '把 .md 或 .html 檔拖進來（Confluence 匯出的也可以），或貼上文字。原文照原樣放進來；接著 agent 畫出流程、Sequence、ER 和 API，文件沒說清楚的地方留下「待確認」。',
   ))}</p>
+  <div class="hm-seg iz-kind" id="importKind" role="radiogroup">
+    <button type="button" role="radio" data-ikind="prd" aria-checked="${UI.importKind === 'prd'}"${UI.importKind === 'prd' ? ' class="on"' : ''}><b>PRD</b><span>${esc(T('Requirements, with nothing built yet. Pick your part first, then the design is written', '需求，還沒有實作。先選你負責的範圍，再產生 design'))}</span></button>
+    <button type="button" role="radio" data-ikind="design" aria-checked="${UI.importKind === 'design'}"${UI.importKind === 'design' ? ' class="on"' : ''}><b>Design spec</b><span>${esc(T('A design that says how it is built: import it and go on from there', '已經有實作設計，直接匯入接著改'))}</span></button>
+  </div>
   <div class="iz-row"><button class="btn" id="importPick">${esc(T('Choose a file…', '選擇檔案…'))}</button><span class="iz-types mono">.md · .html</span><input type="file" id="importFile" accept=".md,.markdown,.txt,.html,.htm" hidden></div>
   <textarea id="importPaste" rows="5" aria-label="${esc(T('Paste the text', '貼上文字'))}" placeholder="${esc(T('…or paste the text here', '…或把文字貼在這裡'))}"></textarea>
   <div class="iz-row"><span class="iz-msg" id="importMsg" role="status"></span><button class="btn primary" id="importGo">${esc(T('Import', '匯入'))}</button></div>

@@ -36,6 +36,7 @@ test.describe('an empty design', () => {
     // With nothing to draw yet, the page opens on the prose view and offers the import.
     await expect(page.locator('.pane.show #importZone')).toBeVisible();
     await expect(page.locator('#importZone')).toContainText('從手上的文件開始');
+    await page.locator('[data-ikind=design]').click();
 
     // An image in the document must never be fetched: it stays a reference in the text.
     const hostile = exportHtml.replace('</body>', '<p><img src="http://192.0.2.1/pixel.png" onerror="fetch(\'http://192.0.2.1/x\')" alt="外部圖"></p><script>fetch("http://192.0.2.1/s")</script></body>');
@@ -72,6 +73,16 @@ test.describe('an empty design', () => {
     expect(app.errors).toEqual([]);
   });
 
+  test('a file dropped with PRD chosen (the default) is kept as a PRD: the title only, and no agent', async ({ page, app }) => {
+    useFake(app, 'crash');
+    await page.goto(app.url);
+    await expect(page.locator('[data-ikind].on')).toHaveAttribute('data-ikind', 'prd');
+    await drop(page, 'prd.md', '# 團體預約\n\n一次最多六人。\n', 'text/markdown');
+    await expect.poll(() => existsSync(join(app.dir, 'prd.json'))).toBe(true);
+    expect(app.md().trim()).toBe('# 團體預約');
+    expect(app.errors).toEqual([]);
+  });
+
   test('a .docx is not imported: the page says it is not supported yet and to paste the text', async ({ page, app }) => {
     useFake(app, 'import');
     await page.goto(app.url);
@@ -87,6 +98,7 @@ test.describe('an empty design', () => {
     await page.goto(app.url);
     // A paste with HTML on the clipboard (the browser then puts its plain text in the box).
     await expect(page.locator('#importPaste')).toBeVisible();
+    await page.locator('[data-ikind=design]').click();
     // Found inside the call: the prose view may have been redrawn since the locator found it.
     await page.evaluate(() => {
       const ta = document.querySelector<HTMLTextAreaElement>('#importPaste')!;

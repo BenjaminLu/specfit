@@ -218,6 +218,8 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
       const f = new FormData();
       for (const [k, v] of form) if (k !== 'address' && k !== 'file') f.append(k, v);
       f.set('file', new File([new Uint8Array(input.bytes)], input.filename));
+      // Kept as a reference of the design (a PRD's, when the form says so).
+      if (typeof address === 'string') f.set('ref', address.trim());
       form = f;
       req = new Request(req.url, { method: 'POST', headers: { origin: req.headers.get('origin') ?? '' }, body: f });
     }

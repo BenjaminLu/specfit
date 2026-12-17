@@ -416,7 +416,7 @@ describe('the home page Import', () => {
     expect(readLinks(join(home, 'b'))).toEqual([{ repo, branch: 'dev' }]);
     const doc = await fetch(`${new URL(server!.url).origin}/d/b/api/doc`);
     const body = await doc.text();
-    expect(JSON.parse(body).links).toEqual([{ folder: 'repo', branch: 'dev' }]);
+    expect(JSON.parse(body).refs.repos).toEqual([{ folder: 'repo', branch: 'dev' }]);
     expect(body).not.toContain(repo);
   });
 
