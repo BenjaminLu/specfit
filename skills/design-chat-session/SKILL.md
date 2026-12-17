@@ -53,6 +53,8 @@ spec as it is now.
 
 When a message says that a turn was stopped or failed, nothing of that turn's edits is in the spec.
 
+Leave the References section as it is: everything from `<!-- specfit:references -->` to `<!-- /specfit:references -->`. Specfit writes it from the design's references.
+
 ## Keep the spec in one piece
 
 The views and the prose describe one system. A change is done when all of them say the same:

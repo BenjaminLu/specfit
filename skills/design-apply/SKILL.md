@@ -23,6 +23,8 @@ Edit only the file named on the "File to edit" line below. It is in the current 
 Do not create, edit or delete any other file, here or anywhere else. Do not run commands. Read the file once, make your
 edits with small, targeted replacements, and stop.
 
+Leave the References section as it is: everything from `<!-- specfit:references -->` to `<!-- /specfit:references -->`. Specfit writes it from the design's references.
+
 ## Elements and their ids
 
 Comments point at elements with targets of the form `<kind>:<blockId>#<elementId>`:

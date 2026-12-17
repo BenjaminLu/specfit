@@ -66,7 +66,8 @@ import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
 import { addLink, linkedPath, LinkError, readLinks, removeLinks, resolveLink, type Link } from './link.ts';
-import { PRD_FILE, readPrdDetailed } from './prd.ts';
+import { generateDesign } from './generate.ts';
+import { PRD_FILE, readPrdDetailed, writePrd } from './prd.ts';
 import { proposeScope } from './scope.ts';
 import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setPrd, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
@@ -392,6 +393,60 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       added,
       changed: added.length + removed.length > 0,
     };
+  };
+  /** Writes the design for the decided scope (src/generate.ts), as the design's round; the page hears `prd` as it starts and ends. */
+  const startGenerate = (note: 'generate' | 'regenerate', lang: Lang, decisions: string[] = []) => {
+    const cfg = config();
+    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
+    installCleanup();
+    const r: Round = { kind: 'generate', ids: [], known: new Set(), at: new Date().toISOString(), lines: [], stop: new AbortController() };
+    round = r;
+    proposal = { running: false, error: null };
+    announcePrd();
+    r.done = generateDesign(dir, cfg, {
+      lang,
+      note,
+      decisions,
+      signal: r.stop.signal,
+      onStart: work => watchWorkingCopy(r, work),
+      onLine: l => {
+        r.lines = [...r.lines, trimLine(l)].slice(-KEEP_LINES);
+      },
+    })
+      .then(res => {
+        if (res.ok) {
+          warnOutside(res.outside);
+          endRound(r, 'generate:done', { version: res.version, pending: res.pending, blocks: res.blocks, errors: res.errors, note });
+        } else {
+          proposal = { running: false, error: { reason: res.reason, detail: res.detail } };
+          endRound(r, 'generate:error', { reason: res.reason, detail: res.detail, loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command) });
+        }
+      })
+      .catch((e: unknown) => {
+        console.error('specfit: the generate round failed:', e);
+        proposal = { running: false, error: { reason: 'internal', detail: e instanceof Error ? e.message : String(e) } };
+        endRound(r, 'generate:error', { reason: 'internal', detail: e instanceof Error ? e.message : String(e) });
+      })
+      .finally(() => {
+        if (!closed) announcePrd();
+      });
+    return prdView();
+  };
+  /** The captain's part of the PRD: the pieces picked and a note; then the design is written for it. */
+  const pickScope = (b: Record<string, unknown>) => {
+    notClosed();
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; try again when it is done`);
+    if (proposal.running) throw new HttpError(409, 'busy: the agent is still reading the PRD');
+    const state = readPrdDetailed(dir).state;
+    if (!state) throw new HttpError(400, 'this design was not written from a PRD');
+    if (!Array.isArray(b.picked) || !b.picked.every(x => typeof x === 'string')) throw new HttpError(400, 'picked must be a list of piece ids');
+    if (typeof b.note !== 'string') throw new HttpError(400, 'note must be a string');
+    const picked = [...new Set(b.picked as string[])];
+    const unknown = picked.filter(id => !state.pieces?.some(p => p.id === id));
+    if (unknown.length) throw new HttpError(400, `not a piece of this PRD: ${unknown.join(', ')}`);
+    if (!picked.length && !b.note.trim()) throw new HttpError(400, 'pick a piece, or say in the note which part is yours');
+    writePrd(dir, { ...state, scope: { picked, note: b.note.trim() } });
+    return startGenerate('generate', sentLang(b.lang) ?? config().lang);
   };
   const folderOf = (l: Link) => basename(linkedPath(l)) || l.repo;
   const refsView = () => ({
@@ -1167,6 +1222,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       return json(exportText(store, kind, { lang: config().lang, delta: q.get('delta') === '1', comments: q.get('comments') === '1' }));
     } }],
     [/^\/api\/import$/, { POST: async req => json(await startImport(req), 202) }],
+    [/^\/api\/prd\/scope$/, { POST: async req => json(pickScope(await body(req)), 202) }],
     [/^\/api\/prd\/propose$/, { POST: async req => json(propose(req.body ? sentLang((await body(req)).lang) : undefined), 202) }],
     [/^\/api\/refs$/, {
       POST: async req => json(editRefs('POST', await body(req)), 201),

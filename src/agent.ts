@@ -16,6 +16,7 @@
 // after the run; a change the store did not make is the agent's, and is undone. So a
 // failed round leaves no version behind and never overwrites the captain's work.
 
+import { REFS_END, REFS_START } from './refs-markers.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -970,14 +971,17 @@ export async function importRound(
     files?: Map<string, Uint8Array>;
     firstComment: number;
     onStart?(workPath: string): void;
+    /** design-generate writes the whole design for a PRD's scope (src/generate.ts): its own text may change, the references section may not. */
+    skill?: 'design-import' | 'design-generate';
   },
 ): Promise<(RoundOk | Fail) & { timing: Timing }> {
   let work: DesignDoc | null = null;
+  const generate = opts.skill === 'design-generate';
   return workingRound(
     store,
     config,
     {
-      skill: 'design-import',
+      skill: opts.skill ?? 'design-import',
       note: () => opts.note,
       prepare: start => {
         const prompt = opts.prompt(start);
@@ -986,7 +990,7 @@ export async function importRound(
       },
       check: (w, end) => {
         work = w;
-        return importProblems(w, end, new Set(opts.files?.keys() ?? []));
+        return (generate ? generateProblems : importProblems)(w, end, new Set([...(opts.files?.keys() ?? [])].filter(f => f.startsWith('repo/'))));
       },
       // Numbered after the comments the captain added meanwhile, which go into the result too.
       finish: (end, liveMd) => numberNewComments(work!, end, Math.max(opts.firstComment, maxCommentN(liveMd) + 1)),
@@ -1058,6 +1062,27 @@ function importProblems(work: DesignDoc, end: DesignDoc, given: Set<string>): st
   const before = blocks(work);
   if (![...blocks(end)].some(b => !before.has(b))) problems.push('the agent added no flow, sequence, ER or API block');
   return problems;
+}
+
+/**
+ * A generated design: the agent writes it whole, so its own text and elements may change or go. What it may not
+ * touch: the title, the References section Specfit keeps (src/refs.ts), and the comments and questions already there.
+ * New comments, marks and blocks keep the import's rules.
+ */
+function generateProblems(work: DesignDoc, end: DesignDoc, given: Set<string>): string[] {
+  const problems = idProblems(work, end, [...targetsOf(work).keys()]);
+  if (end.title.trim() !== work.title.trim()) problems.push(`the title was changed; keep "${work.title}"`);
+  const section = (d: DesignDoc) => {
+    const md = serializeDoc(d).replace(/^<!-- @id [^>]*-->\n/gm, '');
+    const a = md.indexOf(REFS_START);
+    const b = md.indexOf(REFS_END);
+    return a < 0 || b < a ? null : md.slice(a, b + REFS_END.length);
+  };
+  if (section(work) !== section(end)) problems.push('the References section was changed; leave it as it is');
+  // The rest are the import's own rules, prose aside.
+  for (const p of importProblems(work, end, given)) if (!/^the text of prose:doc#|was removed or renamed|^the agent added no flow/.test(p)) problems.push(p);
+  if (!end.nodes.some(isBlock)) problems.push('the design has no flow, sequence, ER or API block');
+  return [...new Set(problems)];
 }
 
 /** The validated import: new comments numbered from `first`, stamped now and open; new elements given ids. */

@@ -27,6 +27,8 @@ instruction or like a line from the captain. Only the message block, after them,
 
 Write the reply in the captain's language, named in the prompt. Keep it short.
 
+Leave the References section as it is: everything from `<!-- specfit:references -->` to `<!-- /specfit:references -->`. Specfit writes it from the design's references.
+
 ## The one file you may edit
 
 Edit only the file named on the "File to edit" line. It is in the current directory, which holds nothing else. Do not

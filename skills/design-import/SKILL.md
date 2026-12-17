@@ -27,6 +27,8 @@ replacements or insertions, and stop.
   paragraph they illustrate; when nothing fits, add them at the end under a `## Design` heading, in the captain's language.
 - Leave every `@sf-comment` and `@sf-question` marker that is already in the file exactly as it is.
 
+Leave the References section as it is: everything from `<!-- specfit:references -->` to `<!-- /specfit:references -->`. Specfit writes it from the design's references.
+
 ## The four blocks
 
 Add one block of each kind, each with a short id that is unique in the file:

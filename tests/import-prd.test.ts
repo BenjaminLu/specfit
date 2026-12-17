@@ -1,12 +1,12 @@
 // Import says what the document is: a PRD is kept as a source and a reference, and design.md
 // starts with only its title; a design spec imports as before. Several repos at once.
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readLinks } from '../src/link.ts';
-import { readPrd } from '../src/prd.ts';
+import { readPrd, writePrd } from '../src/prd.ts';
 import { readRefs } from '../src/refs.ts';
 import { startServer } from '../src/server.ts';
 import { originOf } from './urls.ts';
@@ -173,4 +173,52 @@ test('a failed proposal says why, and can be asked again', async () => {
   expect(d.prd.error.reason).toBe('agent');
   expect(d.prd.pieces).toBeNull();
   expect((await fetch(`${at}api/prd/propose`, { method: 'POST', headers: { origin: originOf(server!.url) } })).status).toBe(202);
+});
+
+describe('POST /api/prd/scope', () => {
+  const ready = async (mode: string) => {
+    writeFileSync(join(home, 'specfit.json'), JSON.stringify({ agent: { command: ['env', `FAKE_AGENT=${mode}`, process.execPath, fake], loginHint: 'fake login' }, lang: 'en' }));
+    startHome();
+    const r = await importForm([['kind', 'prd']], { name: 'prd.md', text: '# Group booking\n\nText.\n' });
+    const name = ((await r.json()) as { name: string }).name;
+    const dir = join(home, name);
+    const s = readPrd(dir)!;
+    writePrd(dir, { ...s, pieces: [{ id: 'booking-api', title: 'Booking API', summary: 'Create and cancel' }, { id: 'ui', title: 'UI', summary: 'The button' }] });
+    return { dir, at: `${server!.url}d/${encodeURIComponent(name)}/` };
+  };
+  const post = (at: string, b: unknown) => fetch(`${at}api/prd/scope`, { method: 'POST', headers: { origin: originOf(server!.url), 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  const settle = async (at: string) => {
+    let d: any;
+    for (let i = 0; i < 300; i++) {
+      d = await (await fetch(`${at}api/doc`)).json();
+      if (d.prd.stage !== 'generating') return d;
+      await Bun.sleep(50);
+    }
+    return d;
+  };
+
+  test('a pick starts the round; the design is written, and the stage says designed', async () => {
+    const { dir, at } = await ready('generate');
+    const r = await post(at, { picked: ['booking-api'], note: 'Only the API' });
+    expect(r.status).toBe(202);
+    expect(((await r.json()) as { stage: string }).stage).toBe('generating');
+    expect((await post(at, { picked: ['booking-api'], note: '' })).status).toBe(409);
+    const d = await settle(at);
+    expect(d.prd.stage).toBe('designed');
+    expect(d.prd.scope).toEqual({ picked: ['booking-api'], note: 'Only the API' });
+    expect(readFileSync(join(dir, 'design.md'), 'utf8')).toContain('```flow id=booking-flow');
+    expect(d.history.at(-1).note).toBe('generate');
+  });
+
+  test('unknown pieces and an empty pick are 400; a note alone is a scope', async () => {
+    const { at } = await ready('crash');
+    expect((await post(at, { picked: ['nope'], note: '' })).status).toBe(400);
+    expect((await post(at, { picked: [], note: '  ' })).status).toBe(400);
+    expect((await post(at, { picked: [], note: 'The API only' })).status).toBe(202);
+    const d = await settle(at);
+    // The agent failed: back to the scope, with the reason and the scope kept.
+    expect(d.prd.stage).toBe('scope');
+    expect(d.prd.error.reason).toBe('agent');
+    expect(d.prd.scope).toEqual({ picked: [], note: 'The API only' });
+  });
 });

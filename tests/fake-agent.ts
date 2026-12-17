@@ -110,6 +110,28 @@ switch (mode) {
     console.log('piece: b | B | Second');
     break;
   }
+  case 'generate-break-refs':
+    write(read().replace('## References', '## References (edited)') + '\n```flow id=f\nflowchart LR\n  a --> b\n```\n');
+    break;
+  case 'generate':
+  case 'regenerate': {
+    // The PRD files must be there while it runs.
+    const names = /<prd-[0-9a-f]+>\n([\s\S]*?)\n<\/prd-/.exec(prompt)?.[1]?.split('\n') ?? [];
+    if (!names.length || !names.every(n => readFileSync(n, 'utf8').length > 0)) process.exit(3);
+    const md = read();
+    const at = md.indexOf('<!-- specfit:references -->');
+    const head = at < 0 ? md : md.slice(0, at);
+    const tail = at < 0 ? '' : md.slice(at);
+    const title = head.split('\n')[0]!;
+    const body = mode === 'generate'
+      ? `## Scope\n\nThe booking API.\n\n${IMPORT_BLOCKS.split('```sequence')[0]!.trim()}\n<!-- @sf-comment id=c1 target="flow:booking-flow#pick" at=0 status=open -->To confirm: how many seats can one group hold?<!-- /@sf-comment -->\n\n`
+      : `## Scope\n\nThe booking API, version two.\n\n${IMPORT_BLOCKS.split('```sequence')[0]!.trim()}\n\n`;
+    // A regenerate keeps the comments already there.
+    const kept = mode === 'regenerate' ? (head.match(/<!-- @sf-comment[\s\S]*?<!-- \/@sf-comment -->\n?/g) ?? []).join('') : '';
+    write(`${title}\n\n${body}${kept}${tail}`);
+    console.log('Wrote the design.');
+    break;
+  }
   case 'happy':
     write(editM4(dropMarkers(read())));
     console.log('Checked seats before booking.');
