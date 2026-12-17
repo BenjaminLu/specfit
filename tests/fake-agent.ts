@@ -127,11 +127,11 @@ switch (prdMode) {
     const head = at < 0 ? md : md.slice(0, at);
     const tail = at < 0 ? '' : md.slice(at);
     const title = head.split('\n')[0]!;
-    const body = mode === 'generate'
+    const body = prdMode === 'generate'
       ? `## Scope\n\nThe booking API.\n\n${IMPORT_BLOCKS.split('```sequence')[0]!.trim()}\n<!-- @sf-comment id=c1 target="flow:booking-flow#pick" at=0 status=open -->To confirm: how many seats can one group hold?<!-- /@sf-comment -->\n\n`
       : `## Scope\n\nThe booking API, version two.\n\n${IMPORT_BLOCKS.split('```sequence')[0]!.trim()}\n\n`;
     // A regenerate keeps the comments already there.
-    const kept = mode === 'regenerate' ? (head.match(/<!-- @sf-comment[\s\S]*?<!-- \/@sf-comment -->\n?/g) ?? []).join('') : '';
+    const kept = prdMode === 'regenerate' || mode === 'prd' ? (head.match(/<!-- @sf-comment[\s\S]*?<!-- \/@sf-comment -->\n?/g) ?? []).join('') : '';
     write(`${title}\n\n${body}${kept}${tail}`);
     console.log('Wrote the design.');
     break;

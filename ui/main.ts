@@ -255,7 +255,9 @@ function renderAll(opts: { side?: boolean } = {}): void {
     }
   }
   $('#docTitle').textContent = plainTitle(d.doc.title) || d.name;
-  $('#docSub').textContent = prdSubtitle() ?? d.path;
+  const sub = prdSubtitle();
+  $('#docSub').textContent = sub ?? d.path;
+  $('#docSub').classList.toggle('prd-sub', sub !== null);
   $('#rail').classList.toggle('dim', !!d.prd && d.prd.stage !== 'designed');
   $('#btnRefs').innerHTML = `<span class="rf-l">References · </span><span class="rf-n">${d.refs.pages.length + d.refs.repos.length}</span>`;
   $('#lgFrom').hidden = !fromCodeOf(d.doc).size;

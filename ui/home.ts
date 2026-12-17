@@ -130,7 +130,7 @@ function render(root: HTMLElement, l: Listing): void {
 
 /** One repo row: the path of a git work tree and a branch (the checked-out one when empty). The first keeps the ids. */
 function repoRow(first = false): string {
-  return `<div class="hm-repo"><input${first ? ' id="impRepo"' : ''} class="hm-in mono" data-repo autocomplete="off" spellcheck="false" placeholder="${esc(T('/path/to/repo', '/path/to/repo'))}" aria-label="${esc(T('Repo path', '倉庫路徑'))}"><input${first ? ' id="impBranch"' : ''} class="hm-in mono" data-branch autocomplete="off" spellcheck="false" placeholder="${esc(T('branch', '分支'))}" aria-label="${esc(T('Branch', '分支'))}"></div>`;
+  return `<div class="hm-repo"><input${first ? ' id="impRepo"' : ''} class="hm-in" data-repo autocomplete="off" spellcheck="false" placeholder="${esc(T('/path/to/repo', '/path/to/repo'))}" aria-label="${esc(T('Repo path', '倉庫路徑'))}"><input${first ? ' id="impBranch"' : ''} class="hm-in" data-branch autocomplete="off" spellcheck="false" placeholder="${esc(T('branch', '分支'))}" aria-label="${esc(T('Branch', '分支'))}"></div>`;
 }
 
 /** The file dropped on, or chosen through, the drop area. */
