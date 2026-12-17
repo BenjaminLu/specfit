@@ -3,7 +3,7 @@
 // context for the agent; the branch says which one of a monorepo's features is meant, and a spec may
 // name several repos and branches. The file is this machine's: git ignores it where Specfit writes
 // its .gitignore (src/chat.ts), and it is in no export, no handoff and no copy given to the agent.
-// Keys other than `links` are someone else's and are kept. What is read from a link is in
+// Keys other than `links` are someone else's and are kept (`refs`, src/refs.ts, is one). What is read from a link is in
 // src/repo-read.ts; nothing here writes into a repo.
 
 import { spawnSync } from 'node:child_process';
@@ -76,23 +76,31 @@ export function readLinksDetailed(dir: string): { links: Link[]; problem?: strin
 
 export const readLinks = (dir: string): Link[] => readLinksDetailed(dir).links;
 
-function writeLinks(dir: string, links: Link[]): void {
-  const file = join(dir, LOCAL_FILE);
-  let keep: Record<string, unknown> = {};
+/** The keys of `.local.json` as an object: none, or a broken file, is `{}`. */
+export function readLocal(dir: string): Record<string, unknown> {
   try {
-    const j: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    if (j && typeof j === 'object' && !Array.isArray(j)) keep = j as Record<string, unknown>;
+    const j: unknown = JSON.parse(readFileSync(join(dir, LOCAL_FILE), 'utf8'));
+    if (j && typeof j === 'object' && !Array.isArray(j)) return j as Record<string, unknown>;
   } catch {
-    // none, or broken: nothing to keep
+    // none, or broken
   }
-  delete keep.links;
-  const next = links.length ? { links, ...keep } : keep;
+  return {};
+}
+
+/** Sets one key of `.local.json` (an empty list removes it), keeping the others; no key left removes the file. */
+export function writeLocalKey(dir: string, key: string, value: unknown[]): void {
+  const file = join(dir, LOCAL_FILE);
+  const keep = readLocal(dir);
+  delete keep[key];
+  const next = value.length ? { [key]: value, ...keep } : keep;
   if (!Object.keys(next).length) {
     if (existsSync(file)) rmSync(file);
     return;
   }
   atomicWrite(file, `${JSON.stringify(next, null, 2)}\n`);
 }
+
+const writeLinks = (dir: string, links: Link[]): void => writeLocalKey(dir, 'links', links);
 
 /** Adds a link (as resolveLink returns it); the same repo and branch again changes nothing. Returns whether it was new. */
 export function addLink(dir: string, link: Link): boolean {
