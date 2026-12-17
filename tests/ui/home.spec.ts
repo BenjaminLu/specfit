@@ -172,7 +172,7 @@ test('Import with a repo path links the design; a path that is not a work tree i
     await page.locator('#impForm [type=submit]').click();
     await expect(page).toHaveURL(/\/d\/Booking-rules\/$/);
     expect(JSON.parse(readFileSync(join(app.dir, '..', 'Booking-rules', '.local.json'), 'utf8'))).toEqual({ links: [{ repo, branch: 'main' }] });
-    await expect(page.locator('#docLinks')).toHaveText(/^.+ · main$/);
+    await expect(page.locator('#btnRefs')).toHaveText('References · 1');
     expect(await page.content()).not.toContain(repo);
     await expect(page.locator('#status .agent')).toHaveCount(0, { timeout: 20_000 });
   } finally {

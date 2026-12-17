@@ -6,6 +6,7 @@
 
 import { basename } from 'node:path';
 import { linkedPath, readLocal, writeLocalKey, type Link } from './link.ts';
+import { REFS_END, REFS_START } from './refs-markers.ts';
 
 export interface PageRef {
   url: string;
@@ -14,8 +15,7 @@ export interface PageRef {
   prd?: true;
 }
 
-export const REFS_START = '<!-- specfit:references -->';
-export const REFS_END = '<!-- /specfit:references -->';
+export { REFS_END, REFS_START };
 
 const host = (url: string): string => {
   try {

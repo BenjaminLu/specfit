@@ -54,8 +54,8 @@ export interface DocView {
   chat: ChatRound | null;
   /** An import's agent stage in progress. */
   import: ImportRound | null;
-  /** The repos and branches this design is read against, by folder name: never a full path. */
-  links: { folder: string; branch: string }[];
+  /** The references: pages (a PRD among them) and Figma files, and the repos and branches it is read against. */
+  refs: { pages: { url: string; kind: 'page' | 'figma'; prd?: true }[]; repos: { path: string; shown: string; folder: string; branch: string }[] };
   /** Nothing structured in the design yet (no block, no comment): the page offers to import a document. */
   importable: boolean;
 }

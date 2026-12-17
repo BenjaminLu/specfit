@@ -65,7 +65,8 @@ import { HttpError } from './http.ts';
 import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
-import { addLink, linkedPath, LinkError, readLinks, resolveLink, type Link } from './link.ts';
+import { addLink, linkedPath, LinkError, readLinks, removeLinks, resolveLink, type Link } from './link.ts';
+import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setPrd, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
 import { decisionRecords } from './discuss/log.ts';
@@ -342,6 +343,45 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     }
   };
 
+  const refsView = () => ({
+    pages: readRefs(dir),
+    repos: readLinks(dir).map(l => ({ path: linkedPath(l), shown: tildePath(linkedPath(l)), folder: basename(linkedPath(l)) || l.repo, branch: l.branch })),
+  });
+  /** Rewrites design.md's References section from the list, as one version; nothing to change, no version. */
+  const syncReferences = (note = 'references') => {
+    const cur = store.read();
+    const next = withReferences(cur.md, referencesMarkdown(readRefs(dir), readLinks(dir)));
+    if (next !== cur.md) store.writeMd(next, note, { expectHash: cur.hash });
+    return changed();
+  };
+  /** Adds, removes or marks a reference: `{ url, prd? }` a page or Figma file, `{ repo, branch? }` or `{ path, branch }` a repo. */
+  const editRefs = (method: string, b: Record<string, unknown>) => {
+    notClosed();
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; change the references when it is done`);
+    const url = b.url;
+    if (url !== undefined && (typeof url !== 'string' || !/^https?:\/\/\S+$/.test(url.trim()))) throw new HttpError(400, 'url must be an http or https address');
+    const u = typeof url === 'string' ? url.trim() : null;
+    if (method === 'POST') {
+      if (u) addRef(dir, { url: u, kind: refKind(u), ...(b.prd === true && refKind(u) === 'page' ? { prd: true as const } : {}) });
+      else if (typeof b.repo === 'string' && b.repo.trim()) {
+        try {
+          addLink(dir, resolveLink(b.repo.trim(), typeof b.branch === 'string' && b.branch.trim() ? b.branch.trim() : undefined));
+        } catch (e) {
+          if (e instanceof LinkError) throw new HttpError(400, e.message);
+          throw e;
+        }
+      } else throw new HttpError(400, 'give a url, or a repo');
+    } else if (method === 'PATCH') {
+      if (!u || typeof b.prd !== 'boolean') throw new HttpError(400, 'give a url and prd: true or false');
+      if (!setPrd(dir, u, b.prd)) throw new HttpError(404, `${u} is not a reference`);
+    } else if (u) {
+      if (!removeRef(dir, u)) throw new HttpError(404, `${u} is not a reference`);
+    } else if (typeof b.path === 'string') {
+      if (!removeLinks(dir, b.path, typeof b.branch === 'string' ? b.branch : undefined)) throw new HttpError(404, `${b.path} is not linked`);
+    } else throw new HttpError(400, 'give a url, or a path and a branch');
+    return { version: syncReferences(), refs: refsView() };
+  };
+
   const view = (md: string, version: number, history: VersionEntry[]) => {
     const doc = parseDoc(md);
     const at = history.findIndex(h => h.v === version);
@@ -368,7 +408,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       apply: roundState(),
       chat: chatState(),
       import: importState(),
-      links: readLinks(dir).map(l => ({ folder: basename(linkedPath(l)) || l.repo, branch: l.branch })),
+      refs: refsView(),
       importable: importable(doc),
     };
   };
@@ -1064,6 +1104,11 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       return json(exportText(store, kind, { lang: config().lang, delta: q.get('delta') === '1', comments: q.get('comments') === '1' }));
     } }],
     [/^\/api\/import$/, { POST: async req => json(await startImport(req), 202) }],
+    [/^\/api\/refs$/, {
+      POST: async req => json(editRefs('POST', await body(req)), 201),
+      PATCH: async req => json(editRefs('PATCH', await body(req))),
+      DELETE: async req => json(editRefs('DELETE', await body(req))),
+    }],
   ];
 
   const handle = async (req: Request, path: string, srv: BunServer<undefined>): Promise<Response> => {

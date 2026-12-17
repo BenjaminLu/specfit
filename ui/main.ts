@@ -31,6 +31,7 @@ import {
 import { chatFailed, curAgent, failureHTML, initChat, liveLine, loadChat, onChatInfo, openChat, renderCtx, type RoundFailure } from './chat.ts';
 import { initDiscuss, loadDiscuss, onDiscuss, showLit, showPoint } from './discuss.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
+import { openRefs, refreshRefs } from './refs-modal.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
 import { drawMermaid, onTheme } from './mermaid.ts';
@@ -58,8 +59,6 @@ const ICONS: Record<ViewId, string> = {
   api: '<svg viewBox="0 0 20 20"><path d="M7 4c-2 0-2 1.5-2 3s-1 3-2 3c1 0 2 1.5 2 3s0 3 2 3M13 4c2 0 2 1.5 2 3s1 3 2 3c-1 0-2 1.5-2 3s0 3-2 3"/></svg>',
 };
 
-const linkText = (d: DocView) => d.links.map(l => `${l.folder} · ${l.branch}`).join('  ·  ');
-
 function skeleton(d: DocView): string {
   const marker = (id: string) => `<marker id="ah-${id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-${id}" d="M0 0L10 5L0 10z"/></marker>`;
   return `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${['n', 'new', 'mod', 'bad'].map(marker).join('')}</defs></svg>
@@ -67,13 +66,14 @@ function skeleton(d: DocView): string {
   <div class="brand">
     <a class="wordmark" href="../../" title="${esc(T('All designs', '所有設計'))}"><span class="logo" aria-hidden="true"></span>Specfit</a>
     <span class="brand-sep" aria-hidden="true"></span>
-    <div class="doc-id"><div class="title" id="docTitle">${esc(plainTitle(d.doc.title) || d.name)}</div><div class="path" title="${esc(d.path)}">${esc(d.path)}</div>${d.links.length ? `<div class="path" id="docLinks" title="${esc(`${T('Repos and branches the agent reads for import and Discuss', '匯入和討論時 agent 參考的倉庫與分支')}: ${linkText(d)}`)}">${esc(linkText(d))}</div>` : ''}</div>
+    <div class="doc-id"><div class="title" id="docTitle">${esc(plainTitle(d.doc.title) || d.name)}</div><div class="path" id="docSub" title="${esc(d.path)}">${esc(d.path)}</div></div>
   </div>
   <div class="status" id="status"></div>
   <div class="actions">
     <button class="btn agentbtn" id="btnAgent" title="${esc(T('Chat with the agent (A)', '和 agent 對話（A）'))}">✳ Agent</button>
     <button class="btn" id="btnComment" title="${esc(T('Comment mode (C)', '評論模式（C）'))}">✎ ${T('Comment', '評論')} <kbd>C</kbd></button>
     <button class="btn primary" id="btnApply" title="${esc(T('Hand the open comments to the agent (⇧A)', '把待套用的評論一次交給 agent（⇧A）'))}"><span class="bl">${T('Apply comments', '套用評論')}</span> <span class="count" id="applyCount"></span> <kbd>⇧A</kbd></button>
+    <button class="btn" id="btnRefs" title="${esc(T('Pages, Figma files and repos this design comes from', '這份設計參考的頁面、Figma 與倉庫'))}"></button>
     <button class="btn" id="btnExport" title="${esc(T('Export (E)', '匯出（E）'))}">${T('Export', '匯出')} <kbd>E</kbd></button>
     <button class="btn icon" id="btnHelp" aria-label="${esc(T('Keys and how to', '快捷鍵與用法'))}" title="${esc(T('Keys and how to (?)', '快捷鍵與用法（?）'))}">?</button>
     ${langMenu(getLang())}
@@ -254,6 +254,7 @@ function renderAll(opts: { side?: boolean } = {}): void {
     }
   }
   $('#docTitle').textContent = plainTitle(d.doc.title) || d.name;
+  $('#btnRefs').innerHTML = `<span class="rf-l">References · </span><span class="rf-n">${d.refs.pages.length + d.refs.repos.length}</span>`;
   $('#lgFrom').hidden = !fromCodeOf(d.doc).size;
   UI.relKey = null;
   applyRel();
@@ -972,6 +973,7 @@ async function reload(before?: DocView | null): Promise<void> {
       const d = await api<DocView>('GET', 'api/doc');
       const prev = before ?? S.data;
       S.data = d;
+      refreshRefs();
       // The server's word on the round wins: one that ended while the stream was down ends here too.
       if (d.apply) beginRound({ ...d.apply, lines: S.round?.lines.length ? S.round.lines : d.apply.lines });
       else if (S.round) endRound();
@@ -1501,6 +1503,7 @@ function wire(): void {
   $('#btnApply').onclick = () => void startApply();
   $('#btnAgent').onclick = () => openChat();
   $('#btnExport').onclick = openExport;
+  $('#btnRefs').onclick = () => S.data && openRefs(S.data);
   $('#btnClearMarks').onclick = clearMarks;
   $('#applyMsg').addEventListener('click', e => {
     if ((e.target as Element).closest('[data-msg-close]')) showApplyMsg(null);

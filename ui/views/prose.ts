@@ -8,6 +8,7 @@ import { blockHTML, codeHTML, inlineHTML, plainText } from '../markdown.ts';
 import { appendixHTML } from './appendix.ts';
 import { attrs, reg, S, viewName, viewOf, type RC } from '../state.ts';
 import { esc, trunc } from '../util.ts';
+import { REFS_END, REFS_START } from '../../src/refs-markers.ts';
 
 function count(items: SeqItem[]): number {
   return items.reduce((n, it) => n + (it.type === 'alt' ? it.branches.reduce((m, b) => m + count(b.items), 0) : 1), 0);
@@ -49,13 +50,27 @@ export function renderProse(rc: RC): string {
   let s = `<article class="doc"><div class="doc-kicker mono">${esc(rc.data.path)} · v${rc.version}</div><h1>${inlineHTML(doc.title)}</h1>`;
   if (rc.data.importable && !rc.preview && !S.imp) s += importPanel();
   let afterBlock = false;
+  /** Inside design.md's References section (src/refs.ts): drawn as a box, nothing in it to comment on. */
+  let inRefs = false;
   for (const part of doc.parts) {
     if (part.type === 'text') {
       s += codeHTML(part.text, afterBlock);
       afterBlock = false;
+      if (part.text.includes(REFS_START)) {
+        s += '<section class="refs-box">';
+        inRefs = true;
+      }
+      if (inRefs && part.text.includes(REFS_END)) {
+        s += '</section>';
+        inRefs = false;
+      }
     }
     if (part.type !== 'node') continue;
     const n = part.node;
+    if (inRefs && !isBlock(n)) {
+      s += n.type === 'h' ? `<h3>${inlineHTML(n.text)}</h3>` : blockHTML(n.text);
+      continue;
+    }
     afterBlock = isBlock(n);
     if (isBlock(n)) {
       const t = `${n.kind}:${n.id}`;
@@ -78,5 +93,6 @@ export function renderProse(rc: RC): string {
       s += `<div ${attrs(rc, t, 'pp')} data-prose="${esc(n.id)}">${blockHTML(n.text)}</div>`;
     }
   }
+  if (inRefs) s += '</section>';
   return `${s}${rc.preview ? '' : `<section class="appendix" id="appendix">${appendixHTML()}</section>`}</article>`;
 }

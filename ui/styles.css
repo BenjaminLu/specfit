@@ -1015,3 +1015,40 @@ body.resizing{cursor:col-resize;user-select:none}
 .view-head{container:head / inline-size}
 @container head (max-width: 640px){ .legend{display:none} }
 @media (max-width: 860px){ .side-grip,.widen{display:none} }
+
+/* References (ui/refs-modal.ts), and the References section in Prose */
+.rf-modal{width:min(560px,100%);max-height:100%;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--edge),var(--shadow-lg);padding:20px;animation:popup .2s both}
+.rf-modal h3{margin:0 0 4px;font-size:16px}
+.rf-modal h4{font-size:12px;color:var(--muted);margin:16px 0 6px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.rf-sub{color:var(--muted);font-size:12px}
+.rf-ref{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;margin-bottom:6px;font-size:12.5px}
+.rf-u{flex:1;min-width:0;font:11.5px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-tag{font:600 10.5px var(--mono);padding:2px 7px;border-radius:999px;border:1px solid var(--line-strong);color:var(--muted);background:none;flex:none}
+button.rf-tag{cursor:pointer}
+.rf-tag.prd{background:var(--amber-bg);color:var(--amber-ink);border-color:transparent}
+.rf-tag.fig{background:var(--green-bg);color:var(--green-ink);border-color:transparent}
+.rf-tag.new{border-style:dashed}
+.rf-x{border:0;background:none;color:var(--muted);cursor:pointer;padding:0 2px;font-size:13px}
+.rf-x:hover{color:var(--fg)}
+.rf-add{display:flex;gap:6px;margin-top:8px}
+.rf-add input{flex:1;font:13px var(--font);border:1px solid var(--line-strong);border-radius:9px;padding:8px 10px;background:var(--surface);color:var(--fg)}
+.rf-add .btn{border-radius:9px}
+.rf-prd{display:block;font-size:12px;color:var(--muted);margin-top:6px}
+.rf-none{font-size:12px;color:var(--muted)}
+.rf-warn{background:var(--amber-bg);color:var(--amber-ink);border-radius:10px;padding:10px 12px;font-size:12.5px;margin-top:12px}
+.rf-warn .rf-acts{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+.rf-foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:12px}
+.rf-note{font-size:12px;color:var(--muted)}
+.doc .refs-box{border:1px dashed var(--line-strong);border-radius:12px;padding:4px 18px 10px;margin-top:22px;background:var(--surface)}
+/* The References button takes the room of the key hints on a header that is not wide. */
+@media (max-width: 1366px){
+  .actions .btn kbd{display:none}
+}
+@media (max-width: 1280px){
+  #btnRefs .rf-l{display:none}
+  #btnRefs::before{content:"⧉";font-size:13px;line-height:1}
+}
+@media (max-width: 1100px) and (min-width: 861px){
+  #btnRefs .rf-n{display:none}
+  .actions .btn#btnRefs{padding-inline:7px}
+}

@@ -1,0 +1,93 @@
+// /api/refs on an open design: add, remove and mark references; design.md's References section follows.
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startServer } from '../src/server.ts';
+import { at as pathAt, originOf } from './urls.ts';
+
+const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
+const fake = join(import.meta.dir, 'fake-agent.ts');
+const PRD = 'https://acme.atlassian.net/wiki/spaces/X/pages/1/A';
+const FIG = 'https://www.figma.com/design/AbC/B';
+
+let root: string;
+let dir: string;
+let repo: string;
+let server: { url: string; stop(): Promise<void> } | undefined;
+const md = () => readFileSync(join(dir, 'design.md'), 'utf8');
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'specfit-refs-routes-')));
+  dir = join(root, 'design', 'coffee');
+  mkdirSync(dir, { recursive: true });
+  cpSync(fixture, join(dir, 'design.md'));
+  repo = join(root, 'booking-api');
+  mkdirSync(repo);
+  spawnSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+  writeFileSync(join(repo, 'a.txt'), 'a\n');
+  spawnSync('git', ['-C', repo, 'add', '-A']);
+  spawnSync('git', ['-C', repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'x']);
+});
+afterEach(async () => {
+  await server?.stop();
+  server = undefined;
+  rmSync(root, { recursive: true, force: true });
+});
+
+const start = () => (server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0 }));
+const get = async (path: string) => (await (await fetch(pathAt(server!.url, path))).json()) as any;
+const send = async (method: string, path: string, body?: unknown) => {
+  const r = await fetch(pathAt(server!.url, path), { method, headers: { 'content-type': 'application/json', origin: originOf(server!.url) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  return { status: r.status, body: text ? (JSON.parse(text) as any) : null };
+};
+
+test('a page, a Figma file and a repo are listed, and written into design.md', async () => {
+  start();
+  expect((await send('POST', '/api/refs', { url: PRD, prd: true })).status).toBe(201);
+  expect((await send('POST', '/api/refs', { url: FIG })).status).toBe(201);
+  expect((await send('POST', '/api/refs', { repo })).status).toBe(201);
+  const d = await get('/api/doc');
+  expect(d.refs.pages).toEqual([{ url: PRD, kind: 'page', prd: true }, { url: FIG, kind: 'figma' }]);
+  expect(d.refs.repos).toEqual([{ path: repo, shown: expect.any(String), folder: 'booking-api', branch: 'main' }]);
+  expect(md()).toContain(`- PRD: [acme.atlassian.net/…/1/A](${PRD})`);
+  expect(md()).toContain(`- Figma: [www.figma.com/…/AbC/B](${FIG})`);
+  expect(md()).toContain('- Repo: `booking-api` @ `main`');
+  expect(d.history.at(-1).note).toBe('references');
+});
+
+test('marking, removing and a bad repo', async () => {
+  start();
+  await send('POST', '/api/refs', { url: PRD });
+  expect(md()).toContain('- Page: ');
+  expect((await send('PATCH', '/api/refs', { url: PRD, prd: true })).status).toBe(200);
+  expect(md()).toContain('- PRD: ');
+  expect((await send('DELETE', '/api/refs', { url: PRD })).status).toBe(200);
+  expect(md()).not.toContain('specfit:references');
+  expect((await get('/api/doc')).refs.pages).toEqual([]);
+  const bad = await send('POST', '/api/refs', { repo: join(root, 'nope') });
+  expect(bad.status).toBe(400);
+  expect((await send('POST', '/api/refs', { url: 'ftp://x' })).status).toBe(400);
+  expect((await send('DELETE', '/api/refs', { url: PRD })).status).toBe(404);
+});
+
+test('removing a repo', async () => {
+  start();
+  await send('POST', '/api/refs', { repo });
+  expect((await send('DELETE', '/api/refs', { path: repo, branch: 'main' })).status).toBe(200);
+  expect((await get('/api/doc')).refs.repos).toEqual([]);
+});
+
+test('while a round runs, references cannot change: 409 and design.md as it was', async () => {
+  writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=sleep', process.execPath, fake], loginHint: '' }, lang: 'en' }));
+  start();
+  await send('POST', '/api/comments', { target: 'erd:core#bookings', text: 'x' });
+  expect((await send('POST', '/api/apply', {})).status).toBe(202);
+  const before = md();
+  const r = await send('POST', '/api/refs', { url: PRD });
+  expect(r.status).toBe(409);
+  expect(md()).toBe(before);
+  expect((await get('/api/doc')).refs.pages).toEqual([]);
+});
