@@ -1,6 +1,6 @@
 # From a PRD to a design spec
 
-Status: draft for review, 2026-12-17.
+Status: implemented, 2026-12-18.
 
 ## Intent
 
@@ -69,3 +69,16 @@ After the references change (a PRD replaced by a newer page, a Figma file added)
 - Whether a Figma address is opened in Chrome for its text (frame names, notes) or only linked. Default: only linked.
 - The exact wording of the scope question's prompt to the agent.
 - How the References section is marked so Specfit can find and rewrite it without touching the captain's text around it.
+
+## Decided while building
+
+The UI follows the approved prototype; where the plan's wording differed, the prototype won.
+
+- Scope is a card in the side panel, not a Discuss question: Discuss questions point at elements and take one answer, and an empty design has no elements while scope is a multi-pick. Questions about the PRD go to Chat.
+- The References section is bounded by `<!-- specfit:references -->` and `<!-- /specfit:references -->`; Specfit rewrites only what lies between them. Repos show there by folder name and branch.
+- Page references live in `.local.json` under `refs`, beside `links`.
+- The PRD reaches the agent as files, `prd/<n>-<title>.md`, never quoted in the prompt.
+- The home page's Import defaults to PRD, and so does the empty design's import panel; the command defaults to a design spec (`--prd` to say otherwise). The page has no name field: the design is named after the first heading.
+- The agent proposes the pieces when the page asks for them (the card does, when there are none), so a PRD imported on the command line gets them too.
+- Generate has its own contract: the title and the References section stay as they are, comments already there stay, new comments follow the import's rules, and the design has at least one block. Its own prose and elements may change or go, which Regenerate needs.
+- Regenerate is offered in the References window when the PRD references differ from those the design was written from. It reads the PRD pages again (a page that cannot be read stops it, with its address), keeps the scope and every decision taken in Discuss, and makes one version.

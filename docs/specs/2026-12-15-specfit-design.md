@@ -233,3 +233,7 @@ Tech stack (my suggestion: a local Bun + TypeScript server, lightweight React fo
 
 - ~~The tool's official name~~: settled as Specfit. The captain still needs to register the npm package name and domain.
 - Whether to open-source it, and under which GitHub account.
+
+## From a PRD
+
+Importing a PRD, picking your part of it, the references a design keeps and regenerating from them are specified in [From a PRD to a design spec](2026-12-17-specfit-from-prd-design.md).

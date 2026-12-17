@@ -18,7 +18,7 @@
 
 - No Confluence or Figma token. Pages are read only through `readPage` in `src/confluence.ts`: public pages directly, otherwise in the captain's Chrome.
 - The Agent SDK, no API key. Tests never run a real agent; they use `tests/fake-agent.ts` modes.
-- No Chinese in repo documents (README, docs, skills, code comments). Page strings use `T('en', '中文')` and stay translated.
+- No Chinese in repo documents (README, docs, skills, code comments). Page strings go through `T(en, zh)` and stay translated.
 - No company content (pages, product or company names from real work) in code, tests or docs.
 - Keep it small: no requirement numbering and no coverage engine (spec, Non-goals).
 - Nothing writes into a linked repo.
@@ -55,7 +55,7 @@
   - `export function refKind(url: string): 'page' | 'figma'`: `figma` when the host is `figma.com` or ends in `.figma.com`.
   - `export function readRefs(dir: string): PageRef[]`, `addRef(dir, ref): boolean` (false when the url is already there), `removeRef(dir, url): boolean`, `setPrd(dir, url, prd: boolean): boolean`.
   - `export const REFS_START = '<!-- specfit:references -->'`, `REFS_END = '<!-- /specfit:references -->'`
-  - `export function referencesMarkdown(refs: PageRef[], links: Link[], lang: Lang): string`: the section, markers included. A heading (`## References`, `## 參考資料`, `## 参考资料`), then one bullet per item: pages as `[url](url)` with a "PRD" tag when `prd`, Figma as `Figma: [url](url)`, repos as `` `folder` · `branch` ``. Empty refs and links give `''`.
+  - `export function referencesMarkdown(refs: PageRef[], links: Link[], lang: Lang): string`: the section, markers included. A heading (`## References` in every language), then one bullet per item: pages as `[url](url)` with a "PRD" tag when `prd`, Figma as `Figma: [url](url)`, repos as `` `folder` · `branch` ``. Empty refs and links give `''`.
   - `export function withReferences(md: string, section: string): string`: replaces the marked section, or appends it after the first heading's paragraph when absent. With `section === ''`, it removes the section.
 - Store refs under the key `refs` in `.local.json`, writing through the same atomic write `writeLinks` uses. Rewriting `links` keeps `refs` and the other way round.
 
@@ -87,7 +87,7 @@
   - Every write rewrites `design.md`'s section with `withReferences(md, referencesMarkdown(...))` through the store, as one version noted `references`, then calls `changed()`.
   - Every write is 409 `busy: …` while `round` is set.
   - `ui/refs-modal.ts`: `openRefs(d: DocView): void`. A modal listing pages (with a PRD toggle and ✕), Figma (✕), repos (✕). Below the list: an address input that adds a page or Figma by `refKind`, and a path input plus branch input that add a repo.
-  - The header's `#docLinks` line becomes a button `#btnRefs`: "References · N" / "參考資料 · N", always shown, opening the modal.
+  - The header's `#docLinks` line becomes a button `#btnRefs`: "References · N", always shown, opening the modal.
 
 - [ ] **Step 1: Write failing server tests:**
   - Add a page, a Figma address and a repo (a temp git work tree, as in `tests/link.test.ts`). `GET /api/doc` lists all three, and `design.md` has the section with all three.
@@ -116,8 +116,8 @@
   - An import by address adds that address with `addRef(dir, { url, kind: refKind(url), ...(kind === 'prd' ? { prd: true } : {}) })`.
   - CLI: `specfit import <file|address> [--prd] [--repo P [--branch B]]...`. Each `--branch` belongs to the `--repo` before it, and a `--branch` with no `--repo` before it is an error.
   - Home form:
-    - A two-option segmented control at the top: "Design spec" / "設計規格" (default) and "PRD" / "PRD（還沒有設計）".
-    - The repo and branch inputs become rows, with a "+ Another repo" / "＋ 再加一個倉庫" button adding a row.
+    - A two-option segmented control at the top: "Design spec" (default) and "PRD".
+    - The repo and branch inputs become rows, with a "+ Another repo" button adding a row.
     - The submit button reads "Import".
 
 - [ ] **Step 1: Write failing tests:**
@@ -209,10 +209,10 @@
     - Repos are linked as in `POST /api/refs`.
     - Then it saves `scope` and starts the generate round. 202.
   - The card:
-    - Title: "Which part is yours?" / "哪幾塊是你負責的？"
+    - Title: "Which part is yours?"
     - One checkbox per piece (title bold, summary muted), then a free-text textarea, then repo rows prefilled with the linked repos, then "+ Another repo".
-    - Button: "Write the design" / "產生 design".
-    - While the proposal runs: "Reading the PRD…" / "正在讀 PRD…". On failure: the reason, plus a "Retry" button; the free text and the button stay usable.
+    - Button: "Write the design".
+    - While the proposal runs: "Reading the PRD…". On failure: the reason, plus a "Retry" button; the free text and the button stay usable.
     - While generating: the round's lines, as the import shows them today.
 
 - [ ] **Step 1: Write failing tests:**
@@ -271,7 +271,7 @@
     - An address it cannot read throws `ImportError` naming it. The caller then changes nothing.
     - A PRD reference that is not a Confluence page goes into `notes` ("kept as a link, not read").
   - `POST /api/prd/regenerate`: 409 while busy, and 400 when the design has no PRD or no scope. Otherwise `refreshSources`, then `writePrd` with the new sources, then `generateDesign` with the decided decisions from `currentDiscussion(dir)` (`status === 'decided'`, as JSON of question title and answer). 202.
-  - The modal shows "Regenerate the design" / "重新產生 design" when `d.prd` is not null. It asks for confirmation inside the modal (no browser dialog), saying the design is replaced by one new version that Z takes back.
+  - The modal shows "Regenerate the design" when `d.prd` is not null. It asks for confirmation inside the modal (no browser dialog), saying the design is replaced by one new version that Z takes back.
 
 - [ ] **Step 1: Write failing tests:**
   - With a faked reader returning new text, regenerate saves a second source and makes one new version noted `regenerate`. The prompt holds a decided Discuss decision written into the log with `append`.
