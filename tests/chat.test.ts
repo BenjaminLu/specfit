@@ -74,6 +74,18 @@ describe('chatRound', () => {
     expect(agent.steps).toEqual(['Read design.working.md', 'Edit design.working.md', '`sequence:booking#m4` 先確認名額，滿了回 409。', 'collateral: openapi:api#postBookings', 'collateral: sequence:booking#m4']);
   });
 
+  test('a message about several elements names each, with its label, and a change in any of their blocks is not collateral', async () => {
+    const s = new DesignStore(dir);
+    const rec = join(root, 'prompt.txt');
+    env('chat-edit', { FAKE_RECORD: rec });
+    const r = await chat(s, '這兩處一起看', { target: 'erd:core#bookings sequence:booking#m4', view: 'er' });
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    const prompt = readFileSync(rec, 'utf8');
+    expect(prompt).toContain('with these 2 elements selected: erd:core#bookings (its label in the design: "bookings"); sequence:booking#m4');
+    expect(r.line.changes?.find(c => c.target === 'sequence:booking#m4')?.collateral).toBe(false);
+    expect(readChat(dir, 'conv-a')[0]).toMatchObject({ role: 'user', target: 'erd:core#bookings sequence:booking#m4' });
+  });
+
   test('the prompt has the target, the view and the last 6 turns, and no other repo content', async () => {
     const s = new DesignStore(dir);
     for (let i = 1; i <= 8; i++) {
@@ -387,6 +399,7 @@ describe('chat over the server', () => {
     expect((await send('POST', '/api/chat', { text: '' , view: 'sequence' })).status).toBe(400);
     expect((await send('POST', '/api/chat', { text: 'x', view: 'nowhere' })).status).toBe(400);
     expect((await send('POST', '/api/chat', { text: 'x', view: 'sequence', target: 'two words' })).status).toBe(400);
+    expect((await send('POST', '/api/chat', { text: 'x', view: 'sequence', target: Array(21).fill('sequence:booking#m4').join(' ') })).status).toBe(400);
     await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: '送出前要先確認還有名額' });
     expect((await send('POST', '/api/chat', { text: '名額滿了要回 409', target: 'sequence:booking#m4', view: 'sequence' })).status).toBe(202);
     const busyApply = await send('POST', '/api/apply', {});

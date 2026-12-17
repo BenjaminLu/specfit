@@ -257,12 +257,27 @@ export const noteOf = (msg: ChatMessage) => `chat: ${clip(msg.text.replace(/\s+/
  * JSON lines, so a reply cannot start a line of its own. The captain's message comes
  * last, in its own fence. `turnsAre` introduces the turns, and `designIs` the design when it is quoted.
  */
+/** The elements a message was sent with: `target` holds them space-separated, as a comment marker does. */
+export const targetsOfMsg = (msg: { target?: string }): string[] => (msg.target ? msg.target.split(' ').filter(Boolean) : []);
+
+function selectedText(msg: ChatMessage, start: Snapshot): string {
+  const known = targetsOf(start.doc);
+  const label = (t: string) => {
+    const l = known.get(t)?.label;
+    return l ? ` (its label in the design: ${JSON.stringify(l)})` : '';
+  };
+  const ts = targetsOfMsg(msg);
+  if (!ts.length) return ', with no element selected';
+  if (ts.length === 1) return `, with ${ts[0]} selected${label(ts[0]!)}`;
+  return `, with these ${ts.length} elements selected: ${ts.map(t => t + label(t)).join('; ')}`;
+}
+
 export function chatMessage(msg: ChatMessage, start: Snapshot, lang: Lang, o: { head?: string[]; turns: ChatLine[][]; turnsAre: string; designIs: string | null; unquoted?: string[] }): string {
-  const label = msg.target ? targetsOf(start.doc).get(msg.target)?.label : undefined;
   const view = VIEW_NAME[msg.view as ChatView] ?? 'unknown';
   const flagged = flaggedOf(start);
   const turns = o.turns.flatMap(turnJson);
-  const nonce = nonceFor(start.md, msg.text, msg.target ?? '', ...turns, ...flagged, label ?? '');
+  const selected = selectedText(msg, start);
+  const nonce = nonceFor(start.md, msg.text, selected, ...turns, ...flagged);
   const fence = (name: string, body: string[]) => [`<${name}-${nonce}>`, ...body, `</${name}-${nonce}>`];
   return [
     ...(o.head ?? []),
@@ -277,7 +292,7 @@ export function chatMessage(msg: ChatMessage, start: Snapshot, lang: Lang, o: { 
         ]
       : []),
     ...(o.designIs !== null ? [o.designIs, ...fence('design', [start.md.replace(/\n$/, '')]), ''] : (o.unquoted ?? [])),
-    `The captain is looking at the ${view} view${msg.target ? `, with ${msg.target} selected${label ? ` (its label in the design: ${JSON.stringify(label)})` : ''}` : ', with no element selected'}. Their message:`,
+    `The captain is looking at the ${view} view${selected}. Their message:`,
     ...fence('message', [msg.text]),
     '',
     `Write your reply in ${LANG_NAME[lang]}.`,
@@ -335,7 +350,7 @@ export async function chatRound(store: DesignStore, config: AgentConfig, msg: Ch
   const r = await editRound(store, config, {
     ...opts,
     note: noteOf(msg),
-    deletable: msg.target && DELETE_INTENT.test(msg.text) ? [msg.target] : [],
+    deletable: DELETE_INTENT.test(msg.text) ? targetsOfMsg(msg) : [],
     prompt: start => {
       appendChat(store.dir, msg.conversation, userLine(msg));
       // Older turns go first, then the quoted design, to stay under the cap.
@@ -367,10 +382,10 @@ export function endChat(store: DesignStore, config: AgentConfig, msg: ChatMessag
   const reply = replyText(raw);
   const collateral = collateralOf([...run.lines, ...raw.split('\n')]);
   const diff = r.final ? diffDocs(r.start.doc, r.final) : new Map<string, 'new' | 'mod' | 'del'>();
-  // With an element selected, its block is what the message is about: a change there is never collateral, whatever the
-  // agent lists, and one outside it always is. With none, the agent's collateral: lines say.
-  const sel = msg.target ? blockOf(msg.target) : null;
-  const changes: ChatChange[] = [...diff].map(([target, kind]) => ({ target, kind, collateral: sel ? blockOf(target) !== sel : collateral.includes(target) }));
+  // With elements selected, their blocks are what the message is about: a change there is never collateral, whatever the
+  // agent lists, and one outside them always is. With none, the agent's collateral: lines say.
+  const sel = new Set(targetsOfMsg(msg).map(blockOf));
+  const changes: ChatChange[] = [...diff].map(([target, kind]) => ({ target, kind, collateral: sel.size ? !sel.has(blockOf(target)) : collateral.includes(target) }));
   const links = linksIn(reply, r.final ?? r.start.doc);
   const line: ChatLine = {
     role: 'agent',

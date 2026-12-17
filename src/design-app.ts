@@ -635,7 +635,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     if (typeof view !== 'string' || !(CHAT_VIEWS as readonly string[]).includes(view)) throw new HttpError(400, `view must be one of ${CHAT_VIEWS.join(', ')}`);
     let target: string | undefined;
     if (b.target !== undefined && b.target !== null && b.target !== '') {
-      if (typeof b.target !== 'string' || !/^[^\s"]+$/.test(b.target)) throw new HttpError(400, 'target must be one target string');
+      // Several elements, space-separated as in a comment marker.
+      if (typeof b.target !== 'string' || !/^[\w-]+:[^\s"]+(?: [\w-]+:[^\s"]+){0,19}$/.test(b.target)) throw new HttpError(400, 'target must be up to 20 target strings, separated by spaces');
       target = b.target;
     }
     const lang = sentLang(b.lang);

@@ -283,6 +283,8 @@ export const hooks = {
   markSel: () => {},
   renderLit: () => {},
   beginChat: (_r: ChatRound) => {},
+  /** Sends `text` to the agent in Chat, about `targets`. */
+  askAgent: (_targets: string[], _text: string) => {},
   setMax: (_on: boolean) => {},
 };
 

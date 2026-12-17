@@ -1,7 +1,8 @@
 // Comment mode, ported from the prototype: C toggles it; click an element or drag a
 // box over several; the popover sits below, above or beside what was circled, never
 // on it; Enter saves through POST api/comments and the mode stays on for the next
-// one; Esc closes the popover, a second Esc leaves the mode. Numbered dots sit
+// one; ⌘Enter ("Ask the agent") sends it to Chat instead, with what was circled.
+// Esc closes the popover, a second Esc leaves the mode. Numbered dots sit
 // beside an arrow's label or at an element's top-right corner.
 
 import { T, Tf } from './i18n.ts';
@@ -146,7 +147,7 @@ export function openPopover(targets: string[], anchor: Element, editId?: string)
   const p = $('#popover');
   const c = editId ? S.data?.doc.comments.find(x => x.id === editId) : undefined;
   pop = { targets, anchor, rect: anchor.getBoundingClientRect(), edit: c ? c.id : null };
-  $('#popKind').textContent = c ? T(`Edit #${numOf(c.id)}`, `編輯 #${numOf(c.id)}`) : T('New comment', '新評論');
+  $('#popKind').textContent = c ? T(`Edit #${numOf(c.id)}`, `編輯 #${numOf(c.id)}`) : T('About', '針對');
   $('#popTarget').textContent = targetLabel(c ? c.target : targets);
   const ta = $<HTMLTextAreaElement>('#popText');
   ta.value = c ? c.text : '';
@@ -155,9 +156,11 @@ export function openPopover(targets: string[], anchor: Element, editId?: string)
   $('#popHint').innerHTML =
     S.round && !c
       ? T('The agent is applying · this one waits for the next round', '套用中 · 這則排進下一輪')
-      : `<span class="only-key">${T('Enter saves · Shift+Enter new line · Esc cancels', 'Enter 儲存 · Shift+Enter 換行 · Esc 取消')}</span>`;
+      : `<span class="only-key">${c ? T('Enter saves · Esc cancels', 'Enter 儲存 · Esc 取消') : T('Enter saves · ⌘Enter asks the agent · Esc cancels', 'Enter 儲存 · ⌘Enter 問 agent · Esc 取消')}</span>`;
   $('#popDel').hidden = !c;
-  $('#popSave').textContent = c ? T('Update', '更新') : T('Save', '儲存');
+  // A comment already saved is edited here; asking about it is Chat's.
+  $('#popAsk').hidden = !!c;
+  $('#popSave').textContent = c ? T('Update', '更新') : T('Comment', '留評論');
   p.hidden = false;
   p.classList.remove('shake');
   placePopover();
@@ -226,8 +229,18 @@ export function commitOrClose(): void {
   else closePopover();
 }
 
-async function saveComment(): Promise<void> {
-  if (!pop) return;
+/** Sends what was typed to the agent in Chat, about what was circled, instead of saving a comment. */
+function askAgent(): void {
+  if (!pop || pop.edit) return;
+  const text = needText();
+  if (!text) return;
+  const { targets } = pop;
+  closePopover();
+  hooks.askAgent(targets, text);
+}
+
+/** What the popover holds; empty, it asks for a line and shakes. */
+function needText(): string {
   const ta = $<HTMLTextAreaElement>('#popText');
   const text = ta.value.trim();
   if (!text) {
@@ -238,8 +251,14 @@ async function saveComment(): Promise<void> {
     void p.offsetWidth;
     p.classList.add('shake');
     ta.focus();
-    return;
   }
+  return text;
+}
+
+async function saveComment(): Promise<void> {
+  if (!pop) return;
+  const text = needText();
+  if (!text) return;
   const { edit, targets } = pop;
   closePopover();
   try {
@@ -371,6 +390,7 @@ export function initCommentMode(scheduleRel: (t: string | null) => void): void {
   });
 
   $('#popSave').onclick = () => void saveComment();
+  $('#popAsk').onclick = askAgent;
   $('#popDel').onclick = () => {
     const id = pop?.edit;
     closePopover();
@@ -378,7 +398,10 @@ export function initCommentMode(scheduleRel: (t: string | null) => void): void {
   };
   const ta = $<HTMLTextAreaElement>('#popText');
   ta.addEventListener('keydown', e => {
-    if (isEnter(e) && !e.shiftKey) {
+    if (isEnter(e) && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      askAgent();
+    } else if (isEnter(e) && !e.shiftKey) {
       e.preventDefault();
       void saveComment();
     }

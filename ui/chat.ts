@@ -8,7 +8,7 @@
 
 import type { ChatChange, ChatLine } from '../src/chat.ts';
 import { foldChanges, labelsOf, type ChangeRow } from './chat-changes.ts';
-import { numOf } from './comment-mode.ts';
+import { numOf, targetLabel } from './comment-mode.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { install } from './discuss.ts';
 import { replyHTML } from './reply.ts';
@@ -260,7 +260,7 @@ function userHTML(l: ChatLine): string {
     const ctx = (l.ids ?? []).map(id => `#${numOf(id)}`).join(' ');
     return `<div class="msg-u apply">${ctx ? `<span class="ctx">${T('Comments', '評論')} ${esc(ctx)}</span>` : ''}${esc(T(`Apply ${n} comment${n === 1 ? '' : 's'}`, `套用 ${n} 則評論`))}</div>`;
   }
-  return `<div class="msg-u">${l.target ? `<span class="ctx" title="${esc(l.target)}">📍 ${esc(fullLabel(l.target))}</span>` : ''}${esc(l.text)}</div>`;
+  return `<div class="msg-u">${l.target ? `<span class="ctx" title="${esc(l.target)}">📍 ${esc(ctxLabel(l.target))}</span>` : ''}${esc(l.text)}</div>`;
 }
 
 function agentHTML(l: ChatLine, k: number): string {
@@ -381,7 +381,7 @@ export function renderCtx(): void {
     s += `<span class="cchip sel${off ? ' gone' : ''}" title="${esc(off ? T('No longer in the design, so it does not go along', '設計裡已經沒有了，不會跟著送出') : fullLabel(UI.sel))}"><span>📍 ${esc(fullLabel(UI.sel))}</span>${
       off ? `<em>${T('Removed', '已刪除')}</em>` : ''
     }<button data-chat="unsel" aria-label="${esc(T('Leave this element out', '不帶這個元素'))}">×</button></span>`;
-  } else s += `<span class="cchip hint">${T('Click an element to bring it along', '點圖上的元素，帶進訊息')}</span>`;
+  } else s += `<span class="cchip hint">${T('Click an element to bring it along; press C to circle several', '點圖上的元素帶進訊息；按 C 可圈選多個')}</span>`;
   box.innerHTML = s;
   const input = $<HTMLTextAreaElement>('#chatIn');
   $<HTMLButtonElement>('#chatSend').disabled = !!S.preview || !input.value.trim();
@@ -438,7 +438,7 @@ function queueHTML(items: ChatInfo['queue']['items']): string {
   return `<div class="cw-h">${T('Waiting', '排隊中')} · ${items.length}</div><ol>${items
     .map(
       m =>
-        `<li><div class="w" title="${esc(m.text)}">${m.target ? `<span class="ctx">📍 ${esc(fullLabel(m.target))}</span>` : ''}<span class="t">${esc(m.text)}</span></div><button data-chat="unqueue" data-id="${esc(m.id)}" aria-label="${esc(Tf('Remove: {m}', '移除：{m}', { m: m.text }))}" title="${esc(T('Remove from the queue', '從排隊移除'))}">×</button></li>`,
+        `<li><div class="w" title="${esc(m.text)}">${m.target ? `<span class="ctx">📍 ${esc(ctxLabel(m.target))}</span>` : ''}<span class="t">${esc(m.text)}</span></div><button data-chat="unqueue" data-id="${esc(m.id)}" aria-label="${esc(Tf('Remove: {m}', '移除：{m}', { m: m.text }))}" title="${esc(T('Remove from the queue', '從排隊移除'))}">×</button></li>`,
     )
     .join('')}</ol>`;
 }
@@ -476,12 +476,15 @@ export function openChat(focus = true): void {
 /** Messages go out one after another, so they arrive in the order they were typed. */
 let sends: Promise<void> = Promise.resolve();
 
-/** Sends `raw`; `typed`: it is what the input holds, so the input empties. */
-function sendChat(raw: string, typed = true): void {
+/** Several elements travel space-separated, as in a comment marker. */
+const ctxLabel = (target: string) => targetLabel(target.split(' '));
+
+/** Sends `raw` about the selected element, or about `about`; `typed`: it is what the input holds, so the input empties. */
+function sendChat(raw: string, typed = true, about?: string[]): void {
   const text = raw.trim();
   if (!text) return;
   if (S.preview) return toast(T('Previewing is read-only; go back to the current version first', '預覽中是唯讀的，先回到目前版本'));
-  const target = UI.sel && !gone() ? UI.sel : undefined;
+  const target = about?.length ? about.join(' ') : UI.sel && !gone() ? UI.sel : undefined;
   const view = VIEWS.find(v => v.id === UI.view)!.hash;
   if (typed) {
     $<HTMLTextAreaElement>('#chatIn').value = '';
@@ -533,7 +536,14 @@ async function queueDo(method: string, path: string): Promise<void> {
   }
 }
 
+/** From a popover on the diagram: the question goes to Chat, about what was circled. */
+function askAgent(targets: string[], text: string): void {
+  if (UI.side !== 'chat') openChat(false);
+  sendChat(text, false, targets);
+}
+
 export function initChat(): void {
+  hooks.askAgent = askAgent;
   const input = $<HTMLTextAreaElement>('#chatIn');
   input.addEventListener('input', () => {
     autosize();

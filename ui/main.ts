@@ -142,6 +142,7 @@ function overlays(): string {
   <div class="pop-row">
     <span class="hint" id="popHint"><span class="only-key">${T('Enter saves · Shift+Enter new line · Esc cancels', 'Enter 儲存 · Shift+Enter 換行 · Esc 取消')}</span></span>
     <button class="lnk-del" id="popDel" hidden>${T('Delete', '刪除')}</button>
+    <button class="btn" id="popAsk" title="${esc(T('Ask the agent about this now (⌘Enter)', '現在就問 agent（⌘Enter）'))}">${T('Ask the agent', '問 agent')}</button>
     <button class="btn primary" id="popSave">${T('Save', '儲存')}</button>
   </div>
 </div>

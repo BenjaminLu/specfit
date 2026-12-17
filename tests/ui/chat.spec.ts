@@ -261,3 +261,36 @@ test('a redraw keeps the reader’s place and open step lists; a new turn brings
   await expect(page.locator('#sideBody .msg-a details')).toHaveCount(6, { timeout: 20_000 });
   expect(await body.evaluate(b => b.scrollHeight - b.scrollTop - b.clientHeight)).toBeLessThan(48);
 });
+
+test('circling two tables and pressing ⌘Enter asks the agent about both, in Chat, and saves no comment', async ({ page, app }) => {
+  useFake(app, 'chat-answer');
+  await open(page, app, 'er');
+  await page.keyboard.press('c');
+  await page.locator('#stage').evaluate(e => Promise.all(e.getAnimations({ subtree: true }).map(a => a.finished)));
+  const box = async (t: string) => (await el(page, t).boundingBox())!;
+  const [a, b] = await Promise.all([box('erd:core#classes'), box('erd:core#bookings')]);
+  await page.mouse.move(Math.min(a.x, b.x) - 4, Math.min(a.y, b.y) + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(Math.max(a.x + a.width, b.x + b.width) + 4, Math.max(a.y + a.height, b.y + b.height) + 4, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('#popAsk')).toBeVisible();
+  const before = app.md();
+  await page.locator('#popText').fill('這兩張表怎麼關聯？');
+  await page.locator('#popText').press('ControlOrMeta+Enter');
+  await expect(page.locator('#popover')).toBeHidden();
+  await expect(page.locator('.tab[data-tab="chat"]')).toHaveClass(/active/);
+  const mine = page.locator('#sideBody .msg-u').last();
+  await expect(mine).toContainText('這兩張表怎麼關聯？');
+  await expect(mine.locator('.ctx')).toContainText('2 個元素');
+  await expect(mine.locator('.ctx')).toHaveAttribute('title', /erd:core#classes erd:core#bookings|erd:core#bookings erd:core#classes/);
+  await settled(page);
+  await expect(lastAgent(page).locator('.reply')).toContainText('牽動');
+  expect(app.md()).toBe(before);
+
+  // The button does the same; a comment being edited has no such button.
+  await el(page, 'erd:core#classes').locator('.tname').click();
+  await page.locator('#popText').fill('classes 呢？');
+  await page.locator('#popAsk').click();
+  await expect(page.locator('#sideBody .msg-u').last()).toContainText('classes 呢？');
+  expect(app.errors).toEqual([]);
+});
