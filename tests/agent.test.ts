@@ -105,6 +105,14 @@ describe('applyRound', () => {
     expect(r.diff.get('erd:core#bookings')).toBe('del');
   });
 
+  test.each(['寫明規則，所以移除這張表', '這張表可以去掉', '去除這張表', '砍掉這張表', 'drop this table'])('"%s" is a delete intent too', async text => {
+    const s = new DesignStore(dir);
+    s.addComment(['erd:core#bookings'], text);
+    const r = await run('delete', s);
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(r.diff.get('erd:core#bookings')).toBe('del');
+  });
+
   test('removing an element without delete intent → contract', async () => {
     const s = new DesignStore(dir);
     s.addComment(['erd:core#bookings'], '這張表要加狀態欄位');

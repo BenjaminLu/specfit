@@ -140,7 +140,7 @@ export const MAX_PROMPT_BYTES = 200 * 1024;
 /** The most it passes as one command-line argument: Linux refuses a single argument over 128 KB. */
 export const MAX_ARG_PROMPT_BYTES = 120 * 1024;
 const DEFAULT_TIMEOUT_MS = 300_000;
-export const DELETE_INTENT = /刪|删|delete|remove|不要|拿掉/i;
+export const DELETE_INTENT = /刪|删|移除|去除|去掉|拿掉|砍掉|不要|delete|remove|\bdrop\b/i;
 // Only words that clearly say the CLI has no login. A 401/403 or "invalid API key"
 // can also come from settings `--restricted` ignored (Bedrock, Vertex, apiKeyHelper,
 // a model the account lacks), so those are an `agent` failure with the CLI's own text.
