@@ -4,7 +4,9 @@
 // A broken file is no state, with the reason, not a crash.
 
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, extname, join } from 'node:path';
+import { slugName, toMarkdown } from './importer.ts';
+import { parseDoc } from './parse/doc.ts';
 import { atomicWrite } from './store.ts';
 
 export const PRD_FILE = 'prd.json';
@@ -63,4 +65,21 @@ export const readPrd = (dir: string): PrdState | null => readPrdDetailed(dir).st
 
 export function writePrd(dir: string, s: PrdState): void {
   atomicWrite(join(dir, PRD_FILE), `${JSON.stringify(s, null, 2)}\n`);
+}
+
+/** The PRD sources as the agent gets them: each converted to Markdown, `prd/<n>-<title>.md`. A source gone from source/ is skipped. */
+export function prdMarkdown(dir: string, s: PrdState | null = readPrd(dir)): { name: string; md: string }[] {
+  const out: { name: string; md: string }[] = [];
+  for (const src of s?.sources ?? []) {
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(join(dir, src));
+    } catch {
+      continue;
+    }
+    const md = toMarkdown(src, bytes);
+    const title = parseDoc(md).title.trim() || basename(src, extname(src));
+    out.push({ name: `prd/${out.length + 1}-${slugName(title) || 'prd'}.md`, md });
+  }
+  return out;
 }

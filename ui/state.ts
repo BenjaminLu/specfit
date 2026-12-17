@@ -56,8 +56,23 @@ export interface DocView {
   import: ImportRound | null;
   /** The references: pages (a PRD among them) and Figma files, and the repos and branches it is read against, by folder name: never a full path. */
   refs: { pages: { url: string; kind: 'page' | 'figma'; prd?: true }[]; repos: { folder: string; branch: string }[] };
+  /** A design written from a PRD: where it stands. Null for any other design. */
+  prd: PrdView | null;
   /** Nothing structured in the design yet (no block, no comment): the page offers to import a document. */
   importable: boolean;
+}
+
+export interface PrdView {
+  stage: 'scope' | 'generating' | 'designed';
+  pieces: { id: string; title: string; summary: string }[] | null;
+  scope: { picked: string[]; note: string } | null;
+  generated: number | null;
+  proposing: boolean;
+  error: { reason: string; detail: string } | null;
+  /** PRD references added since the design was written. */
+  added: string[];
+  /** The PRD references differ from those the design was written from. */
+  changed: boolean;
 }
 
 /** An import's agent stage: the document (as kept in source/), when it started, the agent's output so far. */

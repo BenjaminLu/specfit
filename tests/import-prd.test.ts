@@ -119,3 +119,20 @@ test('specfit import --prd with two repos, each --branch after its --repo', () =
   expect(first.stderr).toContain('--branch goes with the --repo before it');
   expect(existsSync(join(home, 'prd'))).toBe(false);
 });
+
+test("the doc view says where a PRD design stands; it offers no import over it", async () => {
+  startHome();
+  const r = await importForm([['kind', 'prd']], { name: 'prd.md', text: '# Group booking\n\nText.\n' });
+  const name = ((await r.json()) as { name: string }).name;
+  const at = `${server!.url}d/${encodeURIComponent(name)}/`;
+  const d = (await (await fetch(`${at}api/doc`)).json()) as { prd: any; importable: boolean };
+  expect(d.prd).toEqual({ stage: 'scope', pieces: null, scope: null, generated: null, proposing: false, error: null, added: [], changed: false });
+  expect(d.importable).toBe(false);
+  const f = new FormData();
+  f.append('file', new File(['# Other\n'], 'o.md'));
+  const again = await fetch(`${at}api/import`, { method: 'POST', headers: { origin: originOf(server!.url) }, body: f });
+  expect(again.status).toBe(409);
+  // A design that is no PRD has none.
+  const other = await importForm([['kind', 'design']], { name: 'x.md', text: '# Plain\n' });
+  expect(other.status).toBe(202);
+});

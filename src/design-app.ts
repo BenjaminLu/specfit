@@ -66,6 +66,7 @@ import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
 import { addLink, linkedPath, LinkError, readLinks, removeLinks, resolveLink, type Link } from './link.ts';
+import { PRD_FILE, readPrdDetailed } from './prd.ts';
 import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setPrd, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
@@ -293,7 +294,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
 
   // The round in progress, if any: an apply round, a chat message or an import's agent stage.
   interface Round {
-    kind: 'apply' | 'chat' | 'import';
+    kind: 'apply' | 'chat' | 'import' | 'generate';
     /** The imported document, as kept in source/, and the repo files the agent got (`repo/<path>`). */
     file?: string;
     repo?: string[];
@@ -319,7 +320,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   const roundState = () => (round?.kind === 'apply' ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
   const chatState = () => (round?.kind === 'chat' ? { ...round.msg!, known: [...round.known], at: round.at, lines: round.lines } : null);
   const importState = () => (round?.kind === 'import' ? { file: round.file!, repo: round.repo ?? [], at: round.at, lines: round.lines } : null);
-  const doing = () => (round?.kind === 'chat' ? 'working on a chat message' : round?.kind === 'import' ? 'importing a document' : 'applying comments');
+  const doing = () => (round?.kind === 'chat' ? 'working on a chat message' : round?.kind === 'import' ? 'importing a document' : round?.kind === 'generate' ? 'writing the design' : 'applying comments');
   /** A request that was still arriving when the design closed starts no round: nobody would stop it. */
   const notClosed = () => {
     if (closed) throw new HttpError(409, 'Specfit is closing this design');
@@ -343,6 +344,29 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     }
   };
 
+  /** The agent proposing the pieces of the PRD (src/scope.ts), and how the last proposal or generate round failed. */
+  let proposal: { running: boolean; error: { reason: string; detail: string } | null } = { running: false, error: null };
+  /** Where a PRD design stands, for the page; null for any other design. */
+  const prdView = () => {
+    const { state, problem } = readPrdDetailed(dir);
+    if (problem) console.error(`specfit: ${tildePath(join(dir, PRD_FILE))} cannot be read: ${problem}`);
+    if (!state) return null;
+    const prds = readRefs(dir).filter(r => r.prd).map(r => r.url);
+    const from = state.generatedFrom ?? [];
+    const added = state.generated === null ? [] : prds.filter(u => !from.includes(u));
+    const removed = state.generated === null ? [] : from.filter(u => !prds.includes(u));
+    return {
+      stage: round?.kind === 'generate' ? ('generating' as const) : state.generated !== null ? ('designed' as const) : ('scope' as const),
+      pieces: state.pieces,
+      scope: state.scope,
+      generated: state.generated,
+      proposing: proposal.running,
+      error: proposal.error,
+      /** PRD references added since the design was written, and whether the PRDs differ from then. */
+      added,
+      changed: added.length + removed.length > 0,
+    };
+  };
   const folderOf = (l: Link) => basename(linkedPath(l)) || l.repo;
   const refsView = () => ({
     pages: readRefs(dir),
@@ -412,7 +436,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       chat: chatState(),
       import: importState(),
       refs: refsView(),
-      importable: importable(doc),
+      prd: prdView(),
+      importable: importable(doc) && !existsSync(join(dir, PRD_FILE)),
     };
   };
 
@@ -742,7 +767,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; import when it is done`);
-    if (!importable(store.read().doc)) {
+    if (!importable(store.read().doc) || existsSync(join(dir, PRD_FILE))) {
       throw new HttpError(409, `${tildePath(dir)} already has diagrams or comments, so the page will not import over it; import into a new design with: specfit import <file> --name <new name>${opts.here ? ' --here' : ''}`);
     }
     const kind = form.get('kind') === 'prd' ? 'prd' : 'design';
