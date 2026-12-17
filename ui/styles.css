@@ -1104,3 +1104,7 @@ button.rf-tag{cursor:pointer}
 #docSub.prd-sub{font:400 12px/1.5 var(--font);letter-spacing:0}
 .doc .prd-wait{color:var(--muted);font-style:italic}
 .rail.dim .vbtn:not(.active):not(.on){opacity:.45}
+.doc .prd-src{margin-top:18px;padding:4px 22px 18px;border:1px dashed var(--line-strong);border-radius:12px;color:var(--fg-2)}
+.doc .prd-src-h{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:12px 0 4px}
+.doc .prd-src .pp{margin:8px 0}
+.doc .prd-code{font:12px/1.5 var(--mono);background:var(--surface-2,var(--bg));border-radius:8px;padding:10px 12px;overflow:auto;white-space:pre}

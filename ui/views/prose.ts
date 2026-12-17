@@ -9,7 +9,7 @@ import { appendixHTML } from './appendix.ts';
 import { attrs, reg, S, UI, viewName, viewOf, type RC } from '../state.ts';
 import { esc, trunc } from '../util.ts';
 import { REFS_END, REFS_START } from '../../src/refs-markers.ts';
-import { prdPlaceholder } from '../scope-card.ts';
+import { prdPlaceholder, prdSourceHTML } from '../scope-card.ts';
 
 function count(items: SeqItem[]): number {
   return items.reduce((n, it) => n + (it.type === 'alt' ? it.branches.reduce((m, b) => m + count(b.items), 0) : 1), 0);
@@ -55,7 +55,7 @@ export function renderProse(rc: RC): string {
   let s = `<article class="doc"><div class="doc-kicker mono">${esc(rc.data.path)} · v${rc.version}</div><h1>${inlineHTML(doc.title)}</h1>`;
   if (rc.data.importable && !rc.preview && !S.imp) s += importPanel();
   const waiting = prdPlaceholder();
-  if (waiting && !rc.preview) s += `<p class="prd-wait">${esc(waiting)}</p>`;
+  if (waiting && !rc.preview) s += `<p class="prd-wait">${esc(waiting)}</p>${prdSourceHTML(doc.title)}`;
   let afterBlock = false;
   /** Inside design.md's References section (src/refs.ts): drawn as a box, nothing in it to comment on. */
   let inRefs = false;

@@ -24,6 +24,9 @@ test('after a PRD import the card lists the pieces; the pick and the note are se
   await expect(page.locator('#docSub')).toHaveText('PRD · 還沒有 design');
   await expect(page.locator('.pane.show .prd-wait')).toContainText('在右邊選好你負責的範圍');
   await expect(page.locator('#rail')).toHaveClass(/dim/);
+  // The PRD itself is there to read, its title not repeated.
+  await expect(page.locator('.pane.show .prd-src')).toContainText('Groups of up to six book a class together.');
+  await expect(page.locator('.pane.show .prd-src h3')).toHaveCount(0);
   await card.locator('[data-piece=booking-api]').check();
   await card.locator('[data-piece=seat-data]').check();
   await page.locator('#scNote').fill('Payment is a call to the charge API.');
@@ -35,6 +38,7 @@ test('after a PRD import the card lists the pieces; the pick and the note are se
   await expect(page.locator('.sc-intro h3')).toHaveText('接下來跟平常一樣迭代', { timeout: 20_000 });
   await expect(page.locator('#docSub')).toHaveText(/^v\d+ · 從 PRD 產生$/);
   await expect(page.locator('#rail')).not.toHaveClass(/dim/);
+  await expect(page.locator('.prd-src')).toHaveCount(0);
   expect(app.md()).toContain('```flow id=booking-flow');
   expect(app.errors).toEqual([]);
 });

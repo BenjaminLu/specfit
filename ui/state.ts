@@ -63,6 +63,8 @@ export interface DocView {
 }
 
 export interface PrdView {
+  /** The PRD as Markdown while there is no design yet. */
+  text: string | null;
   stage: 'scope' | 'generating' | 'designed';
   pieces: { id: string; title: string; summary: string }[] | null;
   scope: { picked: string[]; note: string } | null;

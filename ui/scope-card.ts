@@ -4,6 +4,7 @@
 // Discuss opens on a short card saying how to go on. The draft (ticks and note) survives redraws.
 
 import { T, Tf } from './i18n.ts';
+import { blockHTML, inlineHTML } from './markdown.ts';
 import { api, S, UI, type PrdView } from './state.ts';
 import { $, esc, toast } from './util.ts';
 
@@ -30,6 +31,50 @@ export function prdPlaceholder(): string | null {
   return p.stage === 'generating'
     ? T('It shows here when it is written, all at once, with the five views drawn.', '寫好後會一次出現在這裡，並畫出五個視圖。')
     : T('Nothing here yet. Pick your part on the right, and the agent writes this design from the PRD.', '還沒有內容。在右邊選好你負責的範圍，agent 會依 PRD 寫出這份 design。');
+}
+
+/** The PRD itself, read-only, under the placeholder: headings, paragraphs, lists, tables and code as they are. */
+export function prdSourceHTML(title: string): string {
+  const p = S.data?.prd;
+  if (!p || p.stage === 'designed' || !p.text) return '';
+  let out = '';
+  let chunk: string[] = [];
+  let fence: string[] | null = null;
+  let skippedTitle = false;
+  const flush = () => {
+    const t = chunk.join('\n').trim();
+    if (t) out += `<div class="pp">${blockHTML(t)}</div>`;
+    chunk = [];
+  };
+  for (const line of p.text.split('\n')) {
+    if (fence) {
+      if (/^\s*(```|~~~)/.test(line)) {
+        out += `<pre class="prd-code">${esc(fence.join('\n'))}</pre>`;
+        fence = null;
+      } else fence.push(line);
+      continue;
+    }
+    if (/^\s*(```|~~~)/.test(line)) {
+      flush();
+      fence = [];
+      continue;
+    }
+    const h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (h) {
+      flush();
+      if (h[1] === '#' && !skippedTitle && h[2]!.trim() === title.trim()) {
+        skippedTitle = true;
+        continue;
+      }
+      out += h[1]!.length <= 2 ? `<h3>${inlineHTML(h[2]!)}</h3>` : `<h4>${inlineHTML(h[2]!)}</h4>`;
+      continue;
+    }
+    if (!line.trim()) flush();
+    else chunk.push(line);
+  }
+  if (fence) out += `<pre class="prd-code">${esc(fence.join('\n'))}</pre>`;
+  flush();
+  return `<section class="prd-src"><div class="prd-src-h mono">${esc(T('The PRD · read-only', 'PRD 原文 · 唯讀'))}</div>${out}</section>`;
 }
 
 const why = (p: PrdView) =>

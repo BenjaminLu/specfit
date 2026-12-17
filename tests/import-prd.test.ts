@@ -126,7 +126,7 @@ test("the doc view says where a PRD design stands; it offers no import over it",
   const name = ((await r.json()) as { name: string }).name;
   const at = `${server!.url}d/${encodeURIComponent(name)}/`;
   const d = (await (await fetch(`${at}api/doc`)).json()) as { prd: any; importable: boolean };
-  expect(d.prd).toEqual({ stage: 'scope', pieces: null, scope: null, generated: null, proposing: false, error: null, added: [], changed: false });
+  expect(d.prd).toEqual({ stage: 'scope', text: '# Group booking\n\nText.', pieces: null, scope: null, generated: null, proposing: false, error: null, added: [], changed: false });
   expect(d.importable).toBe(false);
   const f = new FormData();
   f.append('file', new File(['# Other\n'], 'o.md'));

@@ -67,7 +67,7 @@ import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
 import { addLink, linkedPath, LinkError, readLinks, removeLinks, resolveLink, type Link } from './link.ts';
 import { generateDesign } from './generate.ts';
-import { PRD_FILE, readPrdDetailed, refreshSources, writePrd } from './prd.ts';
+import { PRD_FILE, prdMarkdown, readPrdDetailed, refreshSources, writePrd } from './prd.ts';
 import { proposeScope } from './scope.ts';
 import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setPrd, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
@@ -382,8 +382,11 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     const from = state.generatedFrom ?? [];
     const added = state.generated === null ? [] : prds.filter(u => !from.includes(u));
     const removed = state.generated === null ? [] : from.filter(u => !prds.includes(u));
+    const stage = round?.kind === 'generate' ? ('generating' as const) : state.generated !== null ? ('designed' as const) : ('scope' as const);
     return {
-      stage: round?.kind === 'generate' ? ('generating' as const) : state.generated !== null ? ('designed' as const) : ('scope' as const),
+      stage,
+      /** Until the design is written, the PRD itself, as Markdown, so the page has it to read. */
+      text: stage === 'designed' ? null : prdMarkdown(dir, state).map(x => x.md.trim()).join('\n\n---\n\n') || null,
       pieces: state.pieces,
       scope: state.scope,
       generated: state.generated,
