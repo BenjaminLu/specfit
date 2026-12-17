@@ -33,6 +33,7 @@ import { initDiscuss, loadDiscuss, onDiscuss, showLit, showPoint } from './discu
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
+import { drawMermaid, onTheme } from './mermaid.ts';
 import { initTheme, themeButton, toggleTheme } from './theme.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { fitSide, initSideWidth } from './side-width.ts';
@@ -217,6 +218,8 @@ function contextFor(d: DocView): RC {
   return { data: d, diff: marks, issues: issuesBy(d.issues), issueList: d.issues, animIdx: 0, version: d.version, narrow: UI.narrow, preview: !!(S.preview || S.live), fromCode: fromCodeOf(d.doc) };
 }
 
+const drawDiagrams = () => void drawMermaid($('.content', panes.prose), () => requestAnimationFrame(renderOverlay));
+
 function renderPane(v: ViewId): void {
   const d = shown();
   if (!d) return;
@@ -224,6 +227,7 @@ function renderPane(v: ViewId): void {
   const rc = contextFor(d);
   content.innerHTML = renderView(v, rc);
   if (v === 'api') fillSignatures(rc, content);
+  if (v === 'prose') drawDiagrams();
   const paste = v === 'prose' ? content.querySelector<HTMLTextAreaElement>('#importPaste') : null;
   if (paste) {
     paste.value = importDraft;
@@ -1508,6 +1512,7 @@ function wire(): void {
     toggleHelp();
   };
   $('#btnTheme').onclick = toggleTheme;
+  onTheme(drawDiagrams);
   wireLang();
   $('#coach').addEventListener('click', e => {
     if ((e.target as Element).closest('[data-coach-off]')) dismissCoach();
@@ -1618,6 +1623,9 @@ function wire(): void {
       tg.parentElement!.classList.toggle('collapsed');
       renderOverlay();
     }
+    // A reference in a flow stands for a step drawn elsewhere.
+    const ref = t.closest<SVGElement>('[data-jump]');
+    if (ref) return jumpTo(ref.dataset.jump!);
     const chip = t.closest<HTMLElement>('[data-goto]');
     if (chip) return switchView(chip.dataset.goto as ViewId);
     if (t.closest('[contenteditable="true"]')) return;

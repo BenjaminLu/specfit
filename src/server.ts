@@ -19,7 +19,7 @@ import { basename, dirname, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { writtenLang } from './agent.ts';
 import { createDesign, DesignExistsError, listDesigns } from './designs.ts';
-import { escHtml, fail, FONT_PATH, fontFile, IMPORT_STATUS, importForm, importFormInput, startDesign, STOP_WAIT_MS, uiScript, uiStyles, within, type DesignApp } from './design-app.ts';
+import { escHtml, fail, FONT_PATH, fontFile, IMPORT_STATUS, importForm, importFormInput, MERMAID_PATH, mermaidFile, startDesign, STOP_WAIT_MS, uiScript, uiStyles, within, type DesignApp } from './design-app.ts';
 import type { OpenChatSession } from './chat-session.ts';
 import type { DiscussAgent } from './discuss/controller.ts';
 import { HttpError } from './http.ts';
@@ -238,6 +238,7 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
   const routes: [RegExp, Partial<Record<string, Handler>>][] = [
     [/^\/$/, { GET: homePage }],
     [FONT_PATH, { GET: (req) => fontFile(FONT_PATH.exec(new URL(req.url).pathname)!) }],
+    [new RegExp(`^${MERMAID_PATH.replace('.', '\\.')}$`), { GET: mermaidFile }],
     [/^\/api\/ping$/, { GET: () => json({ app: 'specfit', home: realPath(opts.home) }) }],
     [/^\/api\/designs$/, {
       GET: () => json({ home: tildePath(opts.home), pageLang: homeLang(), designs: listDesigns(opts.home) }),

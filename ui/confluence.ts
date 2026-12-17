@@ -1,0 +1,195 @@
+// The design as one page to paste into Confluence's editor: the text as it stands, each
+// diagram as a picture, the API as tables. Made in the browser, because only a browser can
+// draw the pictures; it is copied, never sent, so no login or token is involved.
+
+import { isBlock, type ApiBlock, type Block, type DesignDoc, type JsonSchema } from '../src/model.ts';
+import { sampleJson } from '../src/sample.ts';
+import { T } from './i18n.ts';
+import { blockHTML, codeHTML, inlineHTML } from './markdown.ts';
+import { mermaidPicture } from './mermaid.ts';
+import { type DocView, type RC, viewName, viewOf } from './state.ts';
+import { esc } from './util.ts';
+import { renderErBlock } from './views/er.ts';
+import { renderFlowBlock } from './views/flow.ts';
+import { renderSeqBlock } from './views/seq.ts';
+
+export interface Picture {
+  name: string;
+  blob: Blob;
+}
+export interface ConfluencePage {
+  html: string;
+  pictures: Picture[];
+}
+
+/** What of a drawing's look comes from the stylesheet, which a picture does not have. */
+const STYLES = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'paint-order', 'font-size', 'font-weight', 'letter-spacing', 'text-transform', 'display'];
+const SANS = '-apple-system, "PingFang TC", "Microsoft JhengHei", "Segoe UI", sans-serif';
+const MONO = 'ui-monospace, Menlo, Consolas, monospace';
+/** Twice the size, for sharp text, unless that would be more than a browser or a page takes. */
+const scaleFor = (w: number, h: number) => Math.min(2, 8000 / Math.max(w, h), Math.sqrt(24e6 / (w * h)));
+
+interface Shot {
+  blob: Blob;
+  /** As wide as the diagram is on the screen, up to the width of a page. */
+  width: number;
+}
+
+async function png(svg: SVGSVGElement, w: number, h: number): Promise<Shot> {
+  svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  svg.setAttribute('width', String(w));
+  svg.setAttribute('height', String(h));
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+  await img.decode();
+  const k = scaleFor(w, h);
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k);
+  c.height = Math.round(h * k);
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok, no) => c.toBlob(b => (b ? ok({ blob: b, width: Math.round(Math.min(w, 760)) }) : no(new Error('the picture is too large'))), 'image/png'));
+}
+
+/** Draws Specfit's own diagrams in the light theme, whatever the page is in: a frame with the same styles. */
+async function studio<R>(use: (draw: (html: string) => Promise<Shot | null>) => Promise<R>): Promise<R> {
+  const f = document.createElement('iframe');
+  f.setAttribute('aria-hidden', 'true');
+  f.tabIndex = -1;
+  f.style.cssText = 'position:fixed;left:-9999px;top:0;width:1200px;height:800px;border:0;visibility:hidden';
+  document.body.append(f);
+  try {
+    const doc = f.contentDocument!;
+    doc.documentElement.dataset.theme = 'light';
+    for (const s of document.querySelectorAll('style')) doc.head.append(doc.importNode(s, true));
+    const defs = document.querySelector('#ah-n')!.closest('defs')!;
+    return await use(async html => {
+      doc.body.innerHTML = html;
+      const svg = doc.querySelector<SVGSVGElement>('svg.diagram');
+      if (!svg) return null;
+      svg.prepend(doc.importNode(defs, true));
+      for (const e of svg.querySelectorAll<SVGElement>('*')) {
+        const c = f.contentWindow!.getComputedStyle(e);
+        let css = STYLES.map(p => `${p}:${c.getPropertyValue(p)}`).join(';');
+        if (e.tagName === 'text') css += `;font-family:${c.fontFamily.toLowerCase().includes('mono') ? MONO : SANS}`;
+        e.setAttribute('style', css);
+      }
+      return png(svg, Number(svg.dataset.w), Number(svg.dataset.h));
+    });
+  } finally {
+    f.remove();
+  }
+}
+
+const CELL = 'border:1px solid #c1c7d0;padding:6px 8px;text-align:left;vertical-align:top';
+const table = (head: string[], rows: string[][]) =>
+  `<table style="border-collapse:collapse"><tbody><tr>${head.map(h => `<th style="${CELL};background:#f4f5f7">${esc(h)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td style="${CELL}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+
+function apiHTML(b: ApiBlock, doc: DesignDoc): string {
+  const json = (schema: JsonSchema | undefined, example?: unknown) => (schema ? `<pre><code>${esc(JSON.stringify(sampleJson(schema, doc, example).value, null, 2))}</code></pre>` : '');
+  const code = (s: string) => `<code>${esc(s)}</code>`;
+  return b.ops
+    .map(o => {
+      let s = `<h4>${code(`${o.method} ${o.path}`)}</h4>${o.summary ? `<p>${esc(o.summary)}</p>` : ''}`;
+      const asked = [
+        ...o.params.map(p => [code(p.name), esc(p.in), esc(p.type), p.required ? '✓' : '', esc(p.description ?? '')]),
+        ...(o.body ?? []).map(f => [code(f.name), 'body', esc(f.type), ((o.bodySchema?.required as string[] | undefined) ?? []).includes(f.name) ? '✓' : '', '']),
+      ];
+      if (asked.length) s += table([T('Request', '請求'), T('In', '位置'), T('Type', '型別'), T('Required', '必填'), T('Description', '說明')], asked);
+      s += json(o.bodySchema);
+      if (o.responses.length) s += table([T('Response', '回應'), T('Description', '說明')], o.responses.map(r => [code(String(r.code)), esc(r.desc) + json(r.schema, r.example)]));
+      return s;
+    })
+    .join('');
+}
+
+/** The page's own markup for text, as plain elements any editor takes: real lists, bordered tables, no classes. */
+function plain(root: HTMLElement): void {
+  for (const ul of root.querySelectorAll('ul')) {
+    const stack: { depth: number; list: HTMLElement }[] = [];
+    for (const li of [...ul.children] as HTMLElement[]) {
+      const depth = Number(/\bd(\d)\b/.exec(li.className)?.[1] ?? 0);
+      const mark = li.querySelector('.mk');
+      const tag = /^\d/.test(mark?.textContent ?? '') ? 'ol' : 'ul';
+      mark?.remove();
+      while (stack.length && (stack.at(-1)!.depth > depth || (stack.at(-1)!.depth === depth && stack.at(-1)!.list.localName !== tag))) stack.pop();
+      if (stack.at(-1)?.depth !== depth) {
+        const list = document.createElement(tag);
+        const into = stack.at(-1)?.list.lastElementChild;
+        if (into) into.append(list);
+        else ul.before(list);
+        stack.push({ depth, list });
+      }
+      stack.at(-1)!.list.append(li);
+    }
+    ul.remove();
+  }
+  for (const c of root.querySelectorAll<HTMLElement>('th,td')) c.setAttribute('style', c.localName === 'th' ? `${CELL};background:#f4f5f7` : CELL);
+  for (const d of [...root.querySelectorAll('div')].reverse()) {
+    if (d.querySelector('p,table,ul,ol,pre,blockquote,hr,div,h2,h3,h4')) d.replaceWith(...d.childNodes);
+    else {
+      const p = document.createElement('p');
+      p.append(...d.childNodes);
+      d.replaceWith(p);
+    }
+  }
+  for (const e of root.querySelectorAll('*')) for (const a of [...e.attributes]) if (!['href', 'src', 'alt', 'style', 'width'].includes(a.name)) e.removeAttribute(a.name);
+}
+
+const dataUrl = (b: Blob) =>
+  new Promise<string>((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result as string);
+    r.onerror = () => no(r.error);
+    r.readAsDataURL(b);
+  });
+
+export async function confluencePage(d: DocView): Promise<ConfluencePage> {
+  const rc: RC = { data: d, diff: {}, issues: new Map(), issueList: [], animIdx: 0, version: d.version, narrow: false, preview: true, fromCode: new Set() };
+  const pictures: Picture[] = [];
+  const root = document.createElement('div');
+  const add = (html: string) => root.insertAdjacentHTML('beforeend', html);
+  const picture = async (name: string, shot: Shot | null) => {
+    if (!shot) return false;
+    pictures.push({ name, blob: shot.blob });
+    add(`<p><img alt="${esc(name)}" src="${await dataUrl(shot.blob)}" width="${shot.width}"></p>`);
+    return true;
+  };
+  const draw = (b: Block) => (b.kind === 'flow' ? renderFlowBlock(rc, b) : b.kind === 'sequence' ? renderSeqBlock(rc, b) : b.kind === 'erd' ? renderErBlock(rc, b) : '');
+  add(`<h1>${inlineHTML(d.doc.title)}</h1>`);
+  await studio(async shoot => {
+    let afterBlock = false;
+    for (const part of d.doc.parts) {
+      if (part.type === 'text') {
+        const t = document.createElement('div');
+        t.innerHTML = codeHTML(part.text, afterBlock);
+        afterBlock = false;
+        for (const f of t.querySelectorAll('figure')) {
+          const src = f.querySelector('pre')!.textContent!;
+          const n = pictures.length + 1;
+          if (f.classList.contains('mmd')) {
+            const m = await mermaidPicture(src);
+            if (m && (await picture(T(`Diagram ${n}`, `圖 ${n}`), await png(m.svg, m.w, m.h).catch(() => null)))) continue;
+          }
+          add(`<pre><code>${esc(src)}</code></pre>`);
+        }
+      }
+      if (part.type !== 'node') continue;
+      const n = part.node;
+      afterBlock = isBlock(n);
+      if (!isBlock(n)) {
+        add(n.type === 'h' ? ((n.depth ?? 2) <= 2 ? `<h2>${inlineHTML(n.text)}</h2>` : `<h3>${inlineHTML(n.text)}</h3>`) : blockHTML(n.text));
+        continue;
+      }
+      const name = viewName(viewOf(`${n.kind}:${n.id}`));
+      add(`<h3>${esc(name)}</h3>`);
+      if (n.error) add(`<pre><code>${esc(n.raw)}</code></pre>`);
+      else if (n.kind === 'openapi') add(apiHTML(n, d.doc));
+      else await picture(`${name} · ${n.id}`, await shoot(draw(n)));
+    }
+  });
+  plain(root);
+  return { html: root.innerHTML, pictures };
+}

@@ -379,6 +379,10 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .diagram .rel-lbl{font-family:var(--mono);font-size:11.5px;fill:var(--muted)}
 .diagram .tname{font-family:var(--mono);font-size:14px}
 .diagram .edge-lbl{font-size:12.5px}
+.diagram .refbox{fill:var(--surface-2);stroke:var(--line-strong);stroke-width:1;stroke-dasharray:3 3}
+.diagram .ref text{fill:var(--fg-2);stroke:none}
+.diagram .ref:hover .refbox{stroke:var(--accent);stroke-dasharray:none}
+.diagram .ref:hover text{fill:var(--accent-text)}
 .diagram .sub-txt{font-size:12px;fill:var(--muted)}
 .diagram .note-txt{font-size:12px;fill:var(--amber-ink)}
 .diagram .bad-txt{font-size:12px;fill:var(--red)}
@@ -455,6 +459,11 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .doc th{font-weight:600;color:var(--fg);background:var(--surface-2)}
 .doc .code{margin:8px 0 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);overflow:hidden}
 .doc .code figcaption{font-size:11px;color:var(--muted);padding:6px 12px;border-bottom:1px solid var(--line)}
+.doc .mmd-svg{overflow-x:auto;padding:14px 12px}
+.doc .mmd-svg:empty{display:none}
+.doc .mmd-svg svg{display:block;margin:0 auto;height:auto}
+.doc .mmd summary{font-size:11px;color:var(--muted);padding:6px 12px;cursor:pointer}
+.doc .mmd-svg:not(:empty)+details{border-top:1px solid var(--line)}
 .doc .code pre{font:.8em/1.65 var(--mono);margin:0;padding:10px 12px;max-height:320px;overflow:auto}
 .chip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:8px 0 14px;background:var(--surface-2);box-shadow:var(--edge);font-size:13px;cursor:pointer;transition:border-color .15s}
 .chip:hover{border-color:var(--line-strong)}
@@ -560,6 +569,9 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .mbody{flex:1;overflow:auto;padding:16px 18px;min-height:0;display:flex;flex-direction:column;gap:10px}
 .exptext{flex:1;min-height:240px;width:100%;margin:0;font:12px/1.65 var(--mono);white-space:pre-wrap;word-break:break-word;color:var(--fg);background:transparent;border:1px solid transparent;border-radius:10px;padding:4px;resize:none;outline:none}
 .exptext.sel{border-color:var(--accent-line);background:var(--accent-bg)}
+.cf-how{margin:0;font-size:13px;color:var(--fg-2)}
+.cf-pics{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cf-page{flex:1;min-height:240px;width:100%;border:1px solid var(--line);border-radius:10px;background:#fff}
 .copy-hint{font-size:12.5px;color:var(--accent-text);background:var(--accent-bg);border-radius:10px;padding:7px 10px;animation:popup .16s both}
 .toggle{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;user-select:none}
 .toggle input{position:absolute;opacity:0;width:1px;height:1px}

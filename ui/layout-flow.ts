@@ -1,0 +1,170 @@
+// A flow with many branches and loops, laid out to be read like text: the main path runs
+// down, the outcomes of a step stand to its right, and no two lines ever cross. Each step
+// is drawn once, where the path first reaches it; every other edge into it ends in a small
+// reference to it instead of a long line across the diagram.
+
+import type { FlowBlock, FlowEdge, FlowNode } from '../src/model.ts';
+import { trunc, tw } from './util.ts';
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  lines: string[];
+}
+/** An edge as drawn: its line, its label, and the reference it ends in when its step is drawn elsewhere. */
+export interface TreeEdge {
+  edge: FlowEdge;
+  d: string;
+  /** The whole line, without the gap for the label: what the pointer hits. */
+  hit: string;
+  label: { x: number; y: number; lines: string[] } | null;
+  ref: (Box & { to: string }) | null;
+}
+export interface FlowTree {
+  w: number;
+  h: number;
+  nodes: Map<string, Box>;
+  edges: TreeEdge[];
+}
+
+const LINE = 18;
+const LABEL_LINE = 16;
+const REF_H = 28;
+const ROW_GAP = 14;
+const PAD = 26;
+/** A side branch this deep runs down as a path of its own. */
+const DEEP = 4;
+
+/** More edges than this beyond a plain tree, and lines between columns stop being readable. */
+export const isTangled = (b: FlowBlock) => b.edges.length - b.nodes.length + 1 > 4;
+
+/** Like tw, with capitals at their own width: the labels of a flow are often codes such as RATE_LIMITED. */
+const width = (s: string, size: number) => tw(s, size) + (s.match(/[A-Z_]/g)?.length ?? 0) * size * 0.13;
+
+/** `s` in lines of at most `max` px, broken between words or between any two Chinese characters, and about as long as each other. */
+export function wrapText(s: string, max: number, size: number): string[] {
+  let best = fill(s, max, size);
+  for (let w = max - 8; w > 40; w -= 8) {
+    const next = fill(s, w, size);
+    if (next.length > best.length) break;
+    best = next;
+  }
+  return best;
+}
+
+function fill(s: string, max: number, size: number): string[] {
+  const out = [''];
+  for (const t of s.match(/[\w.:/-]+\s*|\s+|./gu) ?? []) {
+    const last = out[out.length - 1]!;
+    if (last && width((last + t).trim(), size) > max && !/^[\s，。、；：！？」』）》,.;:!?)\]]/.test(t)) out.push(t);
+    else out[out.length - 1] = last + t;
+  }
+  return out.map(x => x.trim()).filter(Boolean);
+}
+
+const widest = (lines: string[], size: number) => Math.ceil(Math.max(0, ...lines.map(l => width(l, size))));
+
+export function treeFlow(b: FlowBlock, narrow = false): FlowTree {
+  const max = narrow ? 120 : 176;
+  const labelMax = narrow ? 92 : 150;
+  const trunk = narrow ? 14 : 22;
+  const byId = new Map<string, FlowNode>(b.nodes.map(n => [n.id, n]));
+  const out = new Map<string, FlowEdge[]>();
+  for (const e of b.edges) if (byId.has(e.from) && byId.has(e.to)) out.set(e.from, [...(out.get(e.from) ?? []), e]);
+
+  // Which edge draws each step: the first one a walk along the edges, in their order, comes by.
+  const owner = new Map<string, string>();
+  const size = new Map<string, number>();
+  const seen = new Set<string>();
+  const roots: string[] = [];
+  const walk = (id: string): number => {
+    seen.add(id);
+    let n = 1;
+    for (const e of out.get(id) ?? []) {
+      if (seen.has(e.to)) continue;
+      owner.set(e.to, e.id);
+      n += walk(e.to);
+    }
+    size.set(id, n);
+    return n;
+  };
+  const entered = new Set(b.edges.filter(e => e.from !== e.to).map(e => e.to));
+  for (const n of [...b.nodes.filter(n => !entered.has(n.id)), ...b.nodes]) {
+    if (seen.has(n.id)) continue;
+    roots.push(n.id);
+    walk(n.id);
+  }
+
+  const measure = (n: FlowNode) => {
+    const lines = wrapText(n.label, max, 13.5);
+    return { lines, w: Math.max(narrow ? 84 : 104, widest(lines, 13.5) + 34, n.api ? Math.ceil(tw(n.api, 11, true)) + 28 : 0), h: 20 + lines.length * LINE + (n.api ? 16 : 0) };
+  };
+  const nodes = new Map<string, Box>();
+  const edges: TreeEdge[] = [];
+  let right = 0;
+
+  /** Draws a step with its top left at x, y, and all it owns; returns where that ends. */
+  const place = (id: string, x: number, y: number): number => {
+    const m = measure(byId.get(id)!);
+    const box: Box = { x, y, ...m };
+    nodes.set(id, box);
+    right = Math.max(right, x + m.w);
+    const mine = out.get(id) ?? [];
+    const owned = mine.filter(e => owner.get(e.to) === e.id);
+    const down = owned.reduce<FlowEdge | null>((a, e) => (size.get(e.to)! >= DEEP && (!a || size.get(e.to)! > size.get(a.to)!) ? e : a), null);
+    const side = mine.filter(e => e !== down);
+    const labels = new Map(mine.map(e => [e.id, wrapText(e.label ?? '', labelMax, 12.5)]));
+    const lw = Math.max(0, ...side.map(e => widest(labels.get(e.id)!, 12.5)));
+    const sx = x + m.w;
+    const tx = sx + trunk;
+    const cx = tx + (lw ? lw + 22 : 0) + (narrow ? 14 : 24);
+    const cy = y + m.h / 2;
+    let end = y + m.h;
+    let top = y;
+    side.forEach((e, i) => {
+      const lines = labels.get(e.id)!;
+      const lh = lines.length * LABEL_LINE;
+      const isRef = !owned.includes(e);
+      const to = byId.get(e.to)!;
+      const h = isRef ? REF_H : measure(to).h;
+      // The first outcome stands level with its step.
+      if (!i) top = Math.max(y, cy - Math.max(h, lh) / 2);
+      const ey = top + Math.max(h, lh) / 2;
+      let ref: TreeEdge['ref'] = null;
+      let bottom = ey + Math.max(h, lh) / 2;
+      if (isRef) {
+        const text = trunc(to.label, narrow ? 9 : 16);
+        ref = { to: e.to, x: cx, y: ey - REF_H / 2, w: Math.ceil(tw(text, 12.5)) + 38, h: REF_H, lines: [text] };
+        right = Math.max(right, ref.x + ref.w);
+      } else bottom = Math.max(bottom, place(e.to, cx, ey - h / 2));
+      const start = Math.abs(ey - cy) < 1 ? `M${sx + 1} ${ey}` : `M${sx + 1} ${cy}H${tx - 8}Q${tx} ${cy} ${tx} ${cy + 8}V${ey - 8}Q${tx} ${ey} ${tx + 8} ${ey}`;
+      const from = tx + 12;
+      edges.push({
+        edge: e,
+        hit: `${start}H${cx - 3}`,
+        d: lines.length ? `${start}H${from}M${from + widest(lines, 12.5) + 8} ${ey}H${cx - 3}` : `${start}H${cx - 3}`,
+        label: lines.length ? { x: from + 4, y: ey - lh / 2 + 12, lines } : null,
+        ref,
+      });
+      end = Math.max(end, bottom);
+      top = bottom + ROW_GAP;
+    });
+    if (down) {
+      const lines = labels.get(down.id)!;
+      // The steps of a path start at the same x, so the line between two is straight.
+      const axis = x + 40;
+      const dy = end + 34 + lines.length * LABEL_LINE;
+      const d = `M${axis} ${y + m.h + 1}V${dy - 3}`;
+      edges.push({ edge: down, d, hit: d, label: lines.length ? { x: axis + 10, y: dy - 12 - (lines.length - 1) * LABEL_LINE, lines } : null, ref: null });
+      right = Math.max(right, axis + 10 + widest(lines, 12.5));
+      end = place(down.to, x, dy);
+    }
+    return end;
+  };
+
+  let y = PAD;
+  for (const id of roots) y = place(id, PAD, y) + 48;
+  return { w: right + PAD, h: y - 48 + PAD, nodes, edges };
+}

@@ -131,6 +131,11 @@ export function codeHTML(text: string, afterBlock: boolean): string {
     for (i = from; i < lines.length && !closes(lines[i]!); i++);
     const code = lines.slice(from, i).join('\n');
     const lang = /^\s*([\w+#-]+)/.exec(open[2]!)?.[1];
+    if (lang === 'mermaid' && code.trim()) {
+      // Drawn by ui/mermaid.ts, which then folds the source.
+      out += `<figure class="code mmd"><div class="mmd-svg"></div><details open><summary class="mono">mermaid</summary><pre tabindex="0">${esc(code)}</pre></details></figure>`;
+      continue;
+    }
     if (code.trim()) out += `<figure class="code">${lang ? `<figcaption class="mono">${esc(lang)}</figcaption>` : ''}<pre tabindex="0">${esc(code)}</pre></figure>`;
   }
   return out;

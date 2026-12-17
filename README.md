@@ -85,6 +85,7 @@ An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfi
 
 ### What the views give you
 
+- **A flow you can read however it branches.** The main path runs down, the outcomes of each step stand beside it, and an edge back to a step that is already drawn ends in a small reference you can click, so lines never cross. A small flow is drawn left to right. Mermaid diagrams that came with the document are drawn where they stand in Prose.
 - **Consistency checks, without an AI.** The views are checked against each other: a sequence message or flow step that calls an endpoint the API does not define, a table the API names that the ER view lacks, a response field the table does not have, a path parameter nobody declares, a relation to a field that does not exist or has another type, a duplicate id. Both ends turn red with a "!".
 - **API details.** Each endpoint shows its query, path and header parameters, its response headers, and JSON examples of requests and responses. A request signing scheme written as `x-signature` (algorithm, encoding, signed headers, the string to sign) is spelled out with a real signature for the worked example, and "Copy curl" gives the request with its signing headers.
 
@@ -134,7 +135,9 @@ Press `E`, or run `specfit export`. Files go to `~/Specfit/<name>/export/`:
 
 Writing `handoff.md` records the version handed off. Next time, `--delta` (or "Only changes since the last handoff" on the page) adds `handoff-delta.md`, with only what changed since then. The handoff comes from the design and the decisions confirmed in Discuss; nothing from the chat goes into it.
 
-Not yet: SVG and PNG diagrams, a single-file HTML page and a Confluence-ready page.
+**Confluence.** Export → Confluence → Copy the page, then paste into a page you are editing: the text, the tables, the API, and every diagram as a picture. It is only copied, so Specfit needs no login and writes nothing there. If Confluence drops a picture, copy that one alone with its button.
+
+Not yet: SVG and PNG files, and a single-file HTML page.
 
 ## Files on disk
 
@@ -249,10 +252,10 @@ It prints what it installed. A skill already there that differs is kept, with a 
 | [`docs/specs`](docs/specs) | What Specfit is, and why |
 | [`docs/superpowers/plans`](docs/superpowers/plans) | How version 1 is being built |
 
-Not in this version: scenario walkthroughs, `.docx` and Confluence `.doc` import, and SVG, PNG, HTML and Confluence exports. They are planned for v1.1.
+Not in this version: scenario walkthroughs, `.docx` and Confluence `.doc` import, and SVG, PNG and HTML exports. They are planned for v1.1.
 
 Tests: `bun test`, and `bunx playwright test` for the page.
 
 ## Licence
 
-MIT; see [`LICENSE`](LICENSE). The bundled fonts keep their own licence, the SIL Open Font License: Geist and Geist Mono ([`ui/fonts/geist/OFL.txt`](ui/fonts/geist/OFL.txt)) and Newsreader ([`ui/fonts/newsreader/OFL.txt`](ui/fonts/newsreader/OFL.txt)).
+MIT; see [`LICENSE`](LICENSE). The bundled fonts keep their own licence, the SIL Open Font License: Geist and Geist Mono ([`ui/fonts/geist/OFL.txt`](ui/fonts/geist/OFL.txt)) and Newsreader ([`ui/fonts/newsreader/OFL.txt`](ui/fonts/newsreader/OFL.txt)). The bundled Mermaid is MIT ([`ui/vendor/mermaid/LICENSE`](ui/vendor/mermaid/LICENSE)).

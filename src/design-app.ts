@@ -113,6 +113,10 @@ export async function fontFile(m: RegExpExecArray): Promise<Response> {
   return new Response(f, { headers: { 'content-type': FONT_TYPE[m[3]!]!, 'cache-control': 'max-age=86400' } });
 }
 
+/** Mermaid (ui/vendor/mermaid), for the diagrams a document brings with it. */
+export const MERMAID_PATH = '/vendor/mermaid.js';
+export const mermaidFile = () => new Response(Bun.file(join(UI_DIR, 'vendor', 'mermaid', 'mermaid.min.js')), { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'max-age=86400' } });
+
 const bundles = new Map<string, Promise<string>>();
 /** A page's script: `ui/<entry>` as one browser script. Built once per process. */
 export function uiScript(entry = 'main.ts'): Promise<string> {

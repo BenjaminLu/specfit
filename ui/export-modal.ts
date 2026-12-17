@@ -3,11 +3,13 @@
 // the design's export/. The handoff prompt, the clean design.md, openapi.yaml,
 // schema.dbml and the change summary come from the server (GET api/export/:kind),
 // so what is copied here is byte for byte what is written there. Each Mermaid block
-// can be copied too, without its `%% @id` lines.
+// can be copied too, without its `%% @id` lines. The page for Confluence is made here
+// (ui/confluence.ts) and copied as rich text.
 
 import { cleanMermaid } from '../src/export/clean-mermaid.ts';
 import type { Exported, ExportKind } from '../src/export/index.ts';
 import { isBlock, type Block } from '../src/model.ts';
+import { confluencePage, type ConfluencePage } from './confluence.ts';
 import { closePopover } from './comment-mode.ts';
 import { T, Tf } from './i18n.ts';
 import { api, S, UI } from './state.ts';
@@ -52,6 +54,7 @@ function entries(): Entry[] {
     const many = blocks.filter(x => x.kind === b.kind).length > 1;
     list.push({ id: `${b.kind}:${b.id}`, fn: `${many ? `${b.kind}-${b.id}` : b.kind}.mmd`, fi: 'MMD', d: d(), text: cleanMermaid(b.raw) });
   }
+  list.push({ id: 'confluence', fn: 'Confluence', fi: 'CF', d: T('The whole design as a page to paste, pictures included', '整份設計，連圖一起貼進 Confluence') });
   return list;
 }
 
@@ -122,11 +125,61 @@ function toggleHTML(x: Entry): string {
   return '';
 }
 
+let page: { of: unknown; made: Promise<ConfluencePage> } | null = null;
+
+/** Puts rich content on the clipboard; false when the browser does not allow it. */
+async function copyRich(parts: Record<string, Blob>): Promise<boolean> {
+  try {
+    await navigator.clipboard.write([new ClipboardItem(parts)]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function renderConfluence(x: Entry): Promise<void> {
+  const mv = $('#mview');
+  const here = () => exportOpen() && UI.exportSel === x.id && mv.isConnected;
+  const close = T('Close (Esc)', '關閉（Esc）');
+  mv.innerHTML = `<div class="mhead"><span class="fn">${esc(x.fn)}</span><span class="muted small">${esc(x.d)}</span><span class="sp"></span><button class="btn primary" id="copyPage" disabled>${esc(T('Copy the page', '複製整頁'))}</button><button class="mclose" id="mClose" aria-label="${esc(close)}" title="${esc(close)}">✕</button></div><div class="mbody"><p class="cf-how">${esc(
+    T('Copy, then paste into a Confluence page you are editing. Nothing is sent from here.', '複製後，貼到 Confluence 的編輯頁就好。這裡不會送出任何東西。'),
+  )}</p><div class="cf-pics" id="cfPics"></div><iframe class="cf-page" id="cfPage" sandbox="" title="${esc(T('Preview', '預覽'))}"></iframe></div>`;
+  $('#mClose').onclick = closeExport;
+  const data = S.data!;
+  if (page?.of !== data) page = { of: data, made: confluencePage(data) };
+  let got: ConfluencePage;
+  try {
+    got = await page.made;
+  } catch (e) {
+    page = null;
+    if (here()) $('.cf-how').textContent = Tf('Could not export: {m}', '無法匯出：{m}', { m: (e as Error).message });
+    return;
+  }
+  if (!here() || !$('#cfPage')) return;
+  $<HTMLIFrameElement>('#cfPage').srcdoc = `<!doctype html><meta charset="utf-8"><style>body{font:14px/1.6 -apple-system,sans-serif;margin:16px;color:#172b4d;background:#fff}img{max-width:100%;height:auto}pre{background:#f4f5f7;padding:10px;overflow:auto}table{margin:8px 0}</style>${got.html}`;
+  const done = (b: HTMLElement, ok: boolean) => {
+    if (!ok) return toast(T('The browser refused to copy', '瀏覽器不讓複製'));
+    const was = b.textContent;
+    b.textContent = T('Copied ✓', '已複製 ✓');
+    setTimeout(() => (b.textContent = was), 1600);
+  };
+  const all = $<HTMLButtonElement>('#copyPage');
+  all.disabled = false;
+  all.onclick = async () => {
+    const text = new DOMParser().parseFromString(got.html, 'text/html').body.innerText;
+    done(all, await copyRich({ 'text/html': new Blob([got.html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) }));
+  };
+  if (!got.pictures.length) return;
+  $('#cfPics').innerHTML = `<span class="muted small">${esc(T('A picture did not come along? Copy it alone:', '有圖沒貼過去？單獨複製：'))}</span>${got.pictures.map((p, i) => `<button class="btn sm" data-pic="${i}">${esc(p.name)}</button>`).join('')}`;
+  $$('#cfPics [data-pic]').forEach(b => (b.onclick = async () => done(b, await copyRich({ 'image/png': got.pictures[Number(b.dataset.pic)]!.blob }))));
+}
+
 async function renderExportView(): Promise<void> {
   const x = entries().find(e => e.id === UI.exportSel);
   $$('.mitem').forEach(b => b.classList.toggle('active', b.dataset.exp === UI.exportSel));
   const mv = $('#mview');
   if (!x) return;
+  if (x.id === 'confluence') return renderConfluence(x);
   const got = x.kind ? cache.get(cacheKey(x.kind)) : undefined;
   if (got) lastHandoff = got.lastHandoff;
   const fn = got?.file ?? x.fn;

@@ -1,10 +1,12 @@
 // Flow: a Mermaid flowchart block as SVG. Ported from the prototype's renderFlow.
 // The prototype placed nodes by hand (col/row); here the columns come from the
 // longest path from a start node, ignoring edges that loop back, and the rows from
-// the order nodes appear in. On a phone the same graph runs top to bottom.
+// the order nodes appear in. On a phone the same graph runs top to bottom. A flow with
+// many branches and loops is laid out by ui/layout-flow.ts instead.
 
 import type { FlowBlock, FlowNode } from '../../src/model.ts';
 import { msg, T } from '../i18n.ts';
+import { isTangled, treeFlow } from '../layout-flow.ts';
 import { attrs, fullLabel, reg, stateOf, type RC } from '../state.ts';
 import { esc, tw } from '../util.ts';
 
@@ -60,7 +62,51 @@ export function layoutFlow(b: FlowBlock): { col: Map<string, number>; row: Map<s
   return { col, row, back };
 }
 
+/** A step: its shape, its label in one or more lines, the API it calls and what is inconsistent about it. */
+function nodeSVG(rc: RC, t: string, n: FlowNode, x: number, y: number, w: number, h: number, lines: string[]): string {
+  const cx = x + w / 2;
+  const rx = n.shape === 'start' || n.shape === 'end' ? Math.min(h / 2, 26) : 12;
+  const bad = rc.issues.get(t)?.[0];
+  const first = y + (h - (n.api ? 16 : 0) - lines.length * 18) / 2 + 14;
+  let s = `<g ${attrs(rc, t, 'node')}><title>${esc(fullLabel(t))}${n.api ? `\napi: ${esc(n.api)}` : ''}</title>`;
+  s += `<rect class="shape" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`;
+  if (n.shape === 'end') s += `<rect class="shape2" x="${x + 4}" y="${y + 4}" width="${w - 8}" height="${h - 8}" rx="${rx - 4}"/>`;
+  lines.forEach((l, i) => (s += `<text class="lbl strong" x="${cx}" y="${first + i * 18}" text-anchor="middle">${esc(l)}</text>`));
+  if (n.api) s += `<text class="api-ann" x="${cx}" y="${first + lines.length * 18 - 2}" text-anchor="middle">${esc(n.api)}</text>`;
+  if (bad) s += `<circle class="bad-dot" cx="${x + w - 4}" cy="${y + 4}" r="5"/><text class="bad-txt" x="${cx}" y="${y + h + 13}" text-anchor="middle">${esc(msg(bad.message))}</text>`;
+  return `${s}</g>`;
+}
+
+function renderTree(rc: RC, b: FlowBlock): string {
+  const t = (id: string) => `flow:${b.id}#${id}`;
+  const { w, h, nodes, edges } = treeFlow(b, rc.narrow);
+  const lab = new Map(b.nodes.map(n => [n.id, n.label]));
+  const lines = edges
+    .map(({ edge: e, d, hit, label, ref }) => {
+      const eid = t(e.id);
+      reg(eid, 'flow', `${lab.get(e.from)} → ${lab.get(e.to)}`);
+      let s = `<g ${attrs(rc, eid, 'edge')}><title>${esc(fullLabel(eid))}</title><path class="hitp" d="${hit}"/><path class="ln${e.dashed ? ' back' : ''}" d="${d}" marker-end="url(#ah-${stateOf(rc, eid) || 'n'})"/>`;
+      label?.lines.forEach((l, i) => (s += `<text class="lbl edge-lbl" x="${label.x}" y="${label.y + i * 16}">${esc(l)}</text>`));
+      if (ref) {
+        const to = nodes.get(ref.to)!;
+        const arrow = e.from === e.to ? '↻' : to.y < ref.y ? '↑' : '↓';
+        s += `<g class="ref" data-jump="${esc(t(ref.to))}"><title>${esc(T(`Go to: ${lab.get(ref.to)}`, `跳到：${lab.get(ref.to)}`))}</title><rect class="refbox" x="${ref.x}" y="${ref.y}" width="${ref.w}" height="${ref.h}" rx="${ref.h / 2}"/><text class="lbl edge-lbl" x="${ref.x + 12}" y="${ref.y + 18.5}">${arrow} ${esc(ref.lines[0]!)}</text></g>`;
+      }
+      return `${s}</g>`;
+    })
+    .join('');
+  const steps = b.nodes
+    .map(n => {
+      reg(t(n.id), 'flow', n.label);
+      const p = nodes.get(n.id)!;
+      return nodeSVG(rc, t(n.id), n, p.x, p.y, p.w, p.h, p.lines);
+    })
+    .join('');
+  return `<svg class="diagram" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" data-w="${w}" data-h="${h}" role="img" aria-label="${esc(T('User flow', '使用者流程圖'))}">${lines}${steps}</svg>`;
+}
+
 export function renderFlowBlock(rc: RC, b: FlowBlock): string {
+  if (isTangled(b)) return renderTree(rc, b);
   const V = rc.narrow;
   const COLW = 200;
   const NW = 132;

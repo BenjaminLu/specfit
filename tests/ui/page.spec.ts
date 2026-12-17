@@ -409,3 +409,34 @@ test.describe('zh-CN', () => {
     await expect(page.locator('#popTarget')).toContainText('送出預約');
   });
 });
+
+test("the document's own Mermaid diagrams are drawn in place; one that does not parse stays as its source", async ({ page, app }) => {
+  app.write(`${app.md()}\n\`\`\`mermaid\nflowchart LR\n  a["One<br/>two"] --> b{"Three?"}\n\`\`\`\n\n\`\`\`mermaid\nnot a diagram\n\`\`\`\n`);
+  await open(page, app, 'prose');
+  const figs = page.locator('.pane.show figure.mmd');
+  await expect(figs).toHaveCount(2);
+  await expect(figs.nth(0).locator('.mmd-svg svg')).toBeVisible();
+  await expect(figs.nth(0).locator('.mmd-svg')).toContainText('Three?');
+  await expect(figs.nth(0).locator('pre')).toBeHidden();
+  await expect(figs.nth(1).locator('pre')).toHaveText('not a diagram');
+  await expect(figs.nth(1).locator('svg')).toHaveCount(0);
+  // Drawn again for the other theme.
+  const id = () => figs.nth(0).locator('.mmd-svg svg').getAttribute('id');
+  const light = await id();
+  await page.locator('#btnTheme').click();
+  await expect.poll(id).not.toBe(light);
+  expect(app.external).toEqual([]);
+  expect(app.errors).toEqual([]);
+});
+
+test('a flow with many loops is drawn as a path with references, and a reference goes to its step', async ({ page, app }) => {
+  const flow = 'flowchart LR\n  open([Open]) --> state{{State?}}\n  state -->|new| pick[Pick]\n  state -->|busy| wait[Wait]\n  state -->|done| over([Over])\n  pick --> send[Send]\n  send --> got{{Answer?}}\n  got -->|busy| wait\n  got -->|no| pick\n  got -->|yes| over\n  wait -->|again| state\n  wait -->|late| pick';
+  app.write(app.md().replace(/(```flow id=user-booking\n)[^]*?(\n```)/, `$1${flow}$2`));
+  await open(page, app, 'flow');
+  await expect(el(page, 'flow:user-booking#got')).toBeVisible();
+  const ref = el(page, 'flow:user-booking#e:got-pick').locator('[data-jump]');
+  await expect(ref).toContainText('↑ Pick');
+  await ref.click();
+  await expect(page.locator('.fx-pulse')).toHaveCount(1);
+  expect(app.errors).toEqual([]);
+});

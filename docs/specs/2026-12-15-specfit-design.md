@@ -99,8 +99,8 @@ After the user submits an order...
 ### 5.3 Five views
 
 A column on the left of the page switches views: Document · Flow · Sequence · ER · API. Each view:
-- **Document**: the rendered Markdown, with comments shown as bubbles beside paragraphs.
-- **Flow** (user actions) and **Sequence**: Mermaid rendered to SVG; every node / message is clickable.
+- **Document**: the rendered Markdown, with comments shown as bubbles beside paragraphs. Mermaid diagrams of the document itself are drawn in place, by a bundled Mermaid.
+- **Flow** (user actions) and **Sequence**: Mermaid rendered to SVG; every node / message is clickable. A flow with many branches and loops is drawn as a path running down with the outcomes of each step beside it; an edge into a step drawn elsewhere ends in a reference to it, so lines never cross.
 - **ER**: DBML rendered to SVG (tables, fields, relationships), with a draggable layout (the layout is stored only in `design/.layout.json`, not in the design file).
 - **API**: OpenAPI rendered as a compact documentation view (list of paths → expand to see request / response / examples), not the full Swagger UI.
   - The request body and every response that has a body show a **real JSON example** (keys with values, copyable in one click, and valid JSON when copied). A column beside each key gives its type, whether it is required, enum, and foreign key (`→ classes.id`); that column is not part of the JSON. Captain 2026-12-16: "The json response isn't written in real json key value format."
@@ -167,7 +167,7 @@ Captain 2026-12-16: "It needs a chat box like open slide." open-slide's Agent pa
 - `design.md` (a clean version with the structured blocks and without comment markers; a version that keeps the comments is optional)
 - `openapi.yaml`, `schema.dbml`, and an `.svg` / `.png` of every diagram
 - A self-contained interactive HTML page (all five views, works offline)
-- HTML suitable for pasting into Confluence (inline styles, images embedded as PNG), and a Markdown "summary of this round of changes" for people who only want to see the differences
+- A page to paste into Confluence, copied from the page as rich text (inline styles, images embedded as PNG, each also copyable alone); and a Markdown "summary of this round of changes" for people who only want to see the differences
 - **Dispatch prompt (`handoff.md`)**: a self-contained prompt to give to another agent (Claude Code, Codex, ...) or dispatch through Crew Studio once the design is settled, copyable from the page in one click. Contents:
   - What to build and why (taken from the start of the design), and what is out of scope;
   - The design itself: the clean prose plus the original OpenAPI, DBML, sequence, and user flow blocks (the agent implements from these and does not need to look at the diagrams);
