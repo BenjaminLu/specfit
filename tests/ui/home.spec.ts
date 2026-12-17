@@ -124,6 +124,22 @@ test('Import: a refused document leaves nothing behind and the same name works n
   expect(readdirSync(join(app.dir, '..', 'prd', 'source'))).toEqual(['spec.md']);
 });
 
+test('Import says how to bring a Confluence page in, and refuses an address that is not one, or a file and an address together', async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.locator('#btnImport').click();
+  await expect(page.locator('#impForm')).toContainText('Confluence');
+  await expect(page.locator('#impForm .hm-tip').first()).toContainText('Chrome');
+  await page.locator('#impUrl').fill('https://example.com/doc');
+  await page.locator('#impName').fill('prd');
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page.locator('#impErr')).toContainText('Confluence Cloud');
+  await expect(page.locator('#impWait')).toBeHidden();
+  expect(existsSync(join(app.dir, '..', 'prd'))).toBe(false);
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# A\n') });
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page.locator('#impErr')).toHaveText('A document or an address, not both.');
+});
+
 test('Import with a repo path links the design; a path that is not a work tree is refused, in the page language', async ({ page, app }) => {
   useFake(app, 'import', { FAKE_STEP: '300' });
   const repo = mkdtempSync(join(tmpdir(), 'specfit-ui-repo-'));

@@ -166,6 +166,47 @@ describe('POST /api/designs/import', () => {
   });
 });
 
+describe('POST /api/designs/import with a Confluence address', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  const send = (fields: Record<string, string>) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    return fetch(`${origin()}/api/designs/import`, { method: 'POST', headers: { origin: origin() }, body: form });
+  };
+
+  test('a public page is read on the server and imported like a file, named after its title; the address is not kept', async () => {
+    mkdirSync(home);
+    const fake = join(import.meta.dir, 'fake-agent.ts');
+    writeFileSync(join(home, 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import-nothing', process.execPath, fake, '--restricted'] } }));
+    const asked: string[] = [];
+    globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
+      const url = String(u instanceof Request ? u.url : u);
+      if (!url.startsWith('https://acme.atlassian.net/')) return realFetch(u as string, init);
+      asked.push(url);
+      return Response.json({ id: '123', title: 'Booking rules', body: { export_view: { value: '<p>A class holds 8.</p>' } } });
+    }) as typeof fetch;
+    start();
+    const r = await send({ address: 'https://acme.atlassian.net/wiki/spaces/AE/pages/123/Booking+rules' });
+    expect(r.status).toBe(202);
+    const { name } = (await r.json()) as { name: string };
+    expect(name).toBe('Booking-rules');
+    expect(asked).toEqual(['https://acme.atlassian.net/wiki/api/v2/pages/123?body-format=export_view']);
+    expect(readFileSync(join(home, name, 'design.md'), 'utf8')).toContain('A class holds 8.');
+    expect(readdirSync(join(home, name, 'source'))).toEqual(['confluence-123.html']);
+  });
+
+  test('an address that is not a Confluence page is refused, and nothing is made', async () => {
+    start();
+    const r = await send({ address: 'https://example.com/doc', name: 'prd' });
+    expect(r.status).toBe(415);
+    expect(((await r.json()) as { error: string }).error).toContain('Confluence Cloud');
+    expect(existsSync(join(home, 'prd'))).toBe(false);
+  });
+});
+
 describe('the CLI reuses a Specfit that is already running', () => {
   const bin = join(import.meta.dir, '../bin/specfit.ts');
   const env = () => ({ ...process.env, HOME: join(root, 'me'), SPECFIT_HOME: home });

@@ -102,12 +102,16 @@ function render(root: HTMLElement, l: Listing): void {
   <form class="hm-form" id="impForm" hidden>
     <label class="hm-label" for="impFile">${esc(T('A .md or .html document', '一份 .md 或 .html 文件'))}</label>
     <div class="hm-line"><input id="impFile" class="hm-in" type="file" accept=".md,.markdown,.txt,.html,.htm"></div>
+    <label class="hm-label" for="impUrl">${esc(T('Or the address of a Confluence page', '或一個 Confluence 頁面的網址'))}</label>
+    <div class="hm-line"><input id="impUrl" class="hm-in mono" type="url" autocomplete="off" spellcheck="false" placeholder="https://<site>.atlassian.net/wiki/spaces/…/pages/…"></div>
+    <div class="hm-tip">${esc(T('Copy it from the page in your browser. A page that needs a login is read in your Chrome, where you are logged in to Confluence: about 20 to 40 seconds. Only that page, not the pages under it; its pictures are not imported, only their names and links.', '在瀏覽器打開那一頁，複製網址貼上。需要登入的頁面會用你已登入 Confluence 的 Chrome 讀取，約 20 到 40 秒。只匯入這一頁，不含底下的子頁；頁面裡的圖片不會帶進來，只留名稱和連結。'))}</div>
     <label class="hm-label" for="impName">${esc(T('Name (optional: the document’s first heading by default)', '名稱（可不填，預設用文件的第一個標題）'))}</label>
     <div class="hm-line"><input id="impName" class="hm-in mono" autocomplete="off" spellcheck="false"></div>
     <label class="hm-label" for="impRepo">${esc(T('Repo to read (optional): the full path of a git work tree. Only read, never changed.', '要參考的倉庫（可不填）：git 工作目錄的完整路徑。只讀取，不會改動。'))}</label>
     <div class="hm-line"><input id="impRepo" class="hm-in mono" autocomplete="off" spellcheck="false" placeholder="/Users/me/app"></div>
     <label class="hm-label" for="impBranch">${esc(T('Branch (optional: the one checked out by default)', '分支（可不填，預設用目前檢出的分支）'))}</label>
     <div class="hm-line"><input id="impBranch" class="hm-in mono" autocomplete="off" spellcheck="false" placeholder="main"><button class="btn primary" type="submit">${esc(T('Import', '匯入'))}</button><button class="btn" type="button" data-cancel>${esc(T('Cancel', '取消'))}</button></div>
+    <div class="hm-tip" id="impWait" role="status" hidden></div>
     <div class="hm-err" id="impErr" role="alert"></div>
   </form>
   ${
@@ -154,25 +158,34 @@ function wire(): void {
   form('impForm').onsubmit = async ev => {
     ev.preventDefault();
     const file = $<HTMLInputElement>('#impFile').files?.[0];
+    const address = $<HTMLInputElement>('#impUrl').value.trim();
     const name = $<HTMLInputElement>('#impName').value.trim().normalize('NFC');
     $('#impErr').textContent = '';
-    if (!file) {
-      $('#impErr').textContent = T('Choose a document to import.', '先選一份要匯入的文件。');
+    if (!file && !address) {
+      $('#impErr').textContent = T('Choose a document, or paste the address of a Confluence page.', '先選一份文件，或貼上 Confluence 頁面的網址。');
+      return;
+    }
+    if (file && address) {
+      $('#impErr').textContent = T('A document or an address, not both.', '文件和網址只能擇一。');
       return;
     }
     const body = new FormData();
-    body.set('file', file);
+    if (file) body.set('file', file);
+    else body.set('address', address);
     if (name) body.set('name', name);
     const repo = $<HTMLInputElement>('#impRepo').value.trim();
     if (repo) body.set('repo', repo);
     const branch = $<HTMLInputElement>('#impBranch').value.trim();
     if (branch) body.set('branch', branch);
     busy(form('impForm'), true);
+    $('#impWait').hidden = !address;
+    if (address) $('#impWait').textContent = T('Reading the page… a page behind a login opens in your Chrome for a moment.', '讀取頁面中…需要登入的頁面會在你的 Chrome 開一下分頁。');
     try {
       const r = await send<{ name: string }>('api/designs/import', body, false);
       // The design opens on its import: the converted text now, the agent's blocks as they come.
       location.href = designUrl(r.name);
     } catch (e) {
+      $('#impWait').hidden = true;
       $('#impErr').textContent = whyNot(e, name);
       busy(form('impForm'), false);
     }

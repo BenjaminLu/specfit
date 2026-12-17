@@ -949,6 +949,7 @@ body.home{overflow:auto;height:auto;min-height:100%}
 .hm-note{background:var(--surface);border:1px solid var(--line);box-shadow:var(--edge),0 1px 2px #00000008;color:var(--fg-2);margin-bottom:16px}
 .hm-form{border:1px solid var(--line);background:var(--surface);border-radius:16px;box-shadow:var(--edge),0 1px 2px #00000008;padding:14px 16px;margin-bottom:16px;display:flex;flex-direction:column;gap:6px}
 .hm-label{font:500 12px/1.4 var(--font);color:var(--muted)}
+.hm-tip{font-size:12px;line-height:1.5;color:var(--muted);margin:-2px 0 8px}
 .hm-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
 .hm-in{flex:1 1 200px;min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--fg);font:14px/1.5 var(--font);padding:8px 11px;outline:none;transition:border-color .15s,box-shadow .15s}
 .hm-in.mono{font-family:var(--mono);font-size:13px}

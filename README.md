@@ -101,7 +101,7 @@ specfit import docs/prd.md --name booking
 
 Or press Import on the home page and pick a file (the name is yours, or the document's first heading), or open an empty design and drop a `.md` or `.html` file on it, pick one, or paste text (HTML copied from a web page is converted too).
 
-A page of a Confluence Cloud site can be given by its address, in quotes (command line only):
+A page of a Confluence Cloud site can be given by its address: paste it into Import on the home page, or give it to the command, in quotes:
 
 ```bash
 specfit import 'https://acme.atlassian.net/wiki/spaces/ENG/pages/123456/Booking' --name booking

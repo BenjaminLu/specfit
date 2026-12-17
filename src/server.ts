@@ -23,7 +23,8 @@ import { escHtml, fail, FONT_PATH, fontFile, IMPORT_STATUS, importForm, importFo
 import type { OpenChatSession } from './chat-session.ts';
 import type { DiscussAgent } from './discuss/controller.ts';
 import { HttpError } from './http.ts';
-import { deriveName, ImportError } from './importer.ts';
+import { deriveName, ImportError, type ImportInput } from './importer.ts';
+import { readPage } from './confluence.ts';
 import { isDesignName, NAME_RULE, realPath, tildePath } from './home.ts';
 import { SERVER_LOCK, takeServerLock, type LockHolder } from './round-lock.ts';
 import { folderId } from './store.ts';
@@ -202,8 +203,24 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
    * does) and hands the document to its own import. A refused import leaves no design behind to block a retry.
    */
   const importDesign = async (req: Request, srv: BunServer<undefined>): Promise<Response> => {
-    const form = await importForm(req.clone());
-    const input = await importFormInput(form);
+    let form = await importForm(req.clone());
+    // A Confluence page address is read as `specfit import <address>` reads it: as anyone, else in the person's Chrome.
+    const address = form.get('address');
+    let input: ImportInput;
+    try {
+      input = typeof address === 'string' && address.trim() ? (await readPage(address.trim(), () => {})).input : await importFormInput(form);
+    } catch (e) {
+      if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
+      throw e;
+    }
+    if (form.get('address') !== null) {
+      // The design's own import takes a file: the page read here becomes one.
+      const f = new FormData();
+      for (const [k, v] of form) if (k !== 'address' && k !== 'file') f.append(k, v);
+      f.set('file', new File([new Uint8Array(input.bytes)], input.filename));
+      form = f;
+      req = new Request(req.url, { method: 'POST', headers: { origin: req.headers.get('origin') ?? '' }, body: f });
+    }
     const field = form.get('name');
     const given = typeof field === 'string' && field.trim() ? field.trim().normalize('NFC') : undefined;
     if (given !== undefined && !isDesignName(given)) throw badName(given);
