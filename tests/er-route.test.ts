@@ -87,3 +87,23 @@ test('twenty tables and their relations are routed in the time of a few frames',
   for (let i = 1; i < 20; i++) expect(route({ box: boxes[i]!, y: boxes[i]!.y + 60 }, { box: boxes[(i * 7) % 20]!, y: boxes[(i * 7) % 20]!.y + 60 }, boxes, taken)).not.toBeNull();
   expect(performance.now() - t0).toBeLessThan(150);
 });
+
+test('a relation goes round the far side of a table rather than across two other lines', () => {
+  // the AML layout: two lines already enter risk_signal from the left
+  const cat = { x: 40, y: 40, w: 175, h: 76 };
+  const scan = { x: 330, y: 40, w: 157, h: 148 };
+  const risk = { x: 634, y: 40, w: 171, h: 310 };
+  const ev = { x: 40, y: 400, w: 165, h: 202 };
+  const evs = { x: 330, y: 400, w: 185, h: 76 };
+  const boxes = [cat, scan, risk, ev, evs];
+  const taken = new Taken();
+  route({ box: risk, y: 100 }, { box: scan, y: 78 }, boxes, taken);
+  route({ box: risk, y: 207 }, { box: cat, y: 78 }, boxes, taken);
+  route({ box: evs, y: 460 }, { box: ev, y: 440 }, boxes, taken);
+  const before = new Taken();
+  for (const [f, t] of [[{ box: risk, y: 100 }, { box: scan, y: 78 }], [{ box: risk, y: 207 }, { box: cat, y: 78 }]] as const) before.add(route(f, t, boxes, new Taken())!.pts);
+  const r = route({ box: evs, y: 460 }, { box: risk, y: 78 }, boxes, taken)!;
+  let n = 0;
+  for (let i = 1; i < r.pts.length; i++) n += before.crossings(r.pts[i - 1]!, r.pts[i]!);
+  expect(n).toBe(0);
+});

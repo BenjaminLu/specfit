@@ -3,7 +3,8 @@
 // tables, and turns at right angles. The candidate lines are each table's edges
 // pushed out by PAD and the middles between them; the cheapest path on that grid
 // wins, a turn costing as much as BEND px, and a stretch another relation already
-// took costing SHARED px more, so two relations do not run on top of each other.
+// took costing SHARED px more, so two relations do not run on top of each other,
+// and crossing one costing CROSS px, so a line goes round the others when it can.
 
 import type { Box } from './layout-er.ts';
 
@@ -29,6 +30,7 @@ export interface Route {
 export const PAD = 18;
 const BEND = 60;
 const SHARED = 400;
+const CROSS = 200;
 
 type Dir = 0 | 1 | 2 | 3; // right, down, left, up
 const DX = [1, 0, -1, 0];
@@ -39,6 +41,18 @@ export class Taken {
   private segs: { a: Pt; b: Pt }[] = [];
   add(pts: Pt[]): void {
     for (let i = 1; i < pts.length; i++) this.segs.push({ a: pts[i - 1]!, b: pts[i]! });
+  }
+  /** How many stretches already taken the step a..b crosses at right angles. */
+  crossings(a: Pt, b: Pt): number {
+    let n = 0;
+    for (const s of this.segs) {
+      if (a.y === b.y && s.a.x === s.b.x) {
+        if (s.a.x > Math.min(a.x, b.x) && s.a.x <= Math.max(a.x, b.x) && a.y > Math.min(s.a.y, s.b.y) && a.y < Math.max(s.a.y, s.b.y)) n++;
+      } else if (a.x === b.x && s.a.y === s.b.y) {
+        if (s.a.y > Math.min(a.y, b.y) && s.a.y <= Math.max(a.y, b.y) && a.x > Math.min(s.a.x, s.b.x) && a.x < Math.max(s.a.x, s.b.x)) n++;
+      }
+    }
+    return n;
   }
   /** The length of a..b that runs along a stretch already taken. */
   overlap(a: Pt, b: Pt): number {
@@ -149,7 +163,7 @@ function search(g: Grid, starts: { p: Pt; d: Dir }[], ends: { p: Pt; d: Dir }[],
       const p = { x: xs[i]!, y: ys[j]! };
       const q = { x: xs[ni]!, y: ys[nj]! };
       const len = Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
-      const nc = c + len + (nd === d ? 0 : BEND) + taken.overlap(p, q) * (SHARED / 100);
+      const nc = c + len + (nd === d ? 0 : BEND) + taken.overlap(p, q) * (SHARED / 100) + taken.crossings(p, q) * CROSS;
       const nk = (nj * W + ni) * 4 + nd;
       if (nc < dist[nk]!) {
         dist[nk] = nc;
