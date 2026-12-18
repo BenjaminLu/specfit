@@ -85,6 +85,35 @@ describe('GET /api/designs, /api/ping and the page', () => {
   });
 });
 
+describe('POST /api/designs/trash', () => {
+  test('an open design is closed and moved to .trash; the name can be used again', async () => {
+    start();
+    expect((await post('/api/designs', { name: 'tea' })).status).toBe(201);
+    expect((await fetch(`${server!.url}d/tea/api/doc`)).status).toBe(200);
+    const r = await post('/api/designs/trash', { name: 'tea' });
+    const body = (await r.json()) as { name: string; trash: string };
+    expect([r.status, body.name]).toEqual([200, 'tea']);
+    expect(body.trash).toMatch(/\.trash\/tea-\d{8}-\d{6}$/);
+    expect(existsSync(join(home, 'tea'))).toBe(false);
+    expect(readdirSync(join(home, '.trash'))).toHaveLength(1);
+    expect((await fetch(`${server!.url}d/tea/api/doc`)).status).toBe(404);
+    expect(((await (await fetch(`${server!.url}api/designs`)).json()) as { designs: unknown[] }).designs).toEqual([]);
+    expect((await post('/api/designs', { name: 'tea' })).status).toBe(201);
+  });
+
+  test('none such is 404, a bad name 400, one an agent works on 409, and only from the page', async () => {
+    start();
+    expect((await post('/api/designs/trash', { name: 'none' })).status).toBe(404);
+    expect((await post('/api/designs/trash', { name: '../x' })).status).toBe(400);
+    expect((await post('/api/designs', { name: 'busy' })).status).toBe(201);
+    writeFileSync(join(home, 'busy', '.round.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+    const r = await post('/api/designs/trash', { name: 'busy' });
+    expect([r.status, ((await r.json()) as { error: string }).error]).toEqual([409, expect.stringContaining('agent is working on it')]);
+    expect((await post('/api/designs/trash', { name: 'busy' }, null)).status).toBe(403);
+    expect(existsSync(join(home, 'busy', 'design.md'))).toBe(true);
+  });
+});
+
 describe('POST /api/designs', () => {
   test('makes the design (and the home, when it was missing) and opens it', async () => {
     start();

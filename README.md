@@ -30,9 +30,10 @@ Run them from any folder. Designs live in `~/Specfit`; set `SPECFIT_HOME` to kee
 
 | Command | What it does |
 | --- | --- |
-| `specfit` | Opens the home page: every design, when it last changed and how many comments are open, with New and Import. |
+| `specfit` | Opens the home page: every design, when it last changed and how many comments are open, with New, Import and Delete. |
 | `specfit <name>` | Opens `~/Specfit/<name>/design.md` in your browser, creating it from a one-line template if it is not there. `--port N` (default 4870), `--no-open`. Ctrl-C stops it. When the design is already open in another Specfit, it opens that one instead. |
 | `specfit import <file>` | Turns a `.md` or `.html` document, or a Confluence Cloud page given by its address, into a design. `--prd` keeps it as a PRD to pick your part of (see below). `--name N`, else the document's first heading. `--force` replaces a design that already has blocks or open comments. `--repo PATH [--branch B]`, once per repo, links repos and branches first (see below). |
+| `specfit delete <name>` | Deletes a design: its folder is moved to `.trash` in the designs folder (`~/Specfit/.trash/<name>-<date>`), where it can be found again. Refused while an agent works on it or another Specfit has it open. The bin icon on each row of the home page does the same, after asking on the row. |
 | `specfit link <name> [path]` | Links a design to a git repo and branch on this machine, read-only: `specfit link <name> <path> [--branch B]` adds one (the same repo and branch again changes nothing), `specfit link <name>` lists them, `specfit link <name> --remove <path> [--branch B]` removes one (without `--branch`, every branch of that path). A relative path or `~` is resolved from where you run it. Refused while a round is running in that design. |
 | `specfit export [name]` | Writes the exports to `~/Specfit/<name>/export/` and prints their paths. `--kind K` (repeatable), `--delta`, `--comments`. With no name it exports the only design, or lists them. |
 | `specfit skills install` | Copies Specfit's agent skills into Claude Code (`--claude`, the default) or Codex (`--codex`). `--force` replaces a different version. |

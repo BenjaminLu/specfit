@@ -18,7 +18,7 @@ import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { writtenLang } from './agent.ts';
-import { createDesign, DesignExistsError, listDesigns } from './designs.ts';
+import { createDesign, DesignExistsError, listDesigns, trashDesign, TrashError } from './designs.ts';
 import { escHtml, fail, FONT_PATH, fontFile, IMPORT_STATUS, importForm, importFormInput, MERMAID_PATH, mermaidFile, startDesign, STOP_WAIT_MS, uiScript, uiStyles, within, type DesignApp } from './design-app.ts';
 import type { OpenChatSession } from './chat-session.ts';
 import type { DiscussAgent } from './discuss/controller.ts';
@@ -276,6 +276,23 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
       },
     }],
     [/^\/api\/designs\/import$/, { POST: importDesign }],
+    /** Deletes a design: its folder goes to <home>/.trash, and this server closes it. */
+    [/^\/api\/designs\/trash$/, {
+      POST: async req => {
+        const raw = (await jsonBody(req)).name;
+        if (typeof raw !== 'string') throw new HttpError(400, `name must be a string: ${NAME_RULE}`);
+        const name = raw.normalize('NFC');
+        let trash: string;
+        try {
+          trash = trashDesign(opts.home, name);
+        } catch (e) {
+          if (e instanceof TrashError) throw new HttpError({ name: 400, none: 404, busy: 409, open: 409 }[e.code], e.message);
+          throw e;
+        }
+        closeStale();
+        return json({ name, trash: tildePath(trash) });
+      },
+    }],
   ];
 
   const handle = async (req: Request, srv: BunServer<undefined>): Promise<Response> => {

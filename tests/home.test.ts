@@ -42,6 +42,21 @@ describe('in a temp folder', () => {
   const specfit = (args: string[], env: Record<string, string> = {}) =>
     spawnSync(process.execPath, [bin, ...args], { cwd: join(root, 'cwd'), env: { ...process.env, HOME: join(root, 'me'), SPECFIT_HOME: '', ...env }, encoding: 'utf8', timeout: 20_000 });
 
+  test('specfit delete <name> moves the design to .trash and says where; none such is an error', () => {
+    mkdirSync(join(root, 'cwd'));
+    const home = join(root, 'me', 'Specfit');
+    mkdirSync(join(home, 'coffee'), { recursive: true });
+    writeFileSync(join(home, 'coffee', 'design.md'), '# Coffee\n');
+    const r = specfit(['delete', 'coffee']);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/Deleted coffee: moved to ~\/Specfit\/\.trash\/coffee-\d{8}-\d{6}/);
+    expect(existsSync(join(home, 'coffee'))).toBe(false);
+    const again = specfit(['delete', 'coffee']);
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain('there is no design called coffee');
+    expect(specfit(['delete']).status).toBe(1);
+  });
+
   test('the command reads and writes ~/Specfit, SPECFIT_HOME or, with --here, ./design, and says where', () => {
     mkdirSync(join(root, 'cwd'));
     mkdirSync(join(root, 'me'));

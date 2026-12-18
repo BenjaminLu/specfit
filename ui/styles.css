@@ -967,6 +967,17 @@ a.hm-row:active{transform:scale(.995)}
 .hm-tag{flex:none;font:500 11.5px/1.3 var(--mono);color:var(--muted);letter-spacing:.03em}
 .hm-tag.open{background:var(--amber-bg);color:var(--amber-ink);border-radius:999px;padding:3px 10px;font-weight:600}
 .hm-tag.bad{color:var(--red)}
+.hm-item{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hm-item>.hm-row{flex:1;min-width:0}
+.hm-del{flex:none;display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer;opacity:.6;transition:opacity .15s,background .15s,color .15s}
+.hm-item:hover .hm-del,.hm-del:focus-visible{opacity:1}
+.hm-del:hover{background:var(--surface-2);color:var(--red)}
+.hm-confirm{flex:1 1 100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:8px 12px;font-size:13px;color:var(--fg-2)}
+.hm-confirm[hidden]{display:none}
+.hm-confirm>span:first-child{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.hm-confirm .hm-err{flex:1 1 100%}
+.btn.danger{background:var(--red);border-color:var(--red);color:#fff}
+.hm-done{margin:0 0 10px}
 .hm-empty{border:1px dashed var(--line-strong);border-radius:16px;padding:36px 20px;text-align:center;color:var(--muted)}
 @media (max-width: 860px){
   .hm{padding-top:14px}

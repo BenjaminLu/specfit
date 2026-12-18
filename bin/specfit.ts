@@ -13,6 +13,7 @@
 // of a Confluence Cloud page (src/confluence.ts).
 // specfit link <name> [path [--branch B] | --remove path]: links a design to repos and branches on
 // this machine, read-only (src/link.ts); with no path, lists them. Never starts the server.
+// specfit delete <name>: moves a design's folder to <home>/.trash (src/designs.ts).
 // specfit skills install [--claude|--codex] [--force]: copies skills/* into the
 // agent's skills folder (src/skills-install.ts) and prints what it did.
 
@@ -23,7 +24,7 @@ import { outsideWarning } from '../src/agent.ts';
 import { isUrl, readPage, type Page } from '../src/confluence.ts';
 import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
-import { moveNestedDetailed } from '../src/designs.ts';
+import { moveNestedDetailed, trashDesign, TrashError } from '../src/designs.ts';
 import { ignoreChatLogs } from '../src/chat.ts';
 import { addLink, expandTilde, linkedPath, LinkError, readLinksDetailed, removeLinks, resolveLink, type Link } from '../src/link.ts';
 import { designHome, isDesignName, NAME_RULE, realPath, tildePath } from '../src/home.ts';
@@ -37,6 +38,7 @@ const USAGE = `usage: specfit [name] [--here] [--port N] [--no-open]
        specfit export [name] [--here] [--kind K]... [--delta] [--comments]
        specfit import <file or Confluence page address> [--prd] [--here] [--name N] [--force] [--repo PATH [--branch B]]...
        specfit link <name> [PATH [--branch B] | --remove PATH [--branch B]] [--here]
+       specfit delete <name> [--here]
        specfit skills install [--claude|--codex] [--force]
 
 Designs live in ~/Specfit, one folder each: ~/Specfit/<name>/design.md. Set SPECFIT_HOME to
@@ -65,6 +67,9 @@ keep them in another folder; --here uses design/ in the current folder instead.
                    out (at most 40 files and 400 KB in all, secret-looking paths skipped).
                    The links are kept in <design>/.local.json, on this machine: never exported.
                    specfit link <name> lists them; --remove PATH drops them (one branch with --branch).
+  specfit delete   delete a design: its folder is moved to .trash in the designs folder, where
+                   it can be found again. Not while an agent works on it, or another Specfit
+                   has it open.
   specfit skills install
                    copy the design-apply, design-chat and design-import skills into Claude
                    Code's skills folder (--claude, the default: ~/.claude/skills) or Codex's
@@ -140,6 +145,28 @@ function linkCommand(argv: string[]): never {
   const next = withReferences(cur.md, referencesMarkdown(readRefs(dir), readLinksDetailed(dir).links));
   if (next !== cur.md) store.writeMd(next, 'references', { expectHash: cur.hash });
   process.exit(0);
+}
+
+function deleteCommand(argv: string[]): never {
+  let name: string | undefined;
+  let here = false;
+  for (const a of argv) {
+    if (a === '-h' || a === '--help') {
+      console.log(USAGE);
+      process.exit(0);
+    } else if (a === '--here') here = true;
+    else if (a.startsWith('-')) die(`unknown option ${a}\n\n${USAGE}`);
+    else if (name === undefined) name = a.normalize('NFC');
+    else die(`one design at a time\n\n${USAGE}`);
+  }
+  if (name === undefined) die(`delete needs the name of a design\n\n${USAGE}`);
+  try {
+    console.log(`Deleted ${name}: moved to ${tildePath(trashDesign(homeFor(here), name))}`);
+    process.exit(0);
+  } catch (e) {
+    if (e instanceof TrashError) die(e.message);
+    throw e;
+  }
 }
 
 function skillsCommand(argv: string[]): never {
@@ -372,6 +399,7 @@ const argv = process.argv.slice(2);
 if (argv[0] === 'import') await importCommand(argv.slice(1));
 if (argv[0] === 'link') linkCommand(argv.slice(1));
 if (argv[0] === 'skills') skillsCommand(argv.slice(1));
+if (argv[0] === 'delete') deleteCommand(argv.slice(1));
 const exporting = argv[0] === 'export';
 const opts = exporting ? { ...args([]), ...exportArgs(argv.slice(1)) } : { ...args(argv), kinds: [], delta: false, comments: false };
 const home = homeFor(opts.here);

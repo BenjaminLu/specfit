@@ -1,10 +1,11 @@
 // The designs folder as a list, and the few things done to the folder as a whole:
-// reading every design for the home page (read only), making a new one, and moving up
-// the designs an older build kept one level down, in `<home>/design/<name>`.
+// reading every design for the home page (read only), making a new one, deleting one (to
+// `<home>/.trash`, where it can be found again), and moving up the designs an older build
+// kept one level down, in `<home>/design/<name>`.
 
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isDesignName } from './home.ts';
+import { isDesignName, NAME_RULE } from './home.ts';
 import { plainTitle } from './model.ts';
 import { parseDoc } from './parse/doc.ts';
 import { liveHolder, SERVER_LOCK } from './round-lock.ts';
@@ -103,6 +104,45 @@ export function createDesign(home: string, name: string): void {
     rmSync(dir, { recursive: true, force: true });
     throw e;
   }
+}
+
+export class TrashError extends Error {
+  constructor(
+    message: string,
+    readonly code: 'name' | 'none' | 'busy' | 'open',
+  ) {
+    super(message);
+  }
+}
+
+/** Where deleted designs go, in `home`: hidden, so never listed as one. */
+export const TRASH = '.trash';
+
+const stamp = (d: Date) => {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+};
+
+/**
+ * Deletes the design `name` by moving its folder, whole, to `<home>/.trash/<name>-<date>`, and says where.
+ * Refused while an agent works on it, or while another Specfit has it open; one this process has open is
+ * for the caller to close after (the server's closeStale does).
+ */
+export function trashDesign(home: string, name: string, now = new Date()): string {
+  if (!isDesignName(name)) throw new TrashError(`"${name}" is not a design name: ${NAME_RULE}`, 'name');
+  const dir = join(home, name);
+  const st = lstatSync(dir, { throwIfNoEntry: false });
+  // As the list counts one: a folder with a design.md entry, also one that cannot be read.
+  if (!st?.isDirectory() || !present(join(dir, 'design.md'))) throw new TrashError(`there is no design called ${name}`, 'none');
+  if (liveHolder(dir)) throw new TrashError(`an agent is working on it: wait for the round to end, or stop it, then delete ${name}`, 'busy');
+  const server = liveHolder(dir, SERVER_LOCK);
+  if (server && server.pid !== process.pid) throw new TrashError(`${name} is open in another Specfit (${server.url ?? `pid ${server.pid}`}): delete it there, or stop that one first`, 'open');
+  const bin = join(home, TRASH);
+  mkdirSync(bin, { recursive: true });
+  let to = join(bin, `${name}-${stamp(now)}`);
+  for (let n = 2; present(to); n++) to = join(bin, `${name}-${stamp(now)}-${n}`);
+  renameSync(dir, to);
+  return to;
 }
 
 export interface NestedMove {

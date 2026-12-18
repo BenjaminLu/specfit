@@ -1,4 +1,4 @@
-// The home page, at /: every design in the designs folder, New and Import. Each design
+// The home page, at /: every design in the designs folder, New, Import and Delete. Each design
 // opens at d/<name>/. The server owns every write; the page asks it and goes on to the
 // design it made.
 
@@ -65,17 +65,75 @@ function whyNot(e: unknown, name: string): string {
   return (e as Error).message;
 }
 
+const TRASH_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 function row(d: DesignSummary): string {
+  const del = `<button class="hm-del" type="button" data-del title="${esc(T('Delete', '刪除'))}" aria-label="${esc(Tf('Delete {name}', '刪除 {name}', { name: d.name }))}">${TRASH_ICON}</button>`;
+  const ask = `<div class="hm-confirm" hidden><span>${esc(Tf('Delete "{title}"? Its folder is moved to {trash}, where it can be found again.', '刪除「{title}」？資料夾會移到 {trash}，之後還找得到。', { title: d.error ? d.name : d.title, trash: `${trashDir}/` }))}</span><span class="hm-err" role="alert"></span><button class="btn sm" type="button" data-no>${esc(T('Cancel', '取消'))}</button><button class="btn sm danger" type="button" data-yes>${esc(T('Delete', '刪除'))}</button></div>`;
   if (d.error) {
-    return `<li class="hm-row bad"><span class="hm-main"><span class="hm-title">${esc(d.name)}</span><span class="hm-meta mono">${esc(d.error)}</span></span><span class="hm-tag bad">${esc(T('Cannot read', '讀不了'))}</span></li>`;
+    return `<li class="hm-item" data-name="${esc(d.name)}"><span class="hm-row bad"><span class="hm-main"><span class="hm-title">${esc(d.name)}</span><span class="hm-meta mono">${esc(d.error)}</span></span><span class="hm-tag bad">${esc(T('Cannot read', '讀不了'))}</span></span>${del}${ask}</li>`;
   }
   const open = d.openComments
     ? `<span class="hm-tag open">${esc(Tf('{n} open', '{n} 則待處理', { n: d.openComments }))}</span>`
     : `<span class="hm-tag">${esc(T('No open comments', '沒有待處理'))}</span>`;
-  return `<li><a class="hm-row" href="${esc(designUrl(d.name))}"><span class="hm-main"><span class="hm-title">${esc(d.title)}</span><span class="hm-meta mono">${esc(d.name)} · v${d.version} · ${esc(when(d.updated))}</span></span>${open}</a></li>`;
+  return `<li class="hm-item" data-name="${esc(d.name)}"><a class="hm-row" href="${esc(designUrl(d.name))}"><span class="hm-main"><span class="hm-title">${esc(d.title)}</span><span class="hm-meta mono">${esc(d.name)} · v${d.version} · ${esc(when(d.updated))}</span></span>${open}</a>${del}${ask}</li>`;
 }
 
+/** The trash folder, as the page says it: `<home>/.trash`. */
+let trashDir = '.trash';
+
+/** Why a delete was refused, in the page's language where the page knows the case. */
+function whyNotDeleted(e: unknown): string {
+  const m = (e as Error).message;
+  if (/agent is working on it/.test(m)) return T('An agent is working on it: wait for the round to end, then delete it.', 'agent 正在處理這份設計：等這一輪結束再刪。');
+  const open = /is open in another Specfit \(([^)]*)\)/.exec(m);
+  if (open) return Tf('Another Specfit has it open ({at}): delete it there, or stop that one first.', '另一個 Specfit 開著它（{at}）：到那邊刪，或先關掉那個。', { at: open[1]! });
+  return m;
+}
+
+/** Delete on each row: asked on the row itself, then the design is moved to the trash folder. */
+function wireDelete(): void {
+  const list = document.getElementById('list');
+  if (!list) return;
+  list.addEventListener('click', async e => {
+    const t = e.target as Element;
+    const li = t.closest<HTMLElement>('.hm-item');
+    if (!li) return;
+    const ask = $<HTMLElement>('.hm-confirm', li);
+    if (t.closest('[data-del]')) {
+      const show = ask.hidden;
+      for (const other of list.querySelectorAll<HTMLElement>('.hm-confirm')) other.hidden = true;
+      ask.hidden = !show;
+      if (!ask.hidden) $<HTMLButtonElement>('[data-no]', ask).focus();
+      return;
+    }
+    if (t.closest('[data-no]')) {
+      ask.hidden = true;
+      $('.hm-err', ask).textContent = '';
+      return;
+    }
+    const yes = t.closest<HTMLButtonElement>('[data-yes]');
+    if (!yes) return;
+    const name = li.dataset.name!;
+    yes.disabled = true;
+    try {
+      const r = await send<{ trash: string }>('api/designs/trash', JSON.stringify({ name }), true);
+      li.remove();
+      const done = $('#delDone');
+      done.textContent = Tf('Deleted {name}: moved to {trash}', '已刪除 {name}：移到 {trash}', { name, trash: r.trash });
+      done.hidden = false;
+      if (!list.children.length) list.outerHTML = emptyHTML();
+    } catch (err) {
+      $('.hm-err', ask).textContent = whyNotDeleted(err);
+      yes.disabled = false;
+    }
+  });
+}
+
+const emptyHTML = () => `<div class="hm-empty">${esc(T('No designs yet. Start one with New, or bring a document in with Import.', '還沒有設計。用「新增」開一份，或用「匯入」帶一份文件進來。'))}</div>`;
+
 function render(root: HTMLElement, l: Listing): void {
+  trashDir = `${l.home.replace(/\/$/, '')}/.trash`;
   const note = store.get(NOTE_KEY) !== 'off';
   root.innerHTML = `<header class="top">
   <div class="brand"><a class="wordmark" href="./"><span class="logo" aria-hidden="true"></span>Specfit</a></div>
@@ -120,11 +178,8 @@ function render(root: HTMLElement, l: Listing): void {
     <div class="hm-foot"><span class="hm-tip">${esc(T("A PRD's address is kept as a reference.", 'PRD 網址會自動存成 reference。'))}</span><button class="btn primary" type="submit">${esc(T('Import', 'Import / 匯入'))}</button></div>
   </form>
   </section>
-  ${
-    l.designs.length
-      ? `<ul class="hm-list" id="list">${l.designs.map(row).join('')}</ul>`
-      : `<div class="hm-empty">${esc(T('No designs yet. Start one with New, or bring a document in with Import.', '還沒有設計。用「新增」開一份，或用「匯入」帶一份文件進來。'))}</div>`
-  }
+  <div class="hm-tip hm-done" id="delDone" role="status" hidden></div>
+  ${l.designs.length ? `<ul class="hm-list" id="list">${l.designs.map(row).join('')}</ul>` : emptyHTML()}
 </main>`;
 }
 
@@ -264,6 +319,7 @@ async function boot(): Promise<void> {
   document.title = 'Specfit';
   render(root, l);
   wire();
+  wireDelete();
 }
 
 void boot();

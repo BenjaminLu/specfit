@@ -6,7 +6,7 @@ import { chmodSync } from 'node:fs';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDesign, DesignExistsError, listDesigns, moveNested, moveNestedDetailed } from '../src/designs.ts';
+import { createDesign, DesignExistsError, listDesigns, moveNested, moveNestedDetailed, trashDesign, TrashError } from '../src/designs.ts';
 import { DesignStore } from '../src/store.ts';
 
 const comment = (id: string, status: string) => `<!-- @sf-comment id=${id} target="prose:doc#p-goal" at=2026-12-16T10:00 status=${status} -->note ${id}<!-- /@sf-comment -->\n\n`;
@@ -253,5 +253,44 @@ describe('moveNested', () => {
     expect(moveNested(join(root, 'nowhere'))).toEqual([]);
     mkdirSync(join(root, 'empty'));
     expect(moveNested(join(root, 'empty'))).toEqual([]);
+  });
+});
+
+describe('trashDesign', () => {
+  const held = (pid: number, url?: string) => JSON.stringify({ pid, at: new Date().toISOString(), ...(url ? { url } : {}) });
+
+  test('moves the folder, whole, to .trash under a dated name, and the list no longer has it', () => {
+    createDesign(root, 'old');
+    writeFileSync(join(root, 'old', 'notes.txt'), 'kept');
+    const to = trashDesign(root, 'old', new Date('2026-12-18T09:05:07'));
+    expect(to).toBe(join(root, '.trash', 'old-20261218-090507'));
+    expect(readFileSync(join(to, 'notes.txt'), 'utf8')).toBe('kept');
+    expect(existsSync(join(root, 'old'))).toBe(false);
+    expect(listDesigns(root)).toEqual([]);
+    // The same name, made and deleted again, keeps both.
+    createDesign(root, 'old');
+    expect(trashDesign(root, 'old', new Date('2026-12-18T09:05:07'))).toBe(join(root, '.trash', 'old-20261218-090507-2'));
+  });
+
+  test('refuses what is no design, one an agent is working on, and one another Specfit has open', () => {
+    expect(() => trashDesign(root, 'none')).toThrow(TrashError);
+    expect(() => trashDesign(root, '../x')).toThrow(/not a design name/);
+    mkdirSync(join(root, 'plain'));
+    expect(() => trashDesign(root, 'plain')).toThrow(/no design/);
+    createDesign(root, 'busy');
+    writeFileSync(join(root, 'busy', '.round.lock'), held(process.pid));
+    expect(() => trashDesign(root, 'busy')).toThrow(/agent is working on it/);
+    createDesign(root, 'served');
+    writeFileSync(join(root, 'served', '.server.lock'), held(process.ppid, 'http://127.0.0.1:59999/d/served/'));
+    expect(() => trashDesign(root, 'served')).toThrow(/open in another Specfit.*59999/);
+    expect(existsSync(join(root, 'busy', 'design.md')) && existsSync(join(root, 'served', 'design.md'))).toBe(true);
+    // Open in this Specfit, or a lock its process left: it goes.
+    createDesign(root, 'mine');
+    writeFileSync(join(root, 'mine', '.server.lock'), held(process.pid, 'http://127.0.0.1:4870/d/mine/'));
+    createDesign(root, 'stale');
+    writeFileSync(join(root, 'stale', '.server.lock'), held(99_999_999, 'http://127.0.0.1:59998'));
+    trashDesign(root, 'mine');
+    trashDesign(root, 'stale');
+    expect(listDesigns(root).map(d => d.name).sort()).toEqual(['busy', 'served']);
   });
 });

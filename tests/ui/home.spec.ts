@@ -60,6 +60,31 @@ test('a design another Specfit has open says so, with its address, in the page l
   expect(app.external).toEqual([]);
 });
 
+test('Delete asks on the row, then moves the design away; Cancel keeps it; an unreadable one can go too', async ({ page, app }) => {
+  await page.goto(app.url);
+  const item = (name: string) => page.locator('.hm-item', { hasText: name });
+  await expect(page.locator('.hm-row')).toHaveCount(3);
+  await item('咖啡手沖課程預約').locator('[data-del]').click();
+  const ask = item('咖啡手沖課程預約').locator('.hm-confirm');
+  await expect(ask).toBeVisible();
+  await expect(ask).toContainText(/moved to .*\.trash/);
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toBeHidden();
+  await expect(page.locator('.hm-row')).toHaveCount(3);
+
+  await item('咖啡手沖課程預約').locator('[data-del]').click();
+  await item('咖啡手沖課程預約').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.locator('.hm-row')).toHaveCount(2);
+  await expect(page.locator('#delDone')).toContainText(/Deleted .+: moved to .*\.trash/);
+  await item('broken').locator('[data-del]').click();
+  await item('broken').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.locator('.hm-row')).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('.hm-row')).toHaveCount(1);
+  await expect(page.locator('.hm-row')).toContainText('紅茶研究');
+  expect(app.errors).toEqual([]);
+});
+
 test('the note can be dismissed and stays dismissed', async ({ page, app }) => {
   await page.goto(app.url);
   await page.locator('#noteX').click();
