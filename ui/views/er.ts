@@ -3,9 +3,10 @@
 
 import type { ErdBlock } from '../../src/model.ts';
 import { HDR, ROW, tableBoxes } from '../layout-er.ts';
+import { labelAt, pathD, route, Taken } from '../er-route.ts';
 import { msg, T } from '../i18n.ts';
 import { attrs, fullLabel, reg, type RC } from '../state.ts';
-import { esc } from '../util.ts';
+import { esc, tw } from '../util.ts';
 
 export function renderErBlock(rc: RC, b: ErdBlock): string {
   const t = (id: string) => `erd:${b.id}#${id}`;
@@ -49,6 +50,8 @@ export function renderErBlock(rc: RC, b: ErdBlock): string {
     const field = ref.slice(dot + 1).split(',')[0]!.trim();
     return { table, field, box: boxes.get(table), y: rows[table]?.[field] };
   };
+  const all = [...boxes.values()];
+  const taken = new Taken();
   const rels = b.rels
     .map(r => {
       const eid = t(r.id);
@@ -63,6 +66,23 @@ export function renderErBlock(rc: RC, b: ErdBlock): string {
       const bad = rc.issues.get(eid)?.[0];
       const title = `<title>${esc(fullLabel(eid))}${bad ? `\n${esc(msg(bad.message))}` : ''}</title>`;
       const label = `${esc(A.field)} → ${esc(B.field)}`;
+      const tail = bad ? (x: number, y: number) => `<text class="bad-txt" x="${x}" y="${y + 22}" text-anchor="middle">${esc(msg(bad.message))}</text>` : () => '';
+      // Through the space between tables, so a line never crosses one.
+      const way = route({ box: a, y: y1 }, { box: z, y: y2 }, all, taken);
+      if (way) {
+        const d = pathD(way.pts);
+        const p0 = way.pts[0]!;
+        const pn = way.pts[way.pts.length - 1]!;
+        for (const p of way.pts) {
+          maxX = Math.max(maxX, p.x);
+          maxY = Math.max(maxY, p.y);
+        }
+        const at = labelAt(way.pts, tw(`${A.field} → ${B.field}`, 11.5, true) + 16);
+        const lbl = at.level
+          ? `<text class="lbl rel-lbl" x="${at.x}" y="${at.y - 8}" text-anchor="middle">${label}</text>`
+          : `<text class="lbl rel-lbl" x="${at.x - 7}" y="${at.y}" text-anchor="middle" transform="rotate(-90 ${at.x - 7} ${at.y})">${label}</text>`;
+        return `<g ${attrs(rc, eid, 'rel')}>${title}<path class="hitp" d="${d}"/><path class="ln" d="${d}"/><circle cx="${pn.x + way.to * 4}" cy="${pn.y}" r="3.5" class="end-dot"/><text class="card-n" x="${p0.x + (way.from === 1 ? 6 : -14)}" y="${p0.y - 7}">N</text><text class="card-n" x="${pn.x + (way.to === 1 ? 8 : -14)}" y="${pn.y - 7}">1</text>${lbl}${tail(at.x, at.y)}</g>`;
+      }
       const overlap = a.x < z.x + z.w && z.x < a.x + a.w;
       if (overlap) {
         const x1 = a.x;
