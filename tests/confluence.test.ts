@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pageHtml, parsePageUrl, readPage } from '../src/confluence.ts';
+import { PART_CHARS, pageHtml, parsePageUrl, readPage } from '../src/confluence.ts';
 import { htmlToMarkdown, toMarkdown } from '../src/importer.ts';
 import { plainTitle } from '../src/model.ts';
 
@@ -108,9 +108,10 @@ const address = `${site}/wiki/spaces/A/pages/123/T`;
 const quiet = () => {};
 const NO_PAGE = { errors: [{ status: 404 }] };
 /** A `claude` that answers each form of the page with `texts[form]`, then stays, as the real one does while its model thinks. */
-function fakeChrome(texts: Record<string, string>): void {
+function fakeChrome(texts: Record<string, string | string[]>): void {
   const bin = join(home, 'bin');
   mkdirSync(bin, { recursive: true });
+  rmSync(join(home, 'ran'), { force: true });
   writeFileSync(
     join(bin, 'claude'),
     `#!${process.execPath}
@@ -118,8 +119,15 @@ const input = await Bun.stdin.text();
 const { appendFileSync } = await import('node:fs');
 appendFileSync(${JSON.stringify(join(home, 'ran'))}, JSON.stringify({ argv: process.argv.slice(2), input }) + '\\n');
 const form = /body-format=(\\w+)/.exec(input)[1];
-const result = text => console.log(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: [{ type: 'text', text: '[navigate] ok' }, { type: 'text', text }] }] } }));
-result(${JSON.stringify(texts)}[form]);
+const from = Number(/t\\.slice\\((\\d+), (\\d+)\\)/.exec(input)[1]);
+const to = Number(/t\\.slice\\((\\d+), (\\d+)\\)/.exec(input)[2]);
+const result = text => console.log(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: [{ type: 'text', text: '[navigate] ok' }, { type: 'text', text: '[javascript_tool] ok' }, { type: 'text', text }] }] } }));
+let text = ${JSON.stringify(texts)}[form];
+if (Array.isArray(text)) text = text[Math.floor(from / (to - from))] ?? text.at(-1);
+const head = '[get_page_text] Title: t\\nURL: u\\nSource element: <body>\\n---\\n';
+// as the page's script does: its text, cut to this part, between markers carrying its whole length
+if (text.startsWith(head) && !text.includes('[cut off here')) { const t = text.slice(head.length); text = head + '<<<SPECFIT ' + t.length + '>>>' + t.slice(from, to) + '<<<SPECFIT END>>>'; }
+result(text);
 await Bun.sleep(1500);
 appendFileSync(${JSON.stringify(join(home, 'went-on'))}, 'x');
 `,
@@ -153,9 +161,30 @@ describe('reading it', () => {
     const [first] = ran();
     expect(first!.input).toContain(`${site}/wiki/api/v2/pages/123?body-format=export_view ;`);
     expect(first!.argv).toContain('--chrome');
-    expect(first!.argv.at(-1)).not.toMatch(/javascript|form_input|computer/);
+    expect(first!.argv.at(-1)).not.toMatch(/form_input|computer|find|read_page/);
+    expect(first!.input).toMatch(/One browser_batch call .* exactly four actions: navigate .* ; javascript_tool .* ; get_page_text .* ; tabs_close_mcp\./);
     await Bun.sleep(1800);
     expect(existsSync(join(home, 'went-on'))).toBe(false);
+  });
+
+  test('a long page is read in parts, each by its own claude, and put back together', async () => {
+    const long = `<p>${'長'.repeat(PART_CHARS)}</p><p>end</p>`;
+    fakeChrome({ export_view: shown({ id: '123', title: 'Long', body: { export_view: { value: long } } }) });
+    answer(() => new Response('{}', { status: 404 }));
+    expect(md(await readPage(address, quiet))).toContain('end');
+    const runs = ran();
+    expect(runs.length).toBeGreaterThan(1);
+    expect(runs.map(r => /t\.slice\((\d+),/.exec(r.input)![1])).toEqual(runs.map((_, k) => String(k * PART_CHARS)));
+  });
+
+  test('a page that changes while it is read, or is too long, imports nothing', async () => {
+    answer(() => new Response('{}', { status: 404 }));
+    const page = (n: number) => shown({ id: '123', title: 'L', body: { export_view: { value: 'x'.repeat(n) } } });
+    fakeChrome({ export_view: [page(PART_CHARS * 2), page(PART_CHARS * 2 + 7)] });
+    expect(await why()).toMatch(/changed while it was read/);
+    fakeChrome({ export_view: page(PART_CHARS * 21) });
+    expect(await why()).toMatch(/too long.*nothing was imported/);
+    expect(ran()).toHaveLength(1);
   });
 
   test('why Chrome could not read it', async () => {

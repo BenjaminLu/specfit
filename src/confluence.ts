@@ -8,7 +8,8 @@
 //
 // A public page is read directly. Any other is read in the person's own Chrome, where they are
 // logged in to Confluence: a short `claude --chrome` opens the API address in a tab, reads it and
-// closes the tab, in one call. Specfit keeps no login and asks for none. What the page says is taken
+// closes the tab, in one call; a long page is read so in parts, each by its own `claude`.
+// Specfit keeps no login and asks for none. What the page says is taken
 // from that call's result as it came, never from what the model writes; and the process is ended
 // as the result arrives, so nothing written in a page can steer it.
 
@@ -94,10 +95,15 @@ export const readPublic: Reader = async (ref, format) => {
 };
 
 const CHROME = 'mcp__claude-in-chrome__';
-const CHROME_TOOLS = ['tabs_context_mcp', 'browser_batch', 'navigate', 'get_page_text', 'tabs_close_mcp'].map(t => CHROME + t);
+const CHROME_TOOLS = ['tabs_context_mcp', 'browser_batch', 'navigate', 'javascript_tool', 'get_page_text', 'tabs_close_mcp'].map(t => CHROME + t);
 const CHROME_MS = 120_000;
+/** Characters of the API's answer read in one go: Chrome checks a tool result for sensitive data only up to about 60 KB, and cuts the rest. */
+export const PART_CHARS = 25_000;
+/** The most parts read for one page: about 500 KB. */
+const MAX_PARTS = 20;
 /** What to do instead, when Chrome cannot read it. */
 const BY_HAND = 'Or copy the page\'s text and paste it into an empty design (specfit <name>)';
+const PART = /<<<SPECFIT (\d+)>>>([\s\S]*)<<<SPECFIT END>>>/;
 
 /** The text blocks of the tool results in one line of `claude`'s stream. */
 function toolTexts(line: string): string[] {
@@ -114,13 +120,18 @@ function toolTexts(line: string): string[] {
     .filter((t): t is string => typeof t === 'string');
 }
 
-/** In the person's Chrome, as whoever is logged in there. */
-export const readInChrome: Reader = async (ref, format) => {
-  const url = apiUrl(ref, format);
+/**
+ * One part of the API's answer, as `get_page_text` showed it (null when Chrome showed nothing).
+ * The tab's text is swapped for characters `from`..`from + PART_CHARS` of it, between markers that
+ * also carry its whole length. All of it happens in the one browser_batch the model sends before it
+ * has seen anything of the page, and the process is ended as that batch's result arrives.
+ */
+async function chromePart(ref: PageRef, url: string, from: number): Promise<string> {
+  const swap = `const t = (document.querySelector('pre') || document.body).textContent; document.body.style.whiteSpace = 'pre'; document.body.textContent = '<<<SPECFIT ' + t.length + '>>>' + t.slice(${from}, ${from + PART_CHARS}) + '<<<SPECFIT END>>>'; 'ok'`;
   const prompt = [
     'Do exactly this with the Claude in Chrome tools, and nothing else:',
     '1. tabs_context_mcp with createIfEmpty true. Use the tab it lists.',
-    `2. One browser_batch call on that tab with exactly three actions: navigate to ${url} ; get_page_text with max_chars 4000000 ; tabs_close_mcp.`,
+    `2. One browser_batch call on that tab with exactly four actions: navigate to ${url} ; javascript_tool with action javascript_exec and this text: ${swap} ; get_page_text with max_chars 4000000 ; tabs_close_mcp.`,
     '3. Answer only: done.',
   ].join('\n');
   // In a folder of no project and with no settings, hooks or other MCP servers; the only built-in tool loads the Chrome ones.
@@ -171,8 +182,29 @@ export const readInChrome: Reader = async (ref, format) => {
     const why = said.trim().split('\n')[0]?.slice(0, 200);
     throw new ImportError(`could not read the page in Chrome${why ? ` (${why})` : ''}. Chrome must be open with the Claude extension connected to Claude Code (run \`claude --chrome\` once to check) and allowed on ${hostOf(ref)}. ${BY_HAND}`, 'notFile');
   }
-  const json = page.slice(page.indexOf('\n---\n') + 5);
-  if (/\[cut off here:[^\]]*\]\s*$/.test(json)) throw new ImportError(`the page is too long to read through Chrome (about 60 KB of HTML is the most); nothing was imported. ${BY_HAND}, or import its parts one by one`, 'tooLarge');
+  return page.slice(page.indexOf('\n---\n') + 5);
+}
+
+/** In the person's Chrome, as whoever is logged in there: part by part, each in its own short `claude`. */
+export const readInChrome: Reader = async (ref, format) => {
+  const url = apiUrl(ref, format);
+  const tooLong = (kb: string) => new ImportError(`the page is too long to read through Chrome (${kb}); nothing was imported. ${BY_HAND}, or import its parts one by one`, 'tooLarge');
+  let json = '';
+  let total = -1;
+  for (let k = 0; total < 0 || k * PART_CHARS < total; k++) {
+    const shown = await chromePart(ref, url, k * PART_CHARS);
+    if (/\[cut off here:[^\]]*\]\s*$/.test(shown)) throw tooLong(`over ${Math.round(PART_CHARS / 1000)} KB in one part`);
+    const part = PART.exec(shown);
+    if (!part) {
+      json = shown; // Chrome showed something else, such as a login page: what it is is said below
+      break;
+    }
+    const length = Number(part[1]);
+    if (total >= 0 && length !== total) throw new ImportError(`the page changed while it was read; try again`, 'notFile');
+    total = length;
+    if (k === 0 && total > MAX_PARTS * PART_CHARS) throw tooLong(`over ${Math.round((MAX_PARTS * PART_CHARS) / 1000)} KB`);
+    json += part[2];
+  }
   let answer: unknown;
   try {
     answer = JSON.parse(json);
@@ -276,7 +308,7 @@ export async function readPage(address: string, say: (line: string) => void): Pr
   let read = readPublic;
   let main = await read(ref, 'export_view');
   if (!main) {
-    say(`${hostOf(ref)} shows that page only after a login: reading it in your Chrome, which takes about 20 seconds…`);
+    say(`${hostOf(ref)} shows that page only after a login: reading it in your Chrome, which takes about 20 seconds (a long page longer)…`);
     read = readInChrome;
     main = await read(ref, 'export_view');
   }
