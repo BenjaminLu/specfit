@@ -61,7 +61,7 @@ test('the export modal lists the v1 exports, copies the handoff and writes them 
   expect(app.external).toEqual([]);
 });
 
-test('the page for Confluence is copied as rich text, with every diagram as a picture', async ({ page, app }) => {
+test('the page for Confluence is copied as rich text with a marked place per diagram, and each diagram is HTML for a macro', async ({ page, app }) => {
   app.write(`${app.md()}\n\`\`\`mermaid\nflowchart LR\n  a["One<br/>two"] --> b{"Three?"}\n\`\`\`\n\n\`\`\`mermaid\nnot a diagram\n\`\`\`\n`);
   await open(page, app, 'flow');
   await page.keyboard.press('e');
@@ -73,27 +73,54 @@ test('the page for Confluence is copied as rich text, with every diagram as a pi
   const got = await page.evaluate(async () => {
     const [item] = await navigator.clipboard.read();
     const doc = new DOMParser().parseFromString(await (await item!.getType('text/html')).text(), 'text/html');
-    const sizes = [];
-    for (const i of doc.querySelectorAll('img')) {
-      const img = new Image();
-      img.src = i.src;
-      await img.decode();
-      // Drawn at twice the width it is shown at, never larger: a big page of pictures is what a paste cuts off.
-      sizes.push(img.naturalWidth > 100 && img.naturalHeight > 50 && img.naturalWidth <= 2 * Number(i.getAttribute('width')) + 1);
-    }
-    return { title: doc.querySelector('h1')?.textContent, sizes, tables: doc.querySelectorAll('table').length, text: doc.body.textContent!, classes: doc.querySelectorAll('[class],[data-eid]').length };
+    return {
+      title: doc.querySelector('h1')?.textContent,
+      imgs: doc.querySelectorAll('img,svg').length,
+      marks: [...doc.querySelectorAll('strong')].map(e => e.textContent!).filter(t => t.startsWith('【圖')),
+      tables: doc.querySelectorAll('table').length,
+      text: doc.body.textContent!,
+      classes: doc.querySelectorAll('[class],[data-eid]').length,
+    };
   });
   expect(got.title).toBe('咖啡手沖課程預約');
+  // Confluence drops a pasted page's pictures: none goes along, each has its marked place instead.
+  expect(got.imgs).toBe(0);
   // Flow, sequence, ER and the document's own diagram.
-  expect(got.sizes).toEqual([true, true, true, true]);
+  expect(got.marks).toEqual([expect.stringMatching(/^【圖 1 · 流程 · user-booking：在這裡插入 HTML macro，貼上它的碼，高度設 \d+ px】$/), expect.stringContaining('圖 2 · Sequence'), expect.stringContaining('圖 3 · ER'), expect.stringMatching(/^【圖 4：/)]);
   expect(got.tables).toBeGreaterThan(0);
   expect(got.text).toContain('POST /bookings');
-  // ER also as a table of the fields of each table, keys and where a foreign key points.
   expect(got.text).toMatch(/starts_at\s*timestamp/);
   expect(got.text).toMatch(/class_id\s*int\s*FK → classes\.id/);
   // One that cannot be drawn stays as its source; nothing of Specfit's own markup goes along.
   expect(got.text).toContain('not a diagram');
   expect(got.classes).toBe(0);
+
+  // Each diagram's HTML: one SVG with nothing outside it, small, and it draws.
+  const codes = page.locator('[data-code]');
+  await expect(codes).toHaveCount(4);
+  for (let i = 0; i < 4; i++) {
+    await codes.nth(i).click();
+    await expect(codes.nth(i)).toHaveText('已複製 ✓');
+    const code = await page.evaluate(async () => (await (await (await navigator.clipboard.read())[0]!.getType('text/plain')).text()));
+    expect(code).toMatch(/^<div style="overflow:hidden"><svg [^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    expect(code.replace(/xmlns(:\w+)?="[^"]*"/g, '')).not.toMatch(/https?:|<image|<script|<foreignObject|class="|data-eid/);
+    expect(code.length).toBeLessThan(100_000);
+    const size = await page.evaluate(async c => {
+      const svg = new DOMParser().parseFromString(c, 'text/html').querySelector('svg')!;
+      const img = new Image();
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+      await img.decode();
+      return { w: img.naturalWidth, h: img.naturalHeight, texts: svg.querySelectorAll('text').length };
+    }, code);
+    expect(size.w).toBeGreaterThan(100);
+    expect(size.w).toBeLessThanOrEqual(760);
+    expect(size.texts).toBeGreaterThan(0);
+    // The height the page asks for the macro: the picture's own, and the frame's margin.
+    const asked = Number(/高度 (\d+) px/.exec((await page.locator('.cf-pic').nth(i).textContent())!)![1]);
+    expect(asked - size.h).toBe(32);
+  }
+  // The preview shows each diagram where its mark is.
+  await expect(page.frameLocator('#cfPage').locator('svg')).toHaveCount(4);
 
   await page.locator('[data-pic]').first().click();
   await expect(page.locator('[data-pic]').first()).toHaveText('已複製 ✓');

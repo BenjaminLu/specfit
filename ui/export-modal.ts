@@ -142,7 +142,7 @@ async function renderConfluence(x: Entry): Promise<void> {
   const here = () => exportOpen() && UI.exportSel === x.id && mv.isConnected;
   const close = T('Close (Esc)', '關閉（Esc）');
   mv.innerHTML = `<div class="mhead"><span class="fn">${esc(x.fn)}</span><span class="muted small">${esc(x.d)}</span><span class="sp"></span><button class="btn primary" id="copyPage" disabled>${esc(T('Copy the page', '複製整頁'))}</button><button class="mclose" id="mClose" aria-label="${esc(close)}" title="${esc(close)}">✕</button></div><div class="mbody"><p class="cf-how">${esc(
-    T('Copy, then paste into a Confluence page you are editing. Nothing is sent from here.', '複製後，貼到 Confluence 的編輯頁就好。這裡不會送出任何東西。'),
+    T('1. Copy the page and paste it into a Confluence page you are editing. 2. Where it says [Picture N], insert an HTML macro, paste that picture\'s HTML and set the height it says. Nothing is sent from here.', '1. 複製整頁，貼到 Confluence 的編輯頁。2. 在每個「【圖 N】」的位置插入 HTML macro，貼上那張圖的 HTML，高度照標示設定。這裡不會送出任何東西。'),
   )}</p><div class="cf-pics" id="cfPics"></div><iframe class="cf-page" id="cfPage" sandbox="" title="${esc(T('Preview', '預覽'))}"></iframe></div>`;
   $('#mClose').onclick = closeExport;
   const data = S.data!;
@@ -156,7 +156,10 @@ async function renderConfluence(x: Entry): Promise<void> {
     return;
   }
   if (!here() || !$('#cfPage')) return;
-  $<HTMLIFrameElement>('#cfPage').srcdoc = `<!doctype html><meta charset="utf-8"><style>body{font:14px/1.6 -apple-system,sans-serif;margin:16px;color:#172b4d;background:#fff}img{max-width:100%;height:auto}pre{background:#f4f5f7;padding:10px;overflow:auto}table{margin:8px 0}</style>${got.html}`;
+  // As it will read once each picture's HTML is in its macro.
+  let shown = got.html;
+  got.pictures.forEach((p, i) => (shown = shown.replace(new RegExp(`<p><strong>[^<]*${i + 1}[^<]*</strong></p>`), () => p.code)));
+  $<HTMLIFrameElement>('#cfPage').srcdoc = `<!doctype html><meta charset="utf-8"><style>body{font:14px/1.6 -apple-system,sans-serif;margin:16px;color:#172b4d;background:#fff}img{max-width:100%;height:auto}pre{background:#f4f5f7;padding:10px;overflow:auto}table{margin:8px 0}</style>${shown}`;
   const done = (b: HTMLElement, ok: boolean) => {
     if (!ok) return toast(T('The browser refused to copy', '瀏覽器不讓複製'));
     const was = b.textContent;
@@ -170,7 +173,13 @@ async function renderConfluence(x: Entry): Promise<void> {
     done(all, await copyRich({ 'text/html': new Blob([got.html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) }));
   };
   if (!got.pictures.length) return;
-  $('#cfPics').innerHTML = `<span class="muted small">${esc(T('A picture did not come along? Copy it alone:', '有圖沒貼過去？單獨複製：'))}</span>${got.pictures.map((p, i) => `<button class="btn sm" data-pic="${i}">${esc(p.name)}</button>`).join('')}`;
+  $('#cfPics').innerHTML = got.pictures
+    .map(
+      (p, i) =>
+        `<div class="cf-pic"><span class="cf-pic-name">${esc(p.name)} <span class="muted">· ${esc(Tf('{h} px high', '高度 {h} px', { h: p.height }))}</span></span><button class="btn sm primary" data-code="${i}" title="${esc(T('For an HTML macro', '給 HTML macro 用'))}">${esc(T('Copy HTML', '複製 HTML'))}</button><button class="btn sm" data-pic="${i}" title="${esc(T('As a picture, if the page has no HTML macro', '當成圖片：頁面沒有 HTML macro 時用'))}">PNG</button></div>`,
+    )
+    .join('');
+  $$('#cfPics [data-code]').forEach(b => (b.onclick = async () => done(b, await copyRich({ 'text/plain': new Blob([got.pictures[Number(b.dataset.code)]!.code], { type: 'text/plain' }) }))));
   $$('#cfPics [data-pic]').forEach(b => (b.onclick = async () => done(b, await copyRich({ 'image/png': got.pictures[Number(b.dataset.pic)]!.blob }))));
 }
 

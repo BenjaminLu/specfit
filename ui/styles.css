@@ -570,7 +570,10 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .exptext{flex:1;min-height:240px;width:100%;margin:0;font:12px/1.65 var(--mono);white-space:pre-wrap;word-break:break-word;color:var(--fg);background:transparent;border:1px solid transparent;border-radius:10px;padding:4px;resize:none;outline:none}
 .exptext.sel{border-color:var(--accent-line);background:var(--accent-bg)}
 .cf-how{margin:0;font-size:13px;color:var(--fg-2)}
-.cf-pics{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cf-pics{display:flex;flex-direction:column;gap:4px}
+.cf-pics:empty{display:none}
+.cf-pic{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px}
+.cf-pic-name{flex:1 1 160px;min-width:0;color:var(--fg-2);overflow-wrap:anywhere}
 .cf-page{flex:1;min-height:240px;width:100%;border:1px solid var(--line);border-radius:10px;background:#fff}
 .copy-hint{font-size:12.5px;color:var(--accent-text);background:var(--accent-bg);border-radius:10px;padding:7px 10px;animation:popup .16s both}
 .toggle{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;user-select:none}
