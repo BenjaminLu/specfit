@@ -32,13 +32,12 @@ export function renderErBlock(rc: RC, b: ErdBlock): string {
         reg(feid, 'er', `${tb.id}.${f.name}`);
         const ry = y + HDR + i * ROW;
         rows[tb.id]![f.name] = ry + ROW / 2;
-        const type = f.enumValues ? f.enumValues.join('|') : f.type;
         const bad = rc.issues.get(feid)?.[0];
-        s += `<g ${attrs(rc, feid, 'field')}><title>${esc(`${tb.id}.${f.name}`)} ${esc(f.enumValues ? `enum(${f.enumValues.join(', ')})` : f.type)}${f.fk ? ` → ${esc(f.fk)}` : ''}${f.default !== undefined ? ` = ${esc(f.default)}` : ''}${bad ? `\n${esc(msg(bad.message))}` : ''}</title>`;
+        s += `<g ${attrs(rc, feid, 'field')}><title>${esc(`${tb.id}.${f.name}`)} ${esc(f.enumValues ? `${f.type}: enum(${f.enumValues.join(', ')})` : f.type)}${f.fk ? ` → ${esc(f.fk)}` : ''}${f.default !== undefined ? ` = ${esc(f.default)}` : ''}${bad ? `\n${esc(msg(bad.message))}` : ''}</title>`;
         s += `<rect class="frow" x="${x + 1}" y="${ry + 1}" width="${w - 2}" height="${ROW - 2}" rx="6"/>`;
         if (f.pk || f.fk) s += `<text class="key" x="${x + 14}" y="${ry + 19}">${f.pk ? 'PK' : 'FK'}</text>`;
         s += `<text class="fname" x="${x + 40}" y="${ry + 19}">${esc(f.name)}</text>`;
-        s += `<text class="ftype" x="${x + w - 14}" y="${ry + 19}" text-anchor="end">${esc(type)}</text></g>`;
+        s += `<text class="ftype" x="${x + w - 14}" y="${ry + 19}" text-anchor="end">${esc(f.type)}</text></g>`;
       });
       return `${s}</g>`;
     })

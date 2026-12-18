@@ -563,7 +563,8 @@ function zoomBy(f: number, anchor?: { x: number; y: number }): void {
   if (!canZoom(v)) return;
   const fit = fitScale(v);
   const z = clampZoom(v, (UI.zoom[v] || fit) * f);
-  setZoom(Math.abs(z - fit) < 0.03 ? null : z, anchor);
+  // Back near Fit snaps to it; from Fit, a pinch's small steps add up instead of snapping back each time.
+  setZoom(UI.zoom[v] && Math.abs(z - fit) < 0.03 ? null : z, anchor);
 }
 
 const zoomFit = () => setZoom(null);

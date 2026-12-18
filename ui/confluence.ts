@@ -2,7 +2,7 @@
 // diagram as a picture, the API as tables. Made in the browser, because only a browser can
 // draw the pictures; it is copied, never sent, so no login or token is involved.
 
-import { isBlock, type ApiBlock, type Block, type DesignDoc, type JsonSchema } from '../src/model.ts';
+import { isBlock, type ApiBlock, type Block, type DesignDoc, type ErdBlock, type JsonSchema } from '../src/model.ts';
 import { sampleJson } from '../src/sample.ts';
 import { T } from './i18n.ts';
 import { blockHTML, codeHTML, inlineHTML } from './markdown.ts';
@@ -26,8 +26,10 @@ export interface ConfluencePage {
 const STYLES = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'paint-order', 'font-size', 'font-weight', 'letter-spacing', 'text-transform', 'display'];
 const SANS = '-apple-system, "PingFang TC", "Microsoft JhengHei", "Segoe UI", sans-serif';
 const MONO = 'ui-monospace, Menlo, Consolas, monospace';
-/** Twice the size, for sharp text, unless that would be more than a browser or a page takes. */
-const scaleFor = (w: number, h: number) => Math.min(2, 8000 / Math.max(w, h), Math.sqrt(24e6 / (w * h)));
+/** The widest a picture is shown on a page. */
+const SHOWN = 760;
+/** Twice the width it is shown at, for sharp text, and no more: a paste of a large page of pictures is cut off. */
+const scaleFor = (w: number, h: number) => Math.min((2 * Math.min(w, SHOWN)) / w, 8000 / h, Math.sqrt(24e6 / (w * h)));
 
 interface Shot {
   blob: Blob;
@@ -50,7 +52,7 @@ async function png(svg: SVGSVGElement, w: number, h: number): Promise<Shot> {
   g.fillStyle = '#fff';
   g.fillRect(0, 0, c.width, c.height);
   g.drawImage(img, 0, 0, c.width, c.height);
-  return new Promise((ok, no) => c.toBlob(b => (b ? ok({ blob: b, width: Math.round(Math.min(w, 760)) }) : no(new Error('the picture is too large'))), 'image/png'));
+  return new Promise((ok, no) => c.toBlob(b => (b ? ok({ blob: b, width: Math.round(Math.min(w, SHOWN)) }) : no(new Error('the picture is too large'))), 'image/png'));
 }
 
 /** Draws Specfit's own diagrams in the light theme, whatever the page is in: a frame with the same styles. */
@@ -101,6 +103,22 @@ function apiHTML(b: ApiBlock, doc: DesignDoc): string {
       s += json(o.bodySchema);
       if (o.responses.length) s += table([T('Response', '回應'), T('Description', '說明')], o.responses.map(r => [code(String(r.code)), esc(r.desc) + json(r.schema, r.example)]));
       return s;
+    })
+    .join('');
+}
+
+/** Each table's fields as a table, under the picture: what a picture of a wide diagram is too small to show. */
+function erHTML(b: ErdBlock): string {
+  const code = (s: string) => `<code>${esc(s)}</code>`;
+  return b.tables
+    .map(t => {
+      const rows = t.fields.map(f => [
+        code(f.name),
+        code(f.type) + (f.enumValues?.length ? `<br>${f.enumValues.map(code).join(' ')}` : ''),
+        [f.pk ? 'PK' : '', f.fk ? `FK → ${code(f.fk)}` : ''].filter(Boolean).join('<br>'),
+        f.default !== undefined ? code(f.default) : '',
+      ]);
+      return `<h4>${code(t.id)}</h4>${table([T('Field', '欄位'), T('Type', '型別'), T('Key', '鍵'), T('Default', '預設值')], rows)}`;
     })
     .join('');
 }
@@ -187,7 +205,10 @@ export async function confluencePage(d: DocView): Promise<ConfluencePage> {
       add(`<h3>${esc(name)}</h3>`);
       if (n.error) add(`<pre><code>${esc(n.raw)}</code></pre>`);
       else if (n.kind === 'openapi') add(apiHTML(n, d.doc));
-      else await picture(`${name} · ${n.id}`, await shoot(draw(n)));
+      else {
+        await picture(`${name} · ${n.id}`, await shoot(draw(n)));
+        if (n.kind === 'erd') add(erHTML(n));
+      }
     }
   });
   plain(root);

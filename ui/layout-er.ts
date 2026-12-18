@@ -15,8 +15,8 @@ const GAP_Y = 70;
 const MARGIN = 40;
 
 export function tableWidth(t: ErdTable): number {
-  const type = (f: ErdTable['fields'][number]) => (f.enumValues ? f.enumValues.join('|') : f.type);
-  const fields = t.fields.map(f => 40 + tw(f.name, 12.5, true) + 24 + tw(type(f), 11.5, true) + 14);
+  // A named enum shows its name; its values are in the row's tooltip, so one long enum does not widen the table.
+  const fields = t.fields.map(f => 40 + tw(f.name, 12.5, true) + 24 + tw(f.type, 11.5, true) + 14);
   return Math.ceil(Math.max(220, 16 + tw(t.id, 14, true) + 60 + 40, ...fields));
 }
 

@@ -86,6 +86,21 @@ test('the wheel zooms Document where the pointer is', async ({ page, app }) => {
   expect(Math.abs((await p.boundingBox())!.y - a.y)).toBeLessThan(12);
 });
 
+test('a pinch on a trackpad, many small wheel steps, zooms a diagram in from Fit', async ({ page, app }) => {
+  await open(page, app, 'er');
+  await expect(page.locator('.pane.show svg.diagram:not(.ghost-svg)').first()).toBeVisible();
+  await expect(label(page)).toHaveText(/^適合/);
+  const width = () => page.locator('.pane.show svg.diagram:not(.ghost-svg)').first().evaluate(e => e.getBoundingClientRect().width);
+  const before = await width();
+  const box = (await page.locator('#panes').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 200);
+  await page.keyboard.down('Control');
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, -2);
+  await page.keyboard.up('Control');
+  await expect(label(page)).not.toHaveText(/^適合/);
+  expect(await width()).toBeGreaterThan(before * 1.1);
+});
+
 test('each view keeps its own zoom, also after a reload', async ({ page, app }) => {
   await open(page, app, 'prose');
   await page.keyboard.press('+');

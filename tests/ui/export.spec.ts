@@ -78,7 +78,8 @@ test('the page for Confluence is copied as rich text, with every diagram as a pi
       const img = new Image();
       img.src = i.src;
       await img.decode();
-      sizes.push(img.naturalWidth > 100 && img.naturalHeight > 50);
+      // Drawn at twice the width it is shown at, never larger: a big page of pictures is what a paste cuts off.
+      sizes.push(img.naturalWidth > 100 && img.naturalHeight > 50 && img.naturalWidth <= 2 * Number(i.getAttribute('width')) + 1);
     }
     return { title: doc.querySelector('h1')?.textContent, sizes, tables: doc.querySelectorAll('table').length, text: doc.body.textContent!, classes: doc.querySelectorAll('[class],[data-eid]').length };
   });
@@ -87,6 +88,9 @@ test('the page for Confluence is copied as rich text, with every diagram as a pi
   expect(got.sizes).toEqual([true, true, true, true]);
   expect(got.tables).toBeGreaterThan(0);
   expect(got.text).toContain('POST /bookings');
+  // ER also as a table of the fields of each table, keys and where a foreign key points.
+  expect(got.text).toMatch(/starts_at\s*timestamp/);
+  expect(got.text).toMatch(/class_id\s*int\s*FK → classes\.id/);
   // One that cannot be drawn stays as its source; nothing of Specfit's own markup goes along.
   expect(got.text).toContain('not a diagram');
   expect(got.classes).toBe(0);
