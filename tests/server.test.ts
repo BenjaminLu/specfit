@@ -302,7 +302,11 @@ describe('server', () => {
     const html = await r.text();
     expect(html).toContain('Specfit');
     // the bundled page: ui/main.ts inlined, with the styles
-    expect(html).toContain('<div id="app"></div><script type="module">');
+    expect(html).toMatch(/<div id="app"><\/div><script type="module" nonce="([^"]+)">/);
+    // The one inline script runs by its nonce, which changes with every page.
+    const nonce = /nonce="([^"]+)"/.exec(html)![1]!;
+    expect(r.headers.get('content-security-policy')).toContain(`script-src 'self' 'nonce-${nonce}'`);
+    expect((await (await fetch(at('/'))).text()).includes(nonce)).toBe(false);
     expect(html).toContain('--bg:#fbfaf7');
     expect(html).not.toMatch(/<\/script>[\s\S]*<\/script>/);
   });

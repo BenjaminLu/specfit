@@ -57,7 +57,7 @@
 // one round, 202 at once: `review:start`, `review:line`, `review:preview`, then `review:done`
 // (with how many "to confirm" comments it added) or `review:error`, and `refs:changed`.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
@@ -148,6 +148,31 @@ export function uiScript(entry = 'main.ts'): Promise<string> {
 
 /** The stylesheet every page shares. */
 export const uiStyles = () => Bun.file(join(UI_DIR, 'styles.css')).text();
+
+/**
+ * The headers of a page Specfit serves, with its Content-Security-Policy: the one inline module script
+ * runs by its nonce, and nothing else does that is not from this server. Styles may be inline (the
+ * page's own sheet, Mermaid's SVG). Pictures may be data: and blob: URLs (diagrams drawn for export).
+ * `nonce`: the script tag's.
+ */
+export function pageHeaders(nonce: string, status = 200): ResponseInit {
+  const csp = [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}'`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+  return { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': csp } };
+}
+
+/** A fresh nonce for one page's script tag. */
+export const pageNonce = () => randomBytes(16).toString('base64');
 
 /** HTML-safe text for a page's `<title>` or attribute. */
 export const escHtml = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -1390,12 +1415,13 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   const page = async () => {
     const [js, css] = await Promise.all([uiScript(), uiStyles()]);
     const esc = escHtml;
+    const nonce = pageNonce();
     return new Response(
       `<!doctype html>\n<html lang="${esc(config().lang)}"><head><meta charset="utf-8">` +
         `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` +
         `<title>Specfit · ${esc(opts.name)}</title><style>${css}</style></head>` +
-        `<body><div id="app"></div><script type="module">${js}</script></body></html>\n`,
-      { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
+        `<body><div id="app"></div><script type="module" nonce="${nonce}">${js}</script></body></html>\n`,
+      pageHeaders(nonce),
     );
   };
 

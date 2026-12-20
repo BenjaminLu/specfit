@@ -55,7 +55,7 @@ import { DENY, linkedFiles, MAX_REPO_BYTES, MAX_REPO_FILE, MAX_REPO_FILES, repoR
 import { budgetLeft, FILES_BUDGET, FILES_SENTENCE, leftNames, taskFiles } from './files.ts';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
-import { parseDoc, serializeDoc } from './parse/doc.ts';
+import { FENCE_RE, parseDoc, SAFE_ID, serializeDoc } from './parse/doc.ts';
 import { liveHolder, SERVER_LOCK, takeRoundLock } from './round-lock.ts';
 import { DesignStore, recordWrite } from './store.ts';
 
@@ -244,6 +244,52 @@ export function toMarkdown(filename: string, bytes: Uint8Array): string {
   return md;
 }
 
+/** An `@id` line with an id that is not a safe id (see SAFE_ID). */
+const UNSAFE_ID_LINE = /^<!-- @id (?![A-Za-z0-9_.:-]+ -->)\S+ -->[ \t]*$/;
+
+/**
+ * design.md from a page exported from Specfit, made safe to write as it is: whoever made the page may
+ * have planted more than the export holds. Markers are made inert (an export carries none), a block id
+ * that is not a safe id gets one, an `@id` line with an unsafe id is dropped (the paragraph gets a new
+ * id), and the text is held to the working-copy cap like a converted document.
+ */
+export function asIsMarkdown(filename: string, given: string): string {
+  // The lines, which of them open a fence (with the id it names, if any), and which are inside one.
+  const lines = inertMarkers(given).split(/(?<=\n)/);
+  const opens = new Map<number, string | undefined>();
+  const fenced = new Set<number>();
+  let mark: string | null = null;
+  lines.forEach((line, i) => {
+    const b = line.replace(/\r?\n$/, '').trimEnd();
+    if (mark) {
+      fenced.add(i);
+      if (b.length >= mark.length && b[0] === mark[0] && /^(`+|~+)$/.test(b)) mark = null;
+      return;
+    }
+    const open = FENCE_RE.exec(b);
+    if (!open) return;
+    mark = open[1]!;
+    opens.set(i, /(?:^|\s)id=(\S+)/.exec(open[2]!)?.[1]);
+  });
+  const taken = new Set([...opens.values()].filter((id): id is string => !!id && SAFE_ID.test(id)));
+  const out: string[] = [];
+  lines.forEach((line, i) => {
+    const id = opens.get(i);
+    if (id && !SAFE_ID.test(id)) {
+      const base = id.replace(/[^A-Za-z0-9_.:-]+/g, '-').replace(/^-+|-+$/g, '') || 'block';
+      let safe = base;
+      for (let n = 2; taken.has(safe); n++) safe = `${base}-${n}`;
+      taken.add(safe);
+      out.push(line.replace(`id=${id}`, `id=${safe}`));
+    } else if (!fenced.has(i) && !opens.has(i) && UNSAFE_ID_LINE.test(line.replace(/\r?\n$/, ''))) {
+      // An @id line whose id is not a safe one: dropped, and the paragraph gets a new id.
+    } else out.push(line);
+  });
+  const md = out.join('');
+  if (Buffer.byteLength(md) > MAX_WORKING_BYTES) throw new ImportError(`${basename(filename)} holds a design.md longer than ${MAX_WORKING_BYTES / 1024} KB`, 'tooLarge');
+  return md;
+}
+
 // ---------- names ----------
 
 /**
@@ -409,7 +455,7 @@ export function prepareImport(
     md?: string;
   },
 ): Prepared {
-  const md = opts.md ?? toMarkdown(input.filename, input.bytes);
+  const md = opts.md !== undefined ? asIsMarkdown(input.filename, opts.md) : toMarkdown(input.filename, input.bytes);
   const given = opts.name?.normalize('NFC');
   if (given !== undefined && !isDesignName(given)) throw new ImportError(`"${given}" is not a design name: use letters, digits, "-", "_" and ".", not starting with "."`, 'name');
   const name = given ?? nameFor(opts.home, md, input.filename);

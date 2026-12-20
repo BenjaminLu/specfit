@@ -31,7 +31,7 @@ Leave the References section as it is: everything from `<!-- specfit:references 
 
 ## The four blocks
 
-Add one block of each kind, each with a short id that is unique in the file:
+Add one block of each kind, each with a short id that is unique in the file, made of letters, digits and `-` `_` `.` only:
 
 - ```` ```flow id=<id> ````: a Mermaid flowchart of what the user does. Only this subset: a `flowchart LR` header;
   nodes `id([start or end])`, `id[step]`, `id{{decision}}`; edges `a --> b`, `a -.-> b`, `a -->|label| b`;

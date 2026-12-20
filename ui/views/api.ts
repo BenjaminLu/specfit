@@ -74,7 +74,7 @@ function authHTML(rc: RC, b: ApiBlock, sig: ApiSignature, first: boolean): strin
   const eid = `openapi:${b.id}#security:${sig.scheme}`;
   reg(eid, 'api', T('Auth and signature', '認證與簽章'));
   const col = UI.collapsed.has(`auth:${b.id}`) ? ' collapsed' : '';
-  const sid = first ? '' : `-${b.id}`;
+  const sid = first ? '' : `-${esc(b.id)}`;
   const parts = sig.stringToSign
     .map(p => `<li><code>${esc(p)}</code> — ${esc(PART[p]?.() ?? Tf("the {p} header's value", '{p} header 的值', { p }))}</li>`)
     .join('');

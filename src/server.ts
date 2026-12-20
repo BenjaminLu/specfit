@@ -19,7 +19,7 @@ import { basename, dirname, join } from 'node:path';
 import type { Server as BunServer } from 'bun';
 import { writtenLang } from './agent.ts';
 import { createDesign, DesignExistsError, listDesigns, trashDesign, TrashError } from './designs.ts';
-import { escHtml, fail, FONT_PATH, fontFile, IMPORT_STATUS, importForm, importFormInput, MERMAID_PATH, mermaidFile, startDesign, STOP_WAIT_MS, uiScript, uiStyles, within, type DesignApp } from './design-app.ts';
+import { escHtml, fail, FONT_PATH, fontFile, IMPORT_STATUS, pageHeaders, pageNonce, importForm, importFormInput, MERMAID_PATH, mermaidFile, startDesign, STOP_WAIT_MS, uiScript, uiStyles, within, type DesignApp } from './design-app.ts';
 import type { OpenChatSession } from './chat-session.ts';
 import type { Pages } from './upstream.ts';
 import type { DiscussAgent } from './discuss/controller.ts';
@@ -153,26 +153,28 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
   const homeLang = () => writtenLang(join(opts.home, '-')); // the folder `-` is not there: only <home>/specfit.json is read
   const homePage = async () => {
     const [js, css] = await Promise.all([uiScript('home.ts'), uiStyles()]);
+    const nonce = pageNonce();
     return new Response(
       `<!doctype html>\n<html lang="${escHtml(homeLang() ?? 'en')}"><head><meta charset="utf-8">` +
         `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` +
         `<title>Specfit</title><style>${css}</style></head>` +
-        `<body class="home"><div id="home"></div><script type="module">${js}</script></body></html>\n`,
-      { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
+        `<body class="home"><div id="home"></div><script type="module" nonce="${nonce}">${js}</script></body></html>\n`,
+      pageHeaders(nonce),
     );
   };
 
   /** The page of a design another Specfit has open (ui/busy.ts), said in plain words without the script too. */
   const busyPage = async (e: DesignOpenError) => {
     const [js, css] = await Promise.all([uiScript('busy.ts'), uiStyles()]);
+    const nonce = pageNonce();
     const data = { name: e.design, url: e.holder.url ?? '', pid: String(e.holder.pid), lock: tildePath(join(e.dir, SERVER_LOCK)), written: writtenLang(e.dir) ?? '' };
     const attrs = Object.entries(data).map(([k, v]) => ` data-${k}="${escHtml(v)}"`).join('');
     return new Response(
       `<!doctype html>\n<html lang="en"><head><meta charset="utf-8">` +
         `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` +
         `<title>Specfit · ${escHtml(e.design)}</title><style>${css}</style></head>` +
-        `<body class="home"><div id="home" class="busy"${attrs}>${escHtml(e.message)}</div><script type="module">${js}</script></body></html>\n`,
-      { status: 409, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
+        `<body class="home"><div id="home" class="busy"${attrs}>${escHtml(e.message)}</div><script type="module" nonce="${nonce}">${js}</script></body></html>\n`,
+      pageHeaders(nonce, 409),
     );
   };
 

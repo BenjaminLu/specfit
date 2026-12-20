@@ -15,7 +15,12 @@ type BlockKind = (typeof BLOCK_KINDS)[number];
 
 export const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
 const HEADING_RE = /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
-const ID_LINE_RE = /^<!-- @id (\S+) -->[ \t]*$/;
+/**
+ * What an id may hold: block, prose and marker ids reach the page's HTML attributes and selectors, so
+ * anything else (a quote, `<`, `>`) is never taken as an id. A block with another id is an error block.
+ */
+export const SAFE_ID = /^[A-Za-z0-9_.:-]+$/;
+const ID_LINE_RE = /^<!-- @id ([A-Za-z0-9_.:-]+) -->[ \t]*$/;
 const MARKER_RE = /^<!-- @sf-(comment|question)[\s-]/;
 const STATUSES: readonly CommentStatus[] = ['open', 'applying', 'applied'];
 
@@ -44,6 +49,23 @@ function parseBlock(kind: BlockKind, id: string, raw: string): Block {
       case 'openapi':
         return { kind, id, raw, ops: [], error };
     }
+  }
+}
+
+const safeOrEmpty = (id: string) => id === '' || SAFE_ID.test(id);
+
+/** A block whose id is not a safe id: nothing in it is read, and it shows as a block that does not parse. */
+function badIdBlock(kind: BlockKind, id: string, raw: string): Block {
+  const error = { line: 1, message: 'the block id may hold only letters, digits and - _ . :' };
+  switch (kind) {
+    case 'flow':
+      return { kind, id, raw, nodes: [], edges: [], error };
+    case 'sequence':
+      return { kind, id, raw, actors: [], items: [], error };
+    case 'erd':
+      return { kind, id, raw, tables: [], rels: [], error };
+    case 'openapi':
+      return { kind, id, raw, ops: [], error };
   }
 }
 
@@ -143,7 +165,7 @@ export function parseDoc(md: string): DesignDoc {
       if (kind && (BLOCK_KINDS as readonly string[]).includes(kind) && id) {
         text += line;
         const raw = lines.slice(i + 1, j).join('');
-        const node = parseBlock(kind as BlockKind, id, raw);
+        const node = SAFE_ID.test(id) ? parseBlock(kind as BlockKind, id, raw) : badIdBlock(kind as BlockKind, id, raw);
         if (j >= lines.length) node.error = { line: Math.max(1, raw.split('\n').length), message: 'Unclosed ``` fence' };
         push({ type: 'node', node });
       } else {
@@ -163,6 +185,14 @@ export function parseDoc(md: string): DesignDoc {
         const end = close + closeTag.length;
         const raw = md.slice(starts[i], end);
         const parsed = parseMarker(kind, raw);
+        // A marker whose id could not be one stays text, as an unknown comment does.
+        if (!safeOrEmpty(parsed.id) || (kind === 'question' && !safeOrEmpty((parsed as Question).for))) {
+          let j = i;
+          while (j + 1 < lines.length && starts[j + 1]! <= end) j++;
+          text += md.slice(starts[i], starts[j]! + lines[j]!.length);
+          i = j + 1;
+          continue;
+        }
         push(kind === 'comment' ? { type: 'comment', comment: parsed as Comment } : { type: 'question', question: parsed as Question });
         let j = i;
         while (j + 1 < lines.length && starts[j + 1]! <= end) j++;

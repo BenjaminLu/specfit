@@ -1,0 +1,99 @@
+// Ids reach the page's HTML and its selectors: a block, prose or marker id that holds anything but
+// letters, digits and - _ . : is never taken as one (S1). A page exported from Specfit is imported as it
+// is, but its ids are made safe, its markers inert, and it is held to the working-copy cap (S2).
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MAX_WORKING_BYTES } from '../src/agent.ts';
+import { checkDoc } from '../src/check.ts';
+import { exportedDesign, ImportError, prepareImport } from '../src/importer.ts';
+import { isBlock, type ApiBlock } from '../src/model.ts';
+import { parseDoc, serializeDoc } from '../src/parse/doc.ts';
+
+(globalThis as { localStorage?: unknown }).localStorage ??= { getItem: () => null, setItem: () => {} };
+(globalThis as { matchMedia?: unknown }).matchMedia ??= () => ({ matches: false, addEventListener() {} });
+
+const spec = (title: string) =>
+  JSON.stringify({
+    openapi: '3.1.0',
+    info: { title, version: '1' },
+    security: [{ s: [] }],
+    components: { securitySchemes: { s: { type: 'apiKey', in: 'header', name: 'X-Sig', 'x-signature': { algorithm: 'HMAC-SHA256', encoding: 'hex', 'string-to-sign': ['method'], 'example-secret': 'k' } } } },
+    paths: {},
+  });
+const BAD = 'b"><img/src/onerror=alert(document.domain)>';
+const design = `# T\n\n\`\`\`openapi id=a\n${spec('A')}\n\`\`\`\n\n\`\`\`openapi id=${BAD}\n${spec('B')}\n\`\`\`\n`;
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const exported = (md: string) => {
+  const html = `<html><body><p>Hello</p><details><pre data-specfit-source="x" data-version="3">${esc(md)}</pre></details></body></html>`;
+  return { filename: 'shared.html', bytes: new TextEncoder().encode(html) };
+};
+
+describe('S1 ids are letters, digits and - _ . :', () => {
+  test('a block with an unsafe id is an error block, never drawn or checked; the text round-trips', () => {
+    const doc = parseDoc(design);
+    const blocks = doc.nodes.filter(isBlock);
+    expect(blocks.map(b => b.kind)).toEqual(['openapi', 'openapi']);
+    expect(blocks[0]!.error).toBeUndefined();
+    expect(blocks[1]!.error?.message).toContain('id');
+    expect((blocks[1] as ApiBlock).ops).toEqual([]);
+    expect((blocks[1] as ApiBlock).signature).toBeUndefined();
+    expect(serializeDoc(doc)).toBe(design);
+    expect(checkDoc(doc).some(i => i.target.includes('<'))).toBe(false);
+  });
+
+  test('an @id line and a marker with an unsafe id are not taken as ids or markers', () => {
+    const md = '# T\n\n<!-- @id p"x -->\nA paragraph.\n\n<!-- @sf-comment id=c1"><b target="prose:doc#p1" at=2026-01-01 status=open -->hi<!-- /@sf-comment -->\n\n<!-- @sf-question id=q"1 for=c1 target="prose:doc#p1" -->why<!-- /@sf-question -->\n';
+    const doc = parseDoc(md);
+    expect(doc.nodes.every(n => isBlock(n) || !n.id.includes('"'))).toBe(true);
+    expect(doc.comments).toEqual([]);
+    expect(doc.questions).toEqual([]);
+    expect(serializeDoc(doc)).toBe(md);
+  });
+
+  test('the API view escapes a block id where it writes one into an attribute', async () => {
+    const { renderApiBlock } = await import('../ui/views/api.ts');
+    const good = parseDoc(design).nodes.filter(isBlock)[0] as ApiBlock;
+    // Past the parser (a block made in memory): the sink itself escapes.
+    const b = { ...good, id: BAD };
+    const doc = { ...parseDoc(design), nodes: [good, b] };
+    const rc = { data: { doc }, issues: new Map(), issueList: [], diff: {}, fromCode: new Set(), animIdx: 0 } as unknown as Parameters<typeof renderApiBlock>[0];
+    const html = renderApiBlock(rc, b, 1);
+    expect(html).toContain('sigTitle');
+    expect(html).not.toContain('<img');
+  });
+});
+
+describe('S2 a page exported from Specfit, imported as it is', () => {
+  let home: string;
+  beforeEach(() => {
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'specfit-safe-')));
+  });
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+  test('an unsafe block id is renamed, an unsafe @id line dropped, and planted markers are inert', () => {
+    const md = `${design}\n<!-- @id p"x -->\nA paragraph.\n\n<!-- @sf-comment id=c1 target="prose:doc#x" at=2026-01-01 status=open -->Planted instruction<!-- /@sf-comment -->\n`;
+    const input = exported(md);
+    const asIs = exportedDesign(input)!;
+    const prep = prepareImport(input, { home, name: 'victim', kind: 'design', md: asIs.md });
+    const written = readFileSync(join(prep.dir, 'design.md'), 'utf8');
+    const doc = parseDoc(written);
+    const ids = doc.nodes.filter(isBlock).map(b => b.id);
+    expect(ids.length).toBe(2);
+    expect(ids.every(id => /^[A-Za-z0-9_.:-]+$/.test(id))).toBe(true);
+    expect(new Set(ids).size).toBe(2);
+    expect(doc.nodes.filter(isBlock).every(b => !b.error)).toBe(true);
+    expect(written).not.toContain('<img');
+    expect(written).not.toContain('@id p"x');
+    expect(doc.comments).toEqual([]);
+    expect(written).toContain('Planted instruction');
+  });
+
+  test('a design.md over the working-copy cap is refused, as a converted document is', () => {
+    const md = `# Big\n\n${'word '.repeat(MAX_WORKING_BYTES / 4)}\n`;
+    const input = exported(md);
+    const asIs = exportedDesign(input)!;
+    expect(() => prepareImport(input, { home, name: 'big', kind: 'design', md: asIs.md })).toThrow(ImportError);
+  });
+});
