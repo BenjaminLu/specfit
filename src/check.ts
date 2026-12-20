@@ -41,6 +41,20 @@ function apiUses(doc: DesignDoc): ApiUse[] {
   return out;
 }
 
+/** The names in a path's `{name}`s, as /\{([^}]+)\}/g finds them, in one pass. */
+export function pathParams(path: string): string[] {
+  const out: string[] = [];
+  for (let i = path.indexOf('{'); i >= 0; ) {
+    const j = path.indexOf('}', i + 1);
+    if (j < 0) break;
+    if (j > i + 1) {
+      out.push(path.slice(i + 1, j));
+      i = path.indexOf('{', j + 1);
+    } else i = path.indexOf('{', i + 1);
+  }
+  return out;
+}
+
 export function checkDoc(doc: DesignDoc): Issue[] {
   const issues: Issue[] = [];
   const ok = blocks(doc);
@@ -134,8 +148,7 @@ export function checkDoc(doc: DesignDoc): Issue[] {
   for (const a of apis) {
     for (const op of a.ops) {
       if (!op.id) continue;
-      for (const m of op.path.matchAll(/\{([^}]+)\}/g)) {
-        const name = m[1]!;
+      for (const name of pathParams(op.path)) {
         if (op.params.some(p => p.in === 'path' && p.name === name)) continue;
         issues.push({
           target: targetOf('openapi', a.id, op.id),

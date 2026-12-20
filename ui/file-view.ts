@@ -2,6 +2,7 @@
 // of the design's files (GET api/files/view), as Markdown under a bar that says where it came from; a file that
 // cannot be shown as text has its size and a Download link instead.
 
+import { looseHeading } from '../src/parse/heading.ts';
 import { withoutMarkers } from '../src/parse/comments.ts';
 import { fileNode, refName, refOf } from './file-tree.ts';
 import { T, Tf } from './i18n.ts';
@@ -38,12 +39,12 @@ export function mdHTML(md: string): string {
       out += codeHTML(lines.slice(from, i + 1).join('\n'), false);
       continue;
     }
-    const h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l);
+    const h = looseHeading(l);
     if (h) {
       flush();
-      const tag = h[1]!.length === 1 && !title ? 'h1' : h[1]!.length <= 2 ? 'h2' : 'h3';
+      const tag = h.marks.length === 1 && !title ? 'h1' : h.marks.length <= 2 ? 'h2' : 'h3';
       if (tag === 'h1') title = true;
-      out += `<${tag}>${inlineHTML(h[2]!)}</${tag}>`;
+      out += `<${tag}>${inlineHTML(h.text)}</${tag}>`;
     } else if (!l.trim()) flush();
     else para.push(l);
   }

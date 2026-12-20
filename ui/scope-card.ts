@@ -3,6 +3,7 @@
 // the agent writes the design for that part (src/generate.ts), what it is doing. Once written,
 // Discuss opens on a short card saying how to go on. The draft (ticks and note) survives redraws.
 
+import { looseHeading } from '../src/parse/heading.ts';
 import { T, Tf } from './i18n.ts';
 import { blockHTML, inlineHTML } from './markdown.ts';
 import { api, S, UI, type PrdView } from './state.ts';
@@ -65,14 +66,14 @@ export function prdSourceHTML(title: string): string {
       fence = [];
       continue;
     }
-    const h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    const h = looseHeading(line);
     if (h) {
       flush();
-      if (h[1] === '#' && !skippedTitle && h[2]!.trim() === title.trim()) {
+      if (h.marks === '#' && !skippedTitle && h.text.trim() === title.trim()) {
         skippedTitle = true;
         continue;
       }
-      out += h[1]!.length <= 2 ? `<h3>${inlineHTML(h[2]!)}</h3>` : `<h4>${inlineHTML(h[2]!)}</h4>`;
+      out += h.marks.length <= 2 ? `<h3>${inlineHTML(h.text)}</h3>` : `<h4>${inlineHTML(h.text)}</h4>`;
       continue;
     }
     if (!line.trim()) flush();

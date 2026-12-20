@@ -14,8 +14,8 @@ const BLOCK_KINDS = ['flow', 'sequence', 'erd', 'openapi'] as const;
 type BlockKind = (typeof BLOCK_KINDS)[number];
 
 export const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
+import { atxHeading } from './heading.ts';
 import { ID_LINE, isSafeId } from './safe-id.ts';
-const HEADING_RE = /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 export { isSafeId, SAFE_ID } from './safe-id.ts';
 const MARKER_RE = /^<!-- @sf-(comment|question)[\s-]/;
 const STATUSES: readonly CommentStatus[] = ['open', 'applying', 'applied'];
@@ -25,7 +25,7 @@ const isBlank = (line: string) => bare(line).trim() === '';
 
 function startsParagraph(line: string): boolean {
   const b = bare(line);
-  return b.trim() !== '' && !FENCE_RE.test(b) && !HEADING_RE.test(b) && !b.startsWith('<!--');
+  return b.trim() !== '' && !FENCE_RE.test(b) && !atxHeading(b) && !b.startsWith('<!--');
 }
 
 /** A parser that throws (e.g. a YAML alias bomb) fails only its own block. */
@@ -203,10 +203,10 @@ export function parseDoc(md: string): DesignDoc {
     const idLine = ((m: RegExpExecArray | null) => (m ? ([m[0], isSafeId(m[1]!) ? m[1]! : ''] as const) : null))(ID_LINE.exec(b));
     const head = idLine ? i + 1 : i;
     const headLine = lines[head];
-    const heading = headLine === undefined ? null : HEADING_RE.exec(bare(headLine));
+    const heading = headLine === undefined ? null : atxHeading(bare(headLine));
     if (headLine !== undefined && heading) {
-      const depth = heading[1]!.length;
-      const headingText = heading[2] ?? '';
+      const depth = heading.depth;
+      const headingText = heading.text;
       // An @id line with an unsafe id does not keep the first heading from being the title.
       if (!idLine?.[1] && depth === 1 && !title) {
         title = headingText;
