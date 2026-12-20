@@ -16,6 +16,7 @@
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { ImportError, type ImportInput } from './importer.ts';
+import { specfitSource, type SpecfitSource } from './source-macro.ts';
 
 export interface PageRef {
   /** `https://<site>.atlassian.net` */
@@ -65,20 +66,24 @@ type Format = 'export_view' | 'atlas_doc_format';
 interface Body {
   title: string;
   body: string;
+  /** Confluence's `version.number`; null when the answer has none. */
+  version: number | null;
 }
 /** Reads one form of the page; null when the site does not show it (Confluence answers 404 for a page one may not see). */
-type Reader = (ref: PageRef, format: Format) => Promise<Body | null>;
+/** `format` null asks for the page without its body (its title and version only). */
+type Reader = (ref: PageRef, format: Format | null) => Promise<Body | null>;
 
-const apiUrl = (ref: PageRef, format: Format) => `${ref.site}/wiki/api/v2/${ref.kind}/${ref.id}?body-format=${format}`;
+const apiUrl = (ref: PageRef, format: Format | null) => `${ref.site}/wiki/api/v2/${ref.kind}/${ref.id}${format ? `?body-format=${format}` : ''}`;
 const hostOf = (ref: PageRef) => new URL(ref.site).hostname;
 
 /** The API's answer, or null for its "not found". Throws when it is neither. */
-function bodyOf(answer: unknown, ref: PageRef, format: Format): Body | null {
-  const j = answer as { id?: string; title?: string; errors?: { status?: number }[]; body?: Record<string, { value?: string }> } | null;
+function bodyOf(answer: unknown, ref: PageRef, format: Format | null): Body | null {
+  const j = answer as { id?: string; title?: string; version?: { number?: unknown }; errors?: { status?: number }[]; body?: Record<string, { value?: string }> } | null;
   if ([401, 403, 404].includes(j?.errors?.[0]?.status ?? 0)) return null;
-  const body = j?.body?.[format]?.value;
+  const body = format ? j?.body?.[format]?.value : '';
   if (typeof body !== 'string' || String(j?.id) !== ref.id) throw new ImportError(`${hostOf(ref)} did not answer with the page`, 'notFile');
-  return { title: j?.title?.trim() || `Confluence page ${ref.id}`, body };
+  const n = j?.version?.number;
+  return { title: j?.title?.trim() || `Confluence page ${ref.id}`, body, version: typeof n === 'number' && Number.isInteger(n) ? n : null };
 }
 
 /** As anyone: what a public page answers. */
@@ -256,6 +261,10 @@ export interface Page {
   images: number;
   /** Titles of app macros whose content could not be read. */
   macros: string[];
+  /** Confluence's version of the page; null when the answer had none. */
+  version: number | null;
+  /** The Specfit design this page is an export of; null for any other page. */
+  design: SpecfitSource | null;
 }
 
 const TAG = /<(?:a|img)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
@@ -265,6 +274,7 @@ const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`, '
 export function pageHtml(ref: PageRef, title: string, exported: string, adf: string | null): Page {
   const holes = exported.match(NO_EXPORT)?.length ?? 0;
   const found = adf === null ? [] : appMacros(adf);
+  const design = found.reduce<SpecfitSource | null>((d, m) => d ?? (m.html ? specfitSource(m.html) : null), null) ?? specfitSource(exported);
   // An app may have an export of its own. Then which macro a hole stands for is not known: what was found goes at the end.
   const placed = found.length === holes;
   const missing: string[] = [];
@@ -299,7 +309,7 @@ export function pageHtml(ref: PageRef, title: string, exported: string, adf: str
   });
 
   const doc = `<!DOCTYPE html>\n<meta charset="utf-8">\n<h1>${escapeHtml(title)}</h1>\n${html}\n`;
-  return { title, input: { filename: `confluence-${ref.id}.html`, bytes: new TextEncoder().encode(doc) }, images, macros: missing };
+  return { title, input: { filename: `confluence-${ref.id}.html`, bytes: new TextEncoder().encode(doc) }, images, macros: missing, version: null, design };
 }
 
 /** The page at `address`: as anyone, or else in the person's Chrome. `say` tells them before Chrome opens a tab. */
@@ -313,7 +323,23 @@ export async function readPage(address: string, say: (line: string) => void): Pr
     main = await read(ref, 'export_view');
   }
   if (!main) throw new ImportError(`${hostOf(ref)} has no such page, or the account logged in to it in Chrome may not see it (or none is logged in)`, 'notFile');
-  if (main.body.search(NO_EXPORT) < 0) return pageHtml(ref, main.title, main.body, null);
-  if (read === readInChrome) say('Part of the page is in an app\'s macro: reading that too…');
-  return pageHtml(ref, main.title, main.body, (await read(ref, 'atlas_doc_format'))?.body ?? null);
+  let adf: string | null = null;
+  if (main.body.search(NO_EXPORT) >= 0) {
+    if (read === readInChrome) say('Part of the page is in an app\'s macro: reading that too…');
+    adf = (await read(ref, 'atlas_doc_format'))?.body ?? null;
+  }
+  return { ...pageHtml(ref, main.title, main.body, adf), version: main.version };
+}
+
+/** The page's current Confluence version, asked without its body: as anyone, or else in the person's Chrome. */
+export async function readPageVersion(address: string, say: (line: string) => void): Promise<number> {
+  const ref = parsePageUrl(address);
+  let page = await readPublic(ref, null);
+  if (!page) {
+    say(`${hostOf(ref)} shows that page only after a login: reading it in your Chrome…`);
+    page = await readInChrome(ref, null);
+  }
+  if (!page) throw new ImportError(`${hostOf(ref)} has no such page, or the account logged in to it in Chrome may not see it (or none is logged in)`, 'notFile');
+  if (page.version === null) throw new ImportError(`${hostOf(ref)} did not say which version the page is at`, 'notFile');
+  return page.version;
 }

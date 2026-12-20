@@ -91,7 +91,7 @@ test('decisions from Discuss go in the prompt, as data', async () => {
 });
 
 describe('regenerate', () => {
-  const page = (title: string, text: string): Page => ({ title, input: { filename: 'confluence-1.html', bytes: Buffer.from(`<h1>${title}</h1><p>${text}</p>`) }, images: 0, macros: [] });
+  const page = (title: string, text: string): Page => ({ title, input: { filename: 'confluence-1.html', bytes: Buffer.from(`<h1>${title}</h1><p>${text}</p>`) }, images: 0, macros: [], version: null, design: null });
 
   test('the PRD pages are read again and kept as a new source; files not from an address stay', async () => {
     const r = await refreshSources(dir, async () => page('Group booking v2', 'Groups of up to eight.'));

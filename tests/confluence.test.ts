@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PART_CHARS, pageHtml, parsePageUrl, readPage } from '../src/confluence.ts';
+import { PART_CHARS, pageHtml, parsePageUrl, readPage, readPageVersion } from '../src/confluence.ts';
+import { FOOTER, sourceMacro } from '../src/source-macro.ts';
 import { htmlToMarkdown, toMarkdown } from '../src/importer.ts';
 import { plainTitle } from '../src/model.ts';
 
@@ -118,7 +119,7 @@ function fakeChrome(texts: Record<string, string | string[]>): void {
 const input = await Bun.stdin.text();
 const { appendFileSync } = await import('node:fs');
 appendFileSync(${JSON.stringify(join(home, 'ran'))}, JSON.stringify({ argv: process.argv.slice(2), input }) + '\\n');
-const form = /body-format=(\\w+)/.exec(input)[1];
+const form = (/body-format=(\\w+)/.exec(input) || [0, 'none'])[1];
 const from = Number(/t\\.slice\\((\\d+), (\\d+)\\)/.exec(input)[1]);
 const to = Number(/t\\.slice\\((\\d+), (\\d+)\\)/.exec(input)[2]);
 const result = text => console.log(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: [{ type: 'text', text: '[navigate] ok' }, { type: 'text', text: '[javascript_tool] ok' }, { type: 'text', text }] }] } }));
@@ -146,6 +147,43 @@ describe('reading it', () => {
     expect(md(await readPage(address, quiet))).toBe('# Booking\n\nhi\n');
     expect(calls).toEqual([{ url: `${site}/wiki/api/v2/pages/123?body-format=export_view`, auth: null, redirect: 'manual' }]);
     expect(existsSync(join(home, 'ran'))).toBe(false);
+  });
+
+  test('a page read carries its Confluence version', async () => {
+    answer(() => Response.json({ id: '123', title: 'B', version: { number: 14 }, body: { export_view: { value: '<p>x</p>' } } }));
+    const page = await readPage(address, quiet);
+    expect(page.version).toBe(14);
+    expect(page.design).toBeNull();
+    answer(() => body('export_view', '<p>x</p>'));
+    expect((await readPage(address, quiet)).version).toBeNull();
+  });
+
+  const DESIGN = '# Coffee\n\n<b>x</b> & "q"\n';
+  test('a page with a source macro is a Specfit design', async () => {
+    answer((url) =>
+      url.searchParams.get('body-format') === 'export_view'
+        ? body('export_view', `<p>doc</p>${HOLE}`)
+        : body('atlas_doc_format', adf(macro('HTML', Buffer.from(sourceMacro('coffee-api', 7, DESIGN, 'en')).toString('base64')))),
+    );
+    expect((await readPage(address, quiet)).design).toEqual({ name: 'coffee-api', version: 7, md: DESIGN });
+  });
+
+  test('a page with only the footer line is a Specfit design without its text', async () => {
+    answer(() => body('export_view', `<p>${FOOTER('coffee-api', 7)}</p>`));
+    expect((await readPage(address, quiet)).design).toEqual({ name: 'coffee-api', version: 7, md: null });
+  });
+
+  test('readPageVersion asks for no body', async () => {
+    answer(() => Response.json({ id: '123', title: 'B', version: { number: 16 } }));
+    expect(await readPageVersion(address, quiet)).toBe(16);
+    expect(calls.map(c => c.url)).toEqual([`${site}/wiki/api/v2/pages/123`]);
+  });
+
+  test('readPageVersion goes through Chrome for a private page', async () => {
+    answer(() => new Response('{}', { status: 404 }));
+    fakeChrome({ none: shown({ id: '123', title: 'P', version: { number: 21 } }) });
+    expect(await readPageVersion(address, quiet)).toBe(21);
+    expect(ran()[0]!.input).toContain(`${site}/wiki/api/v2/pages/123 ;`);
   });
 
   test.each([401, 403, 404, 302])('after %d, it is read in Chrome, macros too, and claude is ended at the answer', async status => {
