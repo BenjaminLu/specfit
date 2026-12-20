@@ -55,7 +55,7 @@ import { DENY, linkedFiles, MAX_REPO_BYTES, MAX_REPO_FILE, MAX_REPO_FILES, repoR
 import { budgetLeft, FILES_BUDGET, FILES_SENTENCE, leftNames, taskFiles } from './files.ts';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
-import { FENCE_RE, parseDoc, SAFE_ID, serializeDoc } from './parse/doc.ts';
+import { FENCE_RE, isSafeId, parseDoc, serializeDoc } from './parse/doc.ts';
 import { liveHolder, SERVER_LOCK, takeRoundLock } from './round-lock.ts';
 import { DesignStore, recordWrite } from './store.ts';
 
@@ -256,8 +256,11 @@ export function seenOf(version: number | null | undefined, asIs: { name: string;
   return { seen: { version, ...(asIs ? { design: asIs.version, name: asIs.name } : {}) } };
 }
 
-/** An `@id` line with an id that is not a safe id (see SAFE_ID). */
-const UNSAFE_ID_LINE = /^<!-- @id (?![\p{L}\p{N}\p{M}_.:-]+ -->)\S+ -->[ \t]*$/u;
+/** An `@id` line with an id that is not a safe id (see isSafeId). */
+const unsafeIdLine = (line: string) => {
+  const m = /^<!-- @id (\S+) -->[ \t]*$/u.exec(line);
+  return !!m && !isSafeId(m[1]!);
+};
 
 /**
  * design.md from a page exported from Specfit, made safe to write as it is: whoever made the page may
@@ -283,17 +286,23 @@ export function asIsMarkdown(filename: string, given: string): string {
     mark = open[1]!;
     opens.set(i, /(?:^|\s)id=(\S+)/.exec(open[2]!)?.[1]);
   });
-  const taken = new Set([...opens.values()].filter((id): id is string => !!id && SAFE_ID.test(id)));
+  const taken = new Set([...opens.values()].filter((id): id is string => !!id && isSafeId(id)));
   const out: string[] = [];
   lines.forEach((line, i) => {
     const id = opens.get(i);
-    if (id && !SAFE_ID.test(id)) {
-      const base = id.replace(/[^\p{L}\p{N}\p{M}_.:-]+/gu, '-').replace(/^-+|-+$/g, '') || 'block';
+    if (id && !isSafeId(id)) {
+      // NFC first, so a decomposed letter stays a letter; an invisible character, like anything else, becomes -.
+      const base =
+        id
+          .normalize('NFC')
+          .replace(/\p{Default_Ignorable_Code_Point}|[^\p{L}\p{N}\p{M}_.:-]/gu, '-')
+          .replace(/-{2,}/g, '-')
+          .replace(/^-+|-+$/g, '') || 'block';
       let safe = base;
       for (let n = 2; taken.has(safe); n++) safe = `${base}-${n}`;
       taken.add(safe);
       out.push(line.replace(`id=${id}`, `id=${safe}`));
-    } else if (!fenced.has(i) && !opens.has(i) && UNSAFE_ID_LINE.test(line.replace(/\r?\n$/, ''))) {
+    } else if (!fenced.has(i) && !opens.has(i) && unsafeIdLine(line.replace(/\r?\n$/, ''))) {
       // An @id line whose id is not a safe one: dropped, and the paragraph gets a new id.
     } else out.push(line);
   });

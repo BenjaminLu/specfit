@@ -175,7 +175,7 @@ export function pageHeaders(nonce: string, status = 200): ResponseInit {
 export const pageNonce = () => randomBytes(16).toString('base64');
 
 /** HTML-safe text for a page's `<title>` or attribute. */
-export const escHtml = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+export const escHtml = (t: string) => t.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** Settles with `p`, or after `ms`, whichever is first; leaves no timer running. */
 export const within = (p: Promise<unknown>, ms: number): Promise<void> =>

@@ -20,7 +20,12 @@ const HEADING_RE = /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
  * the page's HTML attributes and selectors, so anything else (a quote, `<`, `>`) is never taken as an id.
  * A block with another id is an error block.
  */
-export const SAFE_ID = /^[\p{L}\p{N}\p{M}_.:-]+$/u;
+export const SAFE_ID = /^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{M}_.:-]+$/u;
+/**
+ * Whether `id` is a safe id: SAFE_ID, and in NFC, so an id and a twin that looks the same but is
+ * spelled with other code points are never two ids (nor is one with an invisible character in it).
+ */
+export const isSafeId = (id: string) => SAFE_ID.test(id) && id === id.normalize('NFC');
 const ID_LINE_RE = /^<!-- @id ([\p{L}\p{N}\p{M}_.:-]+) -->[ \t]*$/u;
 const MARKER_RE = /^<!-- @sf-(comment|question)[\s-]/;
 const STATUSES: readonly CommentStatus[] = ['open', 'applying', 'applied'];
@@ -53,7 +58,7 @@ function parseBlock(kind: BlockKind, id: string, raw: string): Block {
   }
 }
 
-const safeOrEmpty = (id: string) => id === '' || SAFE_ID.test(id);
+const safeOrEmpty = (id: string) => id === '' || isSafeId(id);
 
 /** A block whose id is not a safe id: nothing in it is read, and it shows as a block that does not parse. */
 function badIdBlock(kind: BlockKind, id: string, raw: string): Block {
@@ -166,7 +171,7 @@ export function parseDoc(md: string): DesignDoc {
       if (kind && (BLOCK_KINDS as readonly string[]).includes(kind) && id) {
         text += line;
         const raw = lines.slice(i + 1, j).join('');
-        const node = SAFE_ID.test(id) ? parseBlock(kind as BlockKind, id, raw) : badIdBlock(kind as BlockKind, id, raw);
+        const node = isSafeId(id) ? parseBlock(kind as BlockKind, id, raw) : badIdBlock(kind as BlockKind, id, raw);
         if (j >= lines.length) node.error = { line: Math.max(1, raw.split('\n').length), message: 'Unclosed ``` fence' };
         push({ type: 'node', node });
       } else {
@@ -203,7 +208,8 @@ export function parseDoc(md: string): DesignDoc {
       }
     }
 
-    const idLine = ID_LINE_RE.exec(b);
+    // An @id line whose id is not a safe one is not an @id line: it stays text.
+    const idLine = ((m: RegExpExecArray | null) => (m && isSafeId(m[1]!) ? m : null))(ID_LINE_RE.exec(b));
     const head = idLine ? i + 1 : i;
     const headLine = lines[head];
     const heading = headLine === undefined ? null : HEADING_RE.exec(bare(headLine));
