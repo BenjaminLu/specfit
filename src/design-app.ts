@@ -560,27 +560,6 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     });
     return true;
   };
-  /** After a check or a review moved what was seen: the References section shows the versions, once no round holds design.md. */
-  let referencesStale = false;
-  const resyncReferences = () => {
-    if (closed) return;
-    if (round) {
-      referencesStale = true;
-      return;
-    }
-    referencesStale = false;
-    try {
-      const cur = store.read();
-      const section = referencesMarkdown(readRefs(dir), readLinks(dir));
-      // Only when the list changed since the section was last written, in the newest version: design.md
-      // undone past a reference change differs from the list, and stays undone (redo keeps working).
-      const newest = store.history().at(-1);
-      if (newest && withReferences(store.readVersion(newest.v), section) === store.readVersion(newest.v)) return;
-      if (withReferences(cur.md, section) !== cur.md) syncReferences();
-    } catch (e) {
-      console.error('specfit: could not write the References section:', e);
-    }
-  };
   /** Rewrites design.md's References section from the list, as one version; nothing to change, no version. */
   const syncReferences = (note = 'references') => {
     const cur = store.read();
@@ -672,8 +651,9 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
         console.error('specfit: the review round failed:', e);
         endRound(r, 'review:error', { reason: 'internal', detail: e instanceof Error ? e.message : String(e), ...fail });
       })
+      // No References write here: a review that made a version wrote the line in it, and one that made none
+      // (no change to review, no comment) leaves the line for the next write, as a check does.
       .finally(() => {
-        resyncReferences();
         if (!closed) broadcast('refs:changed', refsView());
       });
     return { url, at: r.at };
@@ -876,7 +856,6 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     } catch (e) {
       console.error('specfit:', e);
     }
-    if (referencesStale) resyncReferences();
     broadcast(event, data);
     nextMessage();
   };

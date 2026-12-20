@@ -392,3 +392,28 @@ test('R3 a check that finds an update during an apply round: the round is one ve
   expect(d.history.at(-1).note).not.toBe('references');
   expect(Object.keys(d.diff)).toContain('sequence:booking#m4');
 });
+
+test('N2 after an undo, a review that adds no comment writes no version: redo still works, and the line waits for the next write', async () => {
+  const { addRef, setSeen } = await import('../src/refs.ts');
+  mkdirSync(join(dir, 'source'));
+  writeFileSync(join(dir, 'source', 'confluence-1-v1.html'), '<h1>A</h1><p>Same.</p>');
+  addRef(dir, { url: PRD, kind: 'page' });
+  setSeen(dir, PRD, { version: 1, source: 'source/confluence-1-v1.html' }, 2);
+  writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=review', process.execPath, fake], loginHint: 'fake login' }, lang: 'en' }));
+  // Version 2 has the very same text: nothing for the agent to review.
+  const page = { title: 'A', input: { filename: 'confluence-1.html', bytes: Buffer.from('<h1>A</h1><p>Same.</p>') }, images: 0, macros: [], version: 2, design: null };
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: { read: async () => page, version: async () => 2 } });
+  await send('POST', '/api/refs', { url: FIG });
+  const before = (await get('/api/doc')).history.map((h: any) => h.note);
+  expect((await send('POST', '/api/undo')).status).toBe(200);
+  const undone = (await get('/api/doc')).version;
+  expect((await send('POST', '/api/refs/review', { url: PRD })).status).toBe(202);
+  for (let i = 0; i < 200 && (await get('/api/doc')).review; i++) await Bun.sleep(25);
+  await Bun.sleep(150);
+  const d = await get('/api/doc');
+  expect(d.refs.pages.find((p: any) => p.url === PRD).seen.version).toBe(2);
+  expect(d.history.map((h: any) => h.note)).toEqual(before);
+  expect(d.version).toBe(undone);
+  expect((await send('POST', '/api/redo')).status).toBe(200);
+  expect(md()).toContain(FIG);
+});
