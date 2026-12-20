@@ -4,13 +4,38 @@
 // Discuss go in the prompt, fenced as data. A success is one version, noted generate or
 // regenerate, and prd.json remembers it and the PRD references it was written from.
 
+import { readFileSync } from 'node:fs';
 import { importRound, LANG_NAME, newErrors, nonceFor, PENDING_PREFIX, WORKING_FILE, type AgentConfig, type Lang, type RoundOpts } from './agent.ts';
-import { repoFiles, type ImportResult } from './importer.ts';
+import { repoFiles, slugName, type ImportResult } from './importer.ts';
 import { PENDING_RE } from './points.ts';
 import { isBlock } from './model.ts';
 import { prdMarkdown, readPrd, writePrd } from './prd.ts';
-import { readRefs } from './refs.ts';
+import { readRefs, type PageRef } from './refs.ts';
+import { specfitSource } from './source-macro.ts';
 import { DesignStore } from './store.ts';
+import { seenSide } from './upstream.ts';
+
+/** The sentence that makes an upstream design's API a given. */
+export const UPSTREAM_GIVEN = 'Its API is given: use its endpoints and fields as they are, name them under "Depends on", and leave a "To confirm" comment where this part needs something it does not offer.';
+
+/** Each design reference that has been read, as `upstream/<n>-<name>.md` (n counts all design references); the rest, by URL only. */
+function upstreamFiles(dir: string, refs: PageRef[]): { files: Map<string, Uint8Array>; unread: string[] } {
+  const files = new Map<string, Uint8Array>();
+  const unread: string[] = [];
+  refs.filter(r => r.role === 'design').forEach((r, i) => {
+    if (!r.seen) return void unread.push(r.url);
+    try {
+      const side = seenSide(dir, r.seen.source);
+      const macro = specfitSource(readFileSync(`${dir}/${r.seen.source}`, 'utf8'));
+      const title = /^#\s+(.+)$/m.exec(side.md)?.[1] ?? '';
+      const name = slugName(macro?.name ?? title) || 'design';
+      files.set(`upstream/${i + 1}-${name}.md`, Buffer.from(side.md));
+    } catch {
+      unread.push(r.url);
+    }
+  });
+  return { files, unread };
+}
 
 export async function generateDesign(
   dir: string,
@@ -29,9 +54,11 @@ export async function generateDesign(
   const repo = repoFiles(dir, opts.onLine);
   for (const [k, v] of repo) files.set(k, v);
   opts.onRepo?.([...repo.keys()]);
+  const refs = readRefs(dir);
+  const upstream = upstreamFiles(dir, refs);
+  for (const [k, v] of upstream.files) files.set(k, v);
   const picked = (prd.pieces ?? []).filter(p => prd.scope!.picked.includes(p.id));
   const scope = [...picked.map(p => `- ${p.title}: ${p.summary}`), ...(prd.scope.note.trim() ? ['', prd.scope.note.trim()] : [])];
-  const refs = readRefs(dir);
   const decisions = opts.decisions ?? [];
   const note = opts.note ?? 'generate';
   const r = await importRound(store, config, {
@@ -57,8 +84,11 @@ export async function generateDesign(
         '',
         'The PRD, as Markdown files in the current directory:',
         ...fence('prd', prdFiles.map(f => f.name)),
-        ...(refs.length ? ['', 'The references (pages and Figma files; a Figma file is only a link):', ...fence('refs', refs.map(x => `${x.role === 'prd' ? 'PRD' : x.kind === 'figma' ? 'Figma' : 'Page'} ${x.url}`))] : []),
+        ...(refs.length ? ['', 'The references (pages and Figma files; a Figma file is only a link):', ...fence('refs', refs.map(x => `${x.role === 'prd' ? 'PRD' : x.role === 'design' ? 'Design' : x.kind === 'figma' ? 'Figma' : 'Page'} ${x.url}`))] : []),
         ...(decisions.length ? ['', 'Decisions taken with the captain in Discuss, one JSON object a line:', ...fence('decisions', decisions)] : []),
+        ...(upstream.files.size
+          ? ["", "Another builder's designs, as Markdown files in the current directory (design references not read yet are in the references above, by address only):", ...fence('upstream', [...upstream.files.keys()]), UPSTREAM_GIVEN]
+          : []),
         ...(repo.size
           ? ['', 'Read-only copies of files from the repos this design describes, under repo/ (each in a folder <repo>@<branch> when there are several):', ...fence('files', [...repo.keys()]), 'Derive the ER and API from them where they cover the scope, and mark every element you derived with its path after repo/.']
           : []),

@@ -8,7 +8,9 @@ import type { Page } from '../src/confluence.ts';
 import { generateDesign } from '../src/generate.ts';
 import { ImportError, prepareImport } from '../src/importer.ts';
 import { readPrd, refreshSources, writePrd } from '../src/prd.ts';
-import { addRef } from '../src/refs.ts';
+import { addRef, setSeen } from '../src/refs.ts';
+import { saveSource } from '../src/importer.ts';
+import { sourceMacro } from '../src/source-macro.ts';
 import { DesignStore } from '../src/store.ts';
 
 const fake = join(import.meta.dir, 'fake-agent.ts');
@@ -138,4 +140,28 @@ test('the generate prompt carries the block formats itself: the agent cannot rea
   expect(prompt).toContain('`target` is the closest element');
   expect(prompt).toContain("[note: 'from: <path>']");
   expect(prompt).not.toContain('skills/design-import/SKILL.md');
+});
+
+const UP = 'https://acme.atlassian.net/wiki/spaces/X/pages/2/Payments';
+const SENTENCE = 'Its API is given: use its endpoints and fields as they are, name them under "Depends on", and leave a "To confirm" comment where this part needs something it does not offer';
+
+test('the prompt carries each design reference as upstream/<n>-<name>.md and says its API is given', async () => {
+  addRef(dir, { url: UP, kind: 'page', role: 'design' });
+  const html = `<html>${sourceMacro('payments-api', 4, '# Payments\n\nPOST /charge\n', 'en')}</html>`;
+  const source = saveSource(dir, 'confluence-2-v4.html', Buffer.from(html));
+  setSeen(dir, UP, { version: 4, source, design: 4 });
+  addRef(dir, { url: 'https://acme.atlassian.net/wiki/spaces/X/pages/3/Later', kind: 'page', role: 'design' });
+  process.env.FAKE_AGENT = 'generate';
+  const r = await generateDesign(dir, cfg(), { lang: 'en' });
+  expect(r.ok).toBe(true);
+  const prompt = readFileSync(record, 'utf8');
+  expect(prompt).toMatch(/<upstream-[0-9a-f]+>\nupstream\/1-payments-api\.md\n<\/upstream-/);
+  expect(prompt).toContain('Design https://acme.atlassian.net/wiki/spaces/X/pages/3/Later');
+  expect(prompt.split(SENTENCE).length).toBe(2);
+});
+
+test('without a design reference the prompt has no upstream block', async () => {
+  process.env.FAKE_AGENT = 'generate';
+  await generateDesign(dir, cfg(), { lang: 'en' });
+  expect(readFileSync(record, 'utf8')).not.toContain('<upstream-');
 });

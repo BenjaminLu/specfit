@@ -131,6 +131,8 @@ switch (prdMode) {
     // The PRD files must be there while it runs.
     const names = /<prd-[0-9a-f]+>\n([\s\S]*?)\n<\/prd-/.exec(prompt)?.[1]?.split('\n') ?? [];
     if (!names.length || !names.every(n => readFileSync(n, 'utf8').length > 0)) process.exit(3);
+    const up = /<upstream-[0-9a-f]+>\n([\s\S]*?)\n<\/upstream-/.exec(prompt)?.[1]?.split('\n') ?? [];
+    if (!up.every(n => readFileSync(n, 'utf8').length > 0)) process.exit(3);
     const md = read();
     const at = md.indexOf('<!-- specfit:references -->');
     const head = at < 0 ? md : md.slice(0, at);

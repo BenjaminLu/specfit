@@ -222,7 +222,7 @@ function sideOf(input: { filename: string; bytes: Uint8Array }, design: Page['de
 }
 
 /** The source kept for what was seen: only a file under source/. */
-function seenSide(dir: string, source: string): Side {
+export function seenSide(dir: string, source: string): Side {
   if (!/^source\/[^/]+$/.test(source)) throw new Error(`${source} is not a file in source/`);
   const input = readSourceFile(`${dir}/${source}`);
   return sideOf(input, specfitSource(new TextDecoder().decode(input.bytes)));
