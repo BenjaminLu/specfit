@@ -1,6 +1,6 @@
 // The design written for the captain's part of a PRD (src/generate.ts, skill design-generate).
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentConfig } from '../src/agent.ts';
@@ -62,6 +62,20 @@ test('writes the design for the scope: blocks and a to-confirm comment, the titl
   expect(prompt).not.toContain('Booking UI: The button');
   expect(prompt).toContain('Payment is a call to the charge API.');
   expect(prompt).not.toContain('The secret PRD sentence.');
+});
+
+test('generate puts files/ beside repo/, names a PDF without reading it', async () => {
+  process.env.FAKE_AGENT = 'generate';
+  mkdirSync(join(dir, 'files'), { recursive: true });
+  writeFileSync(join(dir, 'files/brief.md'), 'Seats are held for ten minutes.');
+  writeFileSync(join(dir, 'files/spec.pdf'), '%PDF-1.4');
+  const r = await generateDesign(dir, cfg(), { lang: 'en' });
+  expect(r.ok).toBe(true);
+  const prompt = readFileSync(record, 'utf8');
+  expect(prompt).toContain('Files the captain added to this design, as background:');
+  expect(prompt).toContain('files/brief.md');
+  expect(prompt).toContain('files/spec.pdf (not read');
+  expect(prompt).not.toContain('%PDF');
 });
 
 test('the agent touching the References section breaks the contract: nothing written', async () => {

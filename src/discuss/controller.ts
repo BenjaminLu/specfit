@@ -16,6 +16,7 @@ import { linkedFiles } from '../repo-read.ts';
 import { openPoints, pointIn, readyComments } from '../points.ts';
 import type { DesignStore } from '../store.ts';
 import { append, currentDiscussion, due, EventError, startDiscussion, type Discussion, type Event } from './log.ts';
+import { budgetLeft, taskFiles } from '../files.ts';
 import { answersMessage, askedBack, firstMessage, reopened, WANTS_COMMENTS, WANTS_DEEPER, WANTS_POINTS } from './prompt.ts';
 import { discussModel, installSdk, openSdkSession, sdkState } from './sdk.ts';
 import { checkDrafts, checkPlan, checkRound, type OpenSession, type Session, type TurnEnd } from './session.ts';
@@ -176,12 +177,13 @@ export function discussController(o: {
     const out: string[] = [];
     if (l.native === null) {
       const { links, problem } = readLinksDetailed(o.dir);
-      const repo = links.length ? linkedFiles(o.dir, REPO_LIMIT) : { files: undefined, notes: [] };
+      const own = taskFiles(o.dir, REPO_LIMIT);
+      const repo = links.length ? linkedFiles(o.dir, budgetLeft(REPO_LIMIT, own.files)) : { files: undefined, notes: [] };
       t.notes = [...(problem ? [`The link file ${LOCAL_FILE} cannot be read as it is (${problem}).`] : []), ...repo.notes];
       if (t.notes.length) announce();
       const issues = checkDoc(doc).filter(i => !i.placeholderFor).map(i => `${i.target}: ${i.message.en}`);
       const comments = [...readyComments(doc), ...doc.comments.filter(c => c.status === 'applying')].map(c => `${c.target.join(' ')}: ${c.text}`);
-      out.push(firstMessage(d, { md, version, issues, comments, points }, lang, repo.files));
+      out.push(firstMessage(d, { md, version, issues, comments, points }, lang, repo.files, own));
     } else if (t.want.t !== 'ask' || l.seen !== version || l.behind) {
       out.push(answersMessage(d, l.seen === version ? null : { md, version }, lang, points));
     }

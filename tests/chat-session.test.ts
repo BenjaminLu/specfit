@@ -213,6 +213,26 @@ describe('chatTurn', () => {
     expect(fake.opened[0]!.system).toContain('edit_design');
   });
 
+  test("a new chat session's system text holds the files block; a PDF is named, not read", async () => {
+    mkdirSync(join(dir, 'files'), { recursive: true });
+    writeFileSync(join(dir, 'files/brief.md'), 'Seats are held for ten minutes.');
+    writeFileSync(join(dir, 'files/spec.pdf'), '%PDF-1.4');
+    start(says('ok'));
+    await turn('hello');
+    const system = fake.opened[0]!.system;
+    expect(system).toContain('edit_design');
+    expect(system).toContain('Files the captain added to this design, as background:');
+    expect(system).toContain('Seats are held for ten minutes.');
+    expect(fenced(system, 'files-left')).toBe('"files/spec.pdf"');
+    expect(system).not.toContain('%PDF');
+  });
+
+  test('a design with no files adds nothing to the system text', async () => {
+    start(says('ok'));
+    await turn('hello');
+    expect(fake.opened[0]!.system).not.toContain('Files the captain added');
+  });
+
   test('after a restart the conversation resumes, without the design when it is the same', async () => {
     start(both(edit(OUT, 'First.'), says('Done.')));
     await turn('one');

@@ -6,6 +6,8 @@
 
 import { readFileSync } from 'node:fs';
 import { importRound, LANG_NAME, newErrors, nonceFor, PENDING_PREFIX, WORKING_FILE, type AgentConfig, type Lang, type RoundOpts } from './agent.ts';
+import { budgetLeft, FILES_BUDGET, FILES_SENTENCE, taskFiles } from './files.ts';
+import { MAX_REPO_BYTES, MAX_REPO_FILES } from './repo-read.ts';
 import { repoFiles, slugName, type ImportResult } from './importer.ts';
 import { PENDING_RE } from './points.ts';
 import { isBlock } from './model.ts';
@@ -51,7 +53,9 @@ export async function generateDesign(
   const prdFiles = prdMarkdown(dir, prd);
   if (!prdFiles.length) return fail('the PRD is not in source/ any more');
   const files = new Map<string, Uint8Array>(prdFiles.map(f => [f.name, Buffer.from(f.md)]));
-  const repo = repoFiles(dir, opts.onLine);
+  const own = taskFiles(dir, FILES_BUDGET);
+  for (const [k, v] of own.files) files.set(k, v);
+  const repo = repoFiles(dir, opts.onLine, budgetLeft({ files: MAX_REPO_FILES, bytes: MAX_REPO_BYTES }, own.files));
   for (const [k, v] of repo) files.set(k, v);
   opts.onRepo?.([...repo.keys()]);
   const refs = readRefs(dir);
@@ -88,6 +92,9 @@ export async function generateDesign(
         ...(decisions.length ? ['', 'Decisions taken with the captain in Discuss, one JSON object a line:', ...fence('decisions', decisions)] : []),
         ...(upstream.files.size
           ? ["", "Another builder's designs, as Markdown files in the current directory (design references not read yet are in the references above, by address only):", ...fence('upstream', [...upstream.files.keys()]), UPSTREAM_GIVEN]
+          : []),
+        ...(own.files.size || own.left.length
+          ? ['', FILES_SENTENCE, ...fence('design-files', [...own.files.keys(), ...own.left.map(n => `files/${n} (not read: not text, or over the budget)`)])]
           : []),
         ...(repo.size
           ? ['', 'Read-only copies of files from the repos this design describes, under repo/ (each in a folder <repo>@<branch> when there are several):', ...fence('files', [...repo.keys()]), 'Derive the ER and API from them where they cover the scope, and mark every element you derived with its path after repo/.']

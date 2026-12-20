@@ -8,6 +8,7 @@ import type { Lang } from '../agent.ts';
 import { LANG_NAME, nonceFor } from '../chat.ts';
 import type { Point } from '../points.ts';
 import type { Decision, Discussion } from './log.ts';
+import { FILES_SENTENCE } from '../files.ts';
 import { MAX_OWN } from './session.ts';
 
 const MAX_REPO_BYTES = 100 * 1024;
@@ -78,14 +79,19 @@ export function firstMessage(
   doc: { md: string; version: number; issues: string[]; comments: string[]; points?: Point[] },
   lang: Lang,
   repoFiles: Map<string, Uint8Array> = new Map(),
+  own: { files: Map<string, Uint8Array>; left: string[] } = { files: new Map(), left: [] },
 ): string {
   const repo = pickFiles(repoFiles);
+  const mine = pickFiles(own.files);
+  const mineOut = [...mine.out, ...own.left.map(n => JSON.stringify(`files/${n}`))];
   const out = repo.out.length > MAX_NAMES ? [...repo.out.slice(0, MAX_NAMES), `and ${repo.out.length - MAX_NAMES} more`] : repo.out;
   const data = {
     design: trimEnd(doc.md),
     comments: jsonLines(doc.comments),
     points: pointLines(doc.points ?? []),
     issues: jsonLines(doc.issues),
+    files: mine.kept.join('\n\n'),
+    'files-left': mineOut.join('\n'),
     repo: repo.kept.join('\n\n'),
     'left-out': out.join('\n'),
     decisions: jsonLines(d.decisions.map(x => ({ ...x.question, ...standing(x) }))),
@@ -97,6 +103,8 @@ export function firstMessage(
     ...(doc.comments.length ? ['Comments already waiting to be applied. They are settled; do not ask about them again:', ...fence('comments')] : []),
     ...(doc.points?.length ? [POINTS, ...fence('points')] : []),
     ...(doc.issues.length ? ['Specfit flags these places where the views of the design disagree:', ...fence('issues')] : []),
+    ...(mine.kept.length ? [FILES_SENTENCE, ...fence('files')] : []),
+    ...(mineOut.length ? ["Files of this design you have not seen (not text, or over the budget); they are named only:", ...fence('files-left')] : []),
     ...(repo.kept.length ? ['Files of the linked repositories, as background:', ...fence('repo')] : []),
     ...(out.length ? ['Linked files left out here, because they are not text or the files together are over 100 KB; you have not seen them:', ...fence('left-out')] : []),
     ...(d.scope ? ['The person wants to discuss only this element, and what it touches directly:', ...fence('scope')] : ['The person wants to discuss the whole design.', '']),

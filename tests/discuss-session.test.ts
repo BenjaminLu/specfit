@@ -215,6 +215,16 @@ describe('firstMessage', () => {
     expect(firstMessage(talk({}), doc(), 'en')).not.toMatch(/<(repo|left-out)-/);
   });
 
+  test("Discuss's first message lists the design's files as background; a PDF is named, not read", () => {
+    const own = { files: new Map<string, Uint8Array>([['files/notes/brief.md', Buffer.from('Seats are held for ten minutes.')]]), left: ['spec.pdf'] };
+    const m = firstMessage(talk({}), doc(), 'en', new Map(), own);
+    expect(m).toContain("Files the captain added to this design, as background:");
+    expect(fenced(m, 'files')).toContain('Seats are held for ten minutes.');
+    expect(fenced(m, 'files')).toContain('files/notes/brief.md');
+    expect(fenced(m, 'files-left')).toBe('"files/spec.pdf"');
+    expect(firstMessage(talk({}), doc(), 'en')).not.toMatch(/<files(-left)?-/);
+  });
+
   test('the files are capped at 100 KB in total', () => {
     const files = new Map(['1', '2', '3'].map((n): [string, Uint8Array] => [`f${n}`, Buffer.alloc(40 * 1024, n)]));
     const m = firstMessage(talk({}), doc(), 'en', files);

@@ -14,6 +14,7 @@ import { MAX_WORKING_BYTES, newErrors, nonceFor, skillText, textRound, type Agen
 import { appendChat, chatMessage, endChat, noteOf, readChat, turnsOf, TURNS, userLine, type ChatLine, type ChatMessage, type ChatResult } from './chat.ts';
 import { checkDoc, type Issue } from './check.ts';
 import { diffDocs } from './diff.ts';
+import { filesBlock } from './files.ts';
 import { assignIds } from './ids.ts';
 import { isBlock, type DesignDoc } from './model.ts';
 import { parseDoc, partSource, serializeDoc } from './parse/doc.ts';
@@ -172,13 +173,13 @@ export function chatSessions(open: OpenChatSession = openChatSession) {
     /** The native session Claude Code said it does not have any more. */
     gone: () => gone,
     /** Sends a message, in the open session or in one that goes on from `resume`. */
-    async send(text: string, o: { conversation: string; model: string | undefined; resume: string | null; handlers: ChatHandlers }): Promise<TurnEnd> {
+    async send(text: string, o: { conversation: string; model: string | undefined; resume: string | null; handlers: ChatHandlers; files?: string }): Promise<TurnEnd> {
       if (live && (live.conversation !== o.conversation || live.model !== o.model)) close();
       live ??= {
         conversation: o.conversation,
         model: o.model,
         session: open({
-          system: skillText('design-chat-session'),
+          system: o.files ? `${skillText('design-chat-session')}\n\n${o.files}` : skillText('design-chat-session'),
           model: o.model,
           resume: o.resume,
           handlers: { onEdits: e => turn?.onEdits(e) ?? { ok: false, text: 'This turn is over.' }, onText: t => turn?.onText(t) },
@@ -272,7 +273,7 @@ export async function chatTurn(
             : 'The conversation so far, oldest first, one JSON object per line:',
           designIs: !known ? `The design, version v${start.version}:` : turns.length || known.seen !== sha(start.md) ? `The design is now this, version v${start.version}. It replaces the text you have:` : null,
         });
-        return sessions.send(text, { conversation: msg.conversation, model: config.agent.model, resume: known?.id ?? null, handlers });
+        return sessions.send(text, { conversation: msg.conversation, model: config.agent.model, resume: known?.id ?? null, handlers, files: filesBlock(store.dir) });
       };
 
       const stop = () => sessions.stop();
