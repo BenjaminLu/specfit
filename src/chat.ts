@@ -23,6 +23,7 @@ import { checkDoc } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { FILES_BUDGET, FILES_DIR, FILES_SENTENCE, leftNames, taskFiles } from './files.ts';
 import { targetsOf } from './ids.ts';
+import { targetsIn } from './reply-targets.ts';
 import type { DesignDoc } from './model.ts';
 import { atomicWrite, type DesignStore } from './store.ts';
 
@@ -319,25 +320,20 @@ const flaggedOf = (start: Snapshot) =>
 
 
 /** The target strings in `reply` that resolve in `doc`, in the order they first appear. */
-export function linksIn(reply: string, doc: DesignDoc): string[] {
-  const known = targetsOf(doc);
-  const out = new Set<string>();
-  // Ids may be letters and digits of any script (see SAFE_ID).
-  for (const m of reply.matchAll(/(?<![\p{L}\p{N}\p{M}_-])(?:prose|flow|sequence|erd|openapi|scenario):[\p{L}\p{N}\p{M}_.:-]+#[\p{L}\p{N}\p{M}_.@:>-]+/gu)) {
-    let t = m[0];
-    while (!known.has(t) && /[.:@>-]$/.test(t)) t = t.slice(0, -1);
-    if (known.has(t)) out.add(t);
-  }
-  return [...out];
-}
+export const linksIn = (reply: string, doc: DesignDoc): string[] => targetsIn(reply, targetsOf(doc).keys());
+
+/** The longest reply kept: past it the reply is cut, and says so. */
+export const MAX_REPLY_CHARS = 64 * 1024;
 
 /** The reply without its `collateral:` lines. */
-const replyText = (s: string) =>
-  s
+export const replyText = (s: string) => {
+  const t = s
     .split('\n')
     .filter(l => !/^\s*(?:[-*]\s*)?`?collateral:/i.test(l))
     .join('\n')
     .trim();
+  return t.length > MAX_REPLY_CHARS ? `${t.slice(0, MAX_REPLY_CHARS)}…(cut)` : t;
+};
 
 const blockOf = (t: string) => (t.includes('#') ? t.slice(0, t.indexOf('#')) : t);
 const steps = (lines: string[]) => lines.slice(-MAX_STEPS).map(l => (l.length > MAX_STEP ? `${l.slice(0, MAX_STEP)}…` : l));

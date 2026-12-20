@@ -4,11 +4,14 @@
 
 import { fullLabel, REG } from './state.ts';
 import { esc } from './util.ts';
+import { MAX_TARGET, TARGET_START, targetFinder } from '../src/reply-targets.ts';
 
 /** Words with code, links and bold. */
 function inline(text: string, known: Set<string>): string {
-  // A target's ids may be letters and digits of any script (see SAFE_ID).
-  const re = /`([^`\n]+)`|(?<![\p{L}\p{N}\p{M}_-])((?:prose|flow|sequence|erd|openapi|scenario):[\p{L}\p{N}\p{M}_.:-]+#[\p{L}\p{N}\p{M}_.@:>-]+)/gu;
+  // A code span, or where a target may start (see reply-targets.ts): the longest known target there is
+  // the link, and a start with none is plain text.
+  const re = new RegExp(`\`([^\`\n]+)\`|${TARGET_START.source}`, 'g');
+  const find = targetFinder(known);
   const quote = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const link = (t: string, label: string) => `<button class="tlink" data-jump="${esc(t)}" title="${esc(fullLabel(t))}">${esc(label)}</button>`;
   // Finished pieces wait behind a mark, so bold is looked for around them and never inside.
@@ -17,41 +20,37 @@ function inline(text: string, known: Set<string>): string {
   let out = '';
   let last = 0;
   for (const m of text.matchAll(re)) {
-    if (m.index < last) continue; // inside an echo already dropped
+    if (m.index < last) continue; // inside an echo already dropped, or a target already linked
     const code = m[1];
-    let t = code ?? m[2]!;
-    let tail = '';
-    if (code === undefined) {
-      while (!known.has(t) && /[.:@>-]$/.test(t)) {
-        tail = t.slice(-1) + tail;
-        t = t.slice(0, -1);
-      }
-    }
+    const t = code ?? find(text, m.index);
+    if (t === null) continue; // a kind with no known target after it: plain text
     let before = text.slice(last, m.index);
-    let end = m.index + m[0].length;
+    let end = code !== undefined ? m.index + m[0].length : m.index + t.length;
     if (known.has(t)) {
       const label = REG.get(t)?.label ?? t;
       const l = quote(label);
       // The link shows the element's label, so a label the agent wrote beside it would read twice:
       // "`flow:x#submit` (Submit)" and "`POST /bookings` (`openapi:api#postBookings`)", also in full-width brackets, both become one link.
-      const after = tail ? null : new RegExp(`^\\s*[（(]\\s*\`?${l}\`?\\s*[)）]`).exec(text.slice(end));
-      const lead = new RegExp(`(?:\\*\\*\`?${l}\`?\\*\\*|\`?${l}\`?)\\s*[（(]\\s*$`).exec(before);
-      const close = !tail && lead ? /^\s*[)）]/.exec(text.slice(end)) : null;
+      const after = new RegExp(`^\\s*[（(]\\s*\`?${l}\`?\\s*[)）]`).exec(text.slice(end, end + MAX_TARGET + 16));
+      const lead = new RegExp(`(?:\\*\\*\`?${l}\`?\\*\\*|\`?${l}\`?)\\s*[（(]\\s*$`).exec(before.slice(-(MAX_TARGET + 16)));
+      const close = lead ? /^\s*[)）]/.exec(text.slice(end, end + 64)) : null;
       if (after) end += after[0].length;
       else if (lead && close) {
-        before = before.slice(0, lead.index);
+        before = before.slice(0, before.length - Math.min(before.length, MAX_TARGET + 16) + lead.index);
         end += close[0].length;
       }
-      out += esc(before) + put(link(t, label)) + esc(tail);
+      out += esc(before) + put(link(t, label));
     } else {
       // `POST /bookings`(`openapi:api#postBookings`), also with the first in bold: a code span that is the label of the target right after it.
       const bold = before.endsWith('**') && text.startsWith('**', end);
-      const next = code !== undefined ? /^\s*[（(]\s*(`?)((?:prose|flow|sequence|erd|openapi|scenario):[\p{L}\p{N}\p{M}_.:-]+#[\p{L}\p{N}\p{M}_.@:>-]+)\1\s*[)）]/u.exec(text.slice(bold ? end + 2 : end)) : null;
-      const n = next?.[2];
-      if (n && known.has(n) && (REG.get(n)?.label ?? n) === code) {
+      const from = bold ? end + 2 : end;
+      const open = /^\s*[（(]\s*(`?)/.exec(text.slice(from, from + 64));
+      const n = open ? find(text, from + open[0].length) : null;
+      const close = n ? new RegExp(`^${open![1]}\\s*[)）]`).exec(text.slice(from + open![0].length + n.length, from + open![0].length + n.length + 64)) : null;
+      if (n && close && (REG.get(n)?.label ?? n) === code) {
         out += esc(bold ? before.slice(0, -2) : before) + put(link(n, code));
-        end += next![0].length + (bold ? 2 : 0);
-      } else out += esc(before) + (code !== undefined ? put(`<code>${esc(code)}</code>`) : esc(m[0]));
+        end = from + open![0].length + n.length + close[0].length;
+      } else out += esc(before) + put(`<code>${esc(code!)}</code>`);
     }
     last = end;
   }
