@@ -86,8 +86,8 @@ export function prdMarkdown(dir: string, s: PrdState | null = readPrd(dir)): { n
   return out;
 }
 
-/** A source that came from a page address (readPage names it so), not from a file the captain gave. */
-const FROM_PAGE = /^source\/confluence-\d+(?:-\d+)?\.html$/;
+/** A source that came from a page address (readPage names it so; a check adds -v<version>), not from a file the captain gave. */
+const FROM_PAGE = /^source\/confluence-\d+(?:-v\d+)?(?:-\d+)?\.html$/;
 
 /**
  * Reads every PRD reference again, for a regenerate: each Confluence page as a new source, beside the

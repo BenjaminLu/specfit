@@ -69,6 +69,7 @@ import { addLink, linkedPath, LinkError, readLinks, removeLinks, resolveLink, ty
 import { generateDesign } from './generate.ts';
 import { PRD_FILE, prdMarkdown, readPrdDetailed, refreshSources, writePrd } from './prd.ts';
 import { proposeScope } from './scope.ts';
+import { checkRefs, livePages, type CheckResult, type Pages } from './upstream.ts';
 import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, setRole, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
@@ -262,7 +263,7 @@ export async function importFormInput(form: FormData): Promise<ImportInput> {
 }
 
 /** Opens the design `home`/`name`: its folder must exist, and the caller has checked the name. `here`: the command was given --here. */
-export function startDesign(opts: { home: string; name: string; here?: boolean; discuss?: DiscussAgent; chat?: OpenChatSession }): DesignApp {
+export function startDesign(opts: { home: string; name: string; here?: boolean; discuss?: DiscussAgent; chat?: OpenChatSession; pages?: Pages }): DesignApp {
   const dir = join(opts.home, opts.name);
   const mdPath = join(dir, 'design.md');
   const store = new DesignStore(dir);
@@ -477,10 +478,30 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     return startGenerate('generate', sentLang(b.lang) ?? config().lang);
   };
   const folderOf = (l: Link) => basename(linkedPath(l)) || l.repo;
+  /** The check of the followed pages that is running, and what the last one found. It writes no design.md, so it never takes the round. */
+  let checking = false;
+  let results: CheckResult[] = [];
   const refsView = () => ({
     pages: readRefs(dir),
+    checking,
+    results,
     repos: readLinks(dir).map(l => ({ folder: folderOf(l), branch: l.branch })),
   });
+  /** Starts a check of the followed pages (only `only`) in the background; one that is already running is left to finish. */
+  const startCheck = (only?: string) => {
+    if (checking || closed) return false;
+    checking = true;
+    results = [];
+    broadcast('refs:changed', refsView());
+    void checkRefs(dir, opts.pages ?? livePages, only, r => {
+      results = [...results, r];
+      if (!closed) broadcast('refs:changed', refsView());
+    }).catch(e => console.error('specfit:', e)).finally(() => {
+      checking = false;
+      if (!closed) broadcast('refs:changed', refsView());
+    });
+    return true;
+  };
   /** Rewrites design.md's References section from the list, as one version; nothing to change, no version. */
   const syncReferences = (note = 'references') => {
     const cur = store.read();
@@ -495,8 +516,12 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     const url = b.url;
     if (url !== undefined && (typeof url !== 'string' || !/^https?:\/\/\S+$/.test(url.trim()))) throw new HttpError(400, 'url must be an http or https address');
     const u = typeof url === 'string' ? url.trim() : null;
+    let toCheck: string | undefined;
     if (method === 'POST') {
-      if (u) addRef(dir, { url: u, kind: refKind(u), ...(b.prd === true && refKind(u) === 'page' ? { role: 'prd' as const } : {}) });
+      if (u) {
+        addRef(dir, { url: u, kind: refKind(u), ...(b.prd === true && refKind(u) === 'page' ? { role: 'prd' as const } : {}) });
+        if (refKind(u) === 'page') toCheck = u;
+      }
       else if (typeof b.repo === 'string' && b.repo.trim()) {
         try {
           addLink(dir, resolveLink(b.repo.trim(), typeof b.branch === 'string' && b.branch.trim() ? b.branch.trim() : undefined));
@@ -518,7 +543,17 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       if (!l) throw new HttpError(404, `${b.folder} on ${b.branch} is not linked`);
       removeLinks(dir, linkedPath(l), l.branch);
     } else throw new HttpError(400, 'give a url, or a folder and a branch');
-    return { version: syncReferences(), refs: refsView() };
+    const version = syncReferences();
+    if (toCheck) startCheck(toCheck);
+    return { version, refs: refsView() };
+  };
+  /** POST /api/refs/check: `{ url? }` one page, or every followed page. */
+  const checkNow = (b: Record<string, unknown>) => {
+    notClosed();
+    if (b.url !== undefined && typeof b.url !== 'string') throw new HttpError(400, 'url must be a string');
+    if (checking) throw new HttpError(409, 'the followed pages are being checked');
+    startCheck(typeof b.url === 'string' ? b.url.trim() : undefined);
+    return { refs: refsView() };
   };
 
   const view = (md: string, version: number, history: VersionEntry[]) => {
@@ -1256,6 +1291,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     [/^\/api\/prd\/regenerate$/, { POST: async req => json(await regenerate(req.body ? await body(req) : {}), 202) }],
     [/^\/api\/prd\/scope$/, { POST: async req => json(pickScope(await body(req)), 202) }],
     [/^\/api\/prd\/propose$/, { POST: async req => json(propose(req.body ? sentLang((await body(req)).lang) : undefined), 202) }],
+    [/^\/api\/refs\/check$/, { POST: async req => json(checkNow(req.body ? await body(req) : {}), 202) }],
     [/^\/api\/refs$/, {
       POST: async req => json(editRefs('POST', await body(req)), 201),
       PATCH: async req => json(editRefs('PATCH', await body(req))),

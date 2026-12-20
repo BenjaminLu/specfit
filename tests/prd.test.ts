@@ -42,3 +42,17 @@ test('each source becomes prd/<n>-<slug>.md, HTML converted', () => {
   expect(files[0]!.md).toContain('Up to six.');
   expect(files[1]!.md).toContain('**10 minutes**');
 });
+
+test('a source a check saved (confluence-<id>-v<n>.html) is replaced by a refresh like any page source', async () => {
+  const { addRef } = await import('../src/refs.ts');
+  const { refreshSources } = await import('../src/prd.ts');
+  const url = 'https://acme.atlassian.net/wiki/spaces/X/pages/1/A';
+  addRef(dir, { url, kind: 'page', role: 'prd' });
+  mkdirSync(join(dir, 'source'), { recursive: true });
+  writeFileSync(join(dir, 'source', 'a.md'), '# A\n');
+  writeFileSync(join(dir, 'source', 'confluence-1-v3.html'), '<h1>old</h1>');
+  writePrd(dir, { sources: ['source/a.md', 'source/confluence-1-v3.html'], pieces: null, scope: null, generated: null });
+  const page = { title: 'A', input: { filename: 'confluence-1.html', bytes: Buffer.from('<h1>new</h1>') }, images: 0, macros: [], version: 4, design: null };
+  const r = await refreshSources(dir, async () => page);
+  expect(r.sources).toEqual(['source/a.md', 'source/confluence-1.html']);
+});

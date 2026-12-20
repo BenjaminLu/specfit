@@ -115,3 +115,22 @@ test('PATCH refuses what cannot be: a Figma file followed or given a role, nothi
   expect((await send('PATCH', '/api/refs', { url: 'https://acme.atlassian.net/wiki/spaces/X/pages/9/Z', follow: true })).status).toBe(404);
   expect((await get('/api/doc')).refs.pages[1].role).toBeUndefined();
 });
+
+test('POST /api/refs/check answers 202, shows its results, and a second one while checking is 409', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(r => (release = r));
+  const page = { title: 'A', input: { filename: 'confluence-1.html', bytes: Buffer.from('<p>a</p>') }, images: 0, macros: [], version: 2, design: null };
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: { read: async () => { await gate; return page; }, version: async () => 2 } });
+  await send('POST', '/api/refs', { url: PRD }); // adding a page starts a check
+  expect((await get('/api/doc')).refs.checking).toBe(true);
+  expect((await send('POST', '/api/refs/check', {})).status).toBe(409);
+  release();
+  for (let i = 0; i < 100 && (await get('/api/doc')).refs.checking; i++) await Bun.sleep(20);
+  const d = await get('/api/doc');
+  expect(d.refs.checking).toBe(false);
+  expect(d.refs.results).toEqual([{ url: PRD, state: 'baseline', version: 2 }]);
+  expect(d.refs.pages[0].seen.version).toBe(2);
+  expect((await send('POST', '/api/refs/check', { url: PRD })).status).toBe(202);
+  for (let i = 0; i < 100 && (await get('/api/doc')).refs.checking; i++) await Bun.sleep(20);
+  expect((await get('/api/doc')).refs.results).toEqual([{ url: PRD, state: 'same', version: 2 }]);
+});
