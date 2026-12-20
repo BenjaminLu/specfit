@@ -207,10 +207,11 @@ export function parseDoc(md: string): DesignDoc {
     if (headLine !== undefined && heading) {
       const depth = heading[1]!.length;
       const headingText = heading[2] ?? '';
-      if (!idLine && depth === 1 && !title) {
+      // An @id line with an unsafe id does not keep the first heading from being the title.
+      if (!idLine?.[1] && depth === 1 && !title) {
         title = headingText;
-        text += line;
-        i++;
+        text += lines.slice(i, head + 1).join('');
+        i = head + 1;
         continue;
       }
       const node: Prose = { type: 'h', id: idLine?.[1] ?? '', text: headingText, depth, raw: lines.slice(i, head + 1).join('') };

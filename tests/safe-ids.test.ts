@@ -204,13 +204,9 @@ describe('Round 4 lows', () => {
     expect(out).toContain('<!-- @id \u00E9x -->\nA paragraph.');
   });
 
-  test('N4 a zero-width joiner or non-joiner between letters is part of an id; at an edge it is not', () => {
-    expect(isSafeId('\u0915\u094D\u200D\u0937')).toBe(true);
-    expect(isSafeId('\u0645\u200C\u0646')).toBe(true);
-    expect(isSafeId('\u200Dab')).toBe(false);
-    expect(isSafeId('ab\u200C')).toBe(false);
-    expect(isSafeId('a\u200D\u200Db')).toBe(false);
-    expect(isSafeId('a\u200Bb')).toBe(false);
+  test('Round 5: a zero-width joiner or non-joiner is never part of an id (look-alike twins)', () => {
+    for (const id of ['\u0915\u094D\u200D\u0937', '\u0645\u200C\u0646', '\u200Dab', 'ab\u200C', 'a\u200Bb']) expect(isSafeId(id), JSON.stringify(id)).toBe(false);
+    expect(asIsMarkdown('x.html', '# T\n\n```flow id=a\u200Db\nflowchart LR\n  a --> b\n```\n')).toContain('```flow id=a-b\n');
   });
 
   for (const name of ['design-apply', 'design-chat', 'design-chat-session', 'design-import'])
@@ -222,5 +218,25 @@ describe('Round 4 lows', () => {
   test('the importer renames the id it matched, not the first "id=" in the line', () => {
     const out = asIsMarkdown('x.html', '# T\n\n```flow note=xid=a"b id=a"b\nflowchart LR\n  a --> b\n```\n');
     expect(out).toContain('```flow note=xid=a"b id=a-b\n');
+  });
+});
+
+describe('Round 5 lows', () => {
+  for (const [given, want] of [
+    ['<!-- @id !-- -->', '<!-- @id p -->'],
+    ['<!-- @id <!-- -->', '<!-- @id p -->'],
+    ['<!-- @id @id -->', '<!-- @id id -->'],
+    ['<!-- @id a"b -->  ', '<!-- @id a-b -->  '],
+  ] as const)
+    test(`the importer rebuilds ${JSON.stringify(given)} as a whole @id line`, () => {
+      const out = asIsMarkdown('x.html', `# T\n\n${given}\nA paragraph.\n`);
+      expect(out).toContain(`\n${want}\nA paragraph.`);
+      const doc = parseDoc(out);
+      expect(doc.nodes[0]!.id).not.toBe('');
+    });
+
+  test('an unsafe @id line above the title does not take the title', () => {
+    const d = parseDoc('<!-- @id a"b -->\n# My design\n\nPara.\n');
+    expect(d.title).toBe('My design');
   });
 });

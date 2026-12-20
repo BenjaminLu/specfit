@@ -302,7 +302,8 @@ export function asIsMarkdown(filename: string, given: string): string {
       out.push(line.slice(0, open.at) + rename(open.id, 'block') + line.slice(open.at + open.id.length));
     } else if (idLine && !isSafeId(idLine[1]!)) {
       // An @id line with an unsafe id is renamed in place, as a block id is.
-      out.push(line.replace(idLine[1]!, rename(idLine[1]!, 'p')));
+      // The line is written anew, keeping only what ends it: its id may hold anything, `<!--` included.
+      out.push(`<!-- @id ${rename(idLine[1]!, 'p')} -->${/[ \t]*\r?\n?$/.exec(line)![0]}`);
     } else out.push(line);
   });
   const md = out.join('');
