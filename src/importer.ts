@@ -26,7 +26,7 @@ import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import TurndownService from 'turndown';
 import { addLink, readLinks, type Link } from './link.ts';
 import { writePrd } from './prd.ts';
-import { addRef, readRefs, referencesMarkdown, withReferences, type PageRef } from './refs.ts';
+import { addRef, readRefs, referencesMarkdown, withReferences, type NewRef } from './refs.ts';
 import {
   importRound,
   loadConfig,
@@ -394,7 +394,7 @@ export function prepareImport(
     /** A PRD is kept as a source and a reference: design.md starts with only its title. Default 'design'. */
     kind?: 'prd' | 'design';
     /** References and repo links to keep with the design, listed in its References section. */
-    refs?: PageRef[];
+    refs?: NewRef[];
     links?: Link[];
   },
 ): Prepared {

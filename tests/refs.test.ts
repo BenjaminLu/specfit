@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addLink, LOCAL_FILE, readLinks } from '../src/link.ts';
-import { addRef, readRefs, referencesMarkdown, refKind, REFS_END, REFS_START, removeRef, setPrd, shortUrl, withReferences } from '../src/refs.ts';
+import { addRef, readRefs, referencesMarkdown, refKind, REFS_END, REFS_START, removeRef, setFollow, setRole, setSeen, shortUrl, withReferences } from '../src/refs.ts';
 
 let dir: string;
 beforeEach(() => {
@@ -33,22 +33,43 @@ describe('kept in .local.json', () => {
     expect(addRef(dir, { url: PRD, kind: 'page' })).toBe(true);
     expect(addRef(dir, { url: PRD, kind: 'page' })).toBe(false);
     expect(addRef(dir, { url: FIG, kind: 'figma' })).toBe(true);
-    expect(setPrd(dir, PRD, true)).toBe(true);
-    expect(readRefs(dir)).toEqual([{ url: PRD, kind: 'page', prd: true }, { url: FIG, kind: 'figma' }]);
-    expect(setPrd(dir, PRD, false)).toBe(true);
-    expect(readRefs(dir)[0]).toEqual({ url: PRD, kind: 'page' });
+    expect(setRole(dir, PRD, 'prd')).toBe(true);
+    expect(readRefs(dir)).toEqual([{ url: PRD, kind: 'page', role: 'prd', follow: true }, { url: FIG, kind: 'figma', follow: false }]);
+    expect(setRole(dir, PRD, null)).toBe(true);
+    expect(readRefs(dir)[0]).toEqual({ url: PRD, kind: 'page', follow: true });
     expect(removeRef(dir, PRD)).toBe(true);
     expect(removeRef(dir, PRD)).toBe(false);
-    expect(readRefs(dir)).toEqual([{ url: FIG, kind: 'figma' }]);
+    expect(readRefs(dir)).toEqual([{ url: FIG, kind: 'figma', follow: false }]);
   });
 
   test('links and refs keep each other, and other keys', () => {
     writeFileSync(join(dir, LOCAL_FILE), JSON.stringify({ links: [{ repo: '/r', branch: 'main' }], mine: 1 }));
-    addRef(dir, { url: PRD, kind: 'page', prd: true });
+    addRef(dir, { url: PRD, kind: 'page', role: 'prd' });
     expect(readLinks(dir)).toEqual([{ repo: '/r', branch: 'main' }]);
     addLink(dir, { repo: '/s', branch: 'dev' });
-    expect(readRefs(dir)).toEqual([{ url: PRD, kind: 'page', prd: true }]);
+    expect(readRefs(dir)).toEqual([{ url: PRD, kind: 'page', role: 'prd', follow: true }]);
     expect(JSON.parse(readFileSync(join(dir, LOCAL_FILE), 'utf8')).mine).toBe(1);
+  });
+
+  test('old prd:true reads as role prd, followed, no seen', () => {
+    writeFileSync(join(dir, LOCAL_FILE), JSON.stringify({ refs: [{ url: PRD, kind: 'page', prd: true }, { url: FIG, kind: 'figma' }] }));
+    expect(readRefs(dir)).toEqual([{ url: PRD, kind: 'page', role: 'prd', follow: true }, { url: FIG, kind: 'figma', follow: false }]);
+  });
+
+  test('a Figma file is never followed', () => {
+    addRef(dir, { url: FIG, kind: 'figma' });
+    expect(setFollow(dir, FIG, true)).toBe(true);
+    expect(readRefs(dir)[0]!.follow).toBe(false);
+    expect(setFollow(dir, 'https://nowhere.example/x', true)).toBe(false);
+  });
+
+  test('setFollow false keeps seen', () => {
+    addRef(dir, { url: PRD, kind: 'page' });
+    setSeen(dir, PRD, { version: 9, source: 'prd-1.md', design: 14 }, 11);
+    setFollow(dir, PRD, false);
+    expect(readRefs(dir)[0]).toEqual({ url: PRD, kind: 'page', follow: false, seen: { version: 9, source: 'prd-1.md', design: 14 }, latest: 11 });
+    setSeen(dir, PRD, { version: 11, source: 'prd-1.md' }, null);
+    expect(readRefs(dir)[0]!.latest).toBeUndefined();
   });
 
   test('a broken file is no reference, not a crash', () => {
@@ -60,7 +81,7 @@ describe('kept in .local.json', () => {
 describe('the References section', () => {
   test('a start marker whose end was lost is left alone, and the captain\'s text after it survives the next two syncs', () => {
     const md = `# T\n\n${REFS_START}\n## References\n\nMy own paragraph.\n`;
-    const s1 = referencesMarkdown([{ url: 'https://a.atlassian.net/wiki/x', kind: 'page', prd: true }], []);
+    const s1 = referencesMarkdown([{ url: 'https://a.atlassian.net/wiki/x', kind: 'page', role: 'prd', follow: true }], []);
     const once = withReferences(md, s1);
     expect(once).toContain('My own paragraph.');
     const twice = withReferences(once, referencesMarkdown([], []) || s1.replace('PRD', 'Page'));
@@ -69,9 +90,23 @@ describe('the References section', () => {
   });
 
   const section = referencesMarkdown(
-    [{ url: PRD, kind: 'page', prd: true }, { url: FIG, kind: 'figma' }, { url: 'https://example.com/notes', kind: 'page' }],
+    [{ url: PRD, kind: 'page', role: 'prd', follow: true }, { url: FIG, kind: 'figma', follow: false }, { url: 'https://example.com/notes', kind: 'page', follow: true }],
     [{ repo: '/code/booking-api', branch: 'feat/group-booking' }],
   );
+
+  test('referencesMarkdown shows role and version', () => {
+    const s = referencesMarkdown(
+      [
+        { url: PRD, kind: 'page', role: 'prd', follow: true, seen: { version: 9, source: 's' } },
+        { url: 'https://acme.atlassian.net/wiki/spaces/X/pages/2/D', kind: 'page', role: 'design', follow: true, seen: { version: 14, source: 's' } },
+        { url: 'https://example.com/notes', kind: 'page', follow: true },
+      ],
+      [],
+    );
+    expect(s).toContain(`- PRD: [acme.atlassian.net/…/12345/Group+class+booking](${PRD}) · v9`);
+    expect(s).toContain('- Design: [acme.atlassian.net/…/2/D](https://acme.atlassian.net/wiki/spaces/X/pages/2/D) · v14');
+    expect(s).toContain('- Page: [example.com/notes](https://example.com/notes)\n');
+  });
 
   test('lists each kind, between the markers', () => {
     expect(section).toBe(

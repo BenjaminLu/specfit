@@ -124,7 +124,7 @@ function scopeHTML(p: PrdView): string {
 function generatingHTML(p: PrdView): string {
   const picked = (p.pieces ?? []).filter(x => p.scope?.picked.includes(x.id)).map(x => x.title);
   const repos = S.data!.refs.repos.map(r => r.folder);
-  const prds = Math.max(1, S.data!.refs.pages.filter(x => x.prd).length);
+  const prds = Math.max(1, S.data!.refs.pages.filter(x => x.role === 'prd').length);
   return `<div class="sc-card"><div class="sc-kick">${T('Writing', 'Writing · 生成中')}</div><h3>${esc(T('Writing the design for your part', '依你選的範圍寫 design'))}</h3>
   <p>${picked.length ? `${esc(T('Scope: ', '範圍：'))}${esc(picked.join(T(', ', '、')))}。` : ''}${p.scope?.note ? `<br>${esc(T('Note: ', '補充：'))}${esc(p.scope.note)}` : ''}</p>
   <div class="sc-prog">

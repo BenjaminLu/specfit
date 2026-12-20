@@ -11,9 +11,25 @@ import { REFS_END, REFS_START } from './refs-markers.ts';
 export interface PageRef {
   url: string;
   kind: 'page' | 'figma';
-  /** The page is a PRD the design is written from. */
-  prd?: true;
+  /** What the page is to the design: the PRD it is written from, or a design it sits beside. */
+  role?: 'prd' | 'design';
+  /** Whether a refresh looks at the page again; a Figma file is never followed. */
+  follow: boolean;
+  /** The Confluence version last taken in, and where it came from. */
+  seen?: Seen;
+  /** The newest version a check found, when it is newer than `seen`. */
+  latest?: number;
 }
+
+/** What was read of a page: its version, the source text kept for it, and a linked design's version. */
+export interface Seen {
+  version: number;
+  source: string;
+  design?: number;
+}
+
+/** A reference as it is given: its follow state is set when it is added. */
+export type NewRef = Pick<PageRef, 'url' | 'kind' | 'role'>;
 
 export { REFS_END, REFS_START };
 
@@ -48,7 +64,18 @@ export function readRefs(dir: string): PageRef[] {
   for (const x of raw) {
     const r = x as Partial<PageRef> | null;
     if (!r || typeof r.url !== 'string' || !/^https?:\/\//.test(r.url) || out.some(o => o.url === r.url)) continue;
-    out.push({ url: r.url, kind: r.kind === 'figma' ? 'figma' : 'page', ...(r.prd === true ? { prd: true as const } : {}) });
+    const kind = r.kind === 'figma' ? 'figma' : 'page';
+    const role = r.role === 'prd' || r.role === 'design' ? r.role : (x as { prd?: unknown }).prd === true ? 'prd' : undefined;
+    const sn = r.seen as Partial<Seen> | undefined;
+    const seen = sn && typeof sn.version === 'number' && typeof sn.source === 'string' ? { version: sn.version, source: sn.source, ...(typeof sn.design === 'number' ? { design: sn.design } : {}) } : undefined;
+    out.push({
+      url: r.url,
+      kind,
+      ...(role && kind === 'page' ? { role } : {}),
+      follow: kind === 'page' && (typeof r.follow === 'boolean' ? r.follow : true),
+      ...(seen ? { seen } : {}),
+      ...(typeof r.latest === 'number' ? { latest: r.latest } : {}),
+    });
   }
   return out;
 }
@@ -56,10 +83,11 @@ export function readRefs(dir: string): PageRef[] {
 const writeRefs = (dir: string, refs: PageRef[]) => writeLocalKey(dir, 'refs', refs);
 
 /** Adds a reference; the same address again changes nothing. Returns whether it was new. */
-export function addRef(dir: string, ref: PageRef): boolean {
+export function addRef(dir: string, ref: NewRef): boolean {
   const refs = readRefs(dir);
   if (refs.some(r => r.url === ref.url)) return false;
-  writeRefs(dir, [...refs, { url: ref.url, kind: ref.kind, ...(ref.prd ? { prd: true as const } : {}) }]);
+  const role = ref.kind === 'page' ? ref.role : undefined;
+  writeRefs(dir, [...refs, { url: ref.url, kind: ref.kind, ...(role ? { role } : {}), follow: ref.kind === 'page' }]);
   return true;
 }
 
@@ -71,19 +99,37 @@ export function removeRef(dir: string, url: string): boolean {
   return true;
 }
 
-/** Marks a page as a PRD, or not. Returns whether the address is a reference. */
-export function setPrd(dir: string, url: string, prd: boolean): boolean {
+/** Changes one reference by `change`. Returns whether the address is a reference. */
+function updateRef(dir: string, url: string, change: (r: PageRef) => PageRef): boolean {
   const refs = readRefs(dir);
   if (!refs.some(r => r.url === url)) return false;
-  writeRefs(dir, refs.map(r => (r.url !== url ? r : { url: r.url, kind: r.kind, ...(prd ? { prd: true as const } : {}) })));
+  writeRefs(dir, refs.map(r => (r.url === url ? change(r) : r)));
   return true;
+}
+
+/** Gives a page a role, or none. Returns whether the address is a reference. */
+export function setRole(dir: string, url: string, role: 'prd' | 'design' | null): boolean {
+  return updateRef(dir, url, ({ role: _, ...r }) => (role && r.kind === 'page' ? { ...r, role } : r));
+}
+
+/** Follows a page, or stops; what was seen stays. A Figma file is never followed. */
+export function setFollow(dir: string, url: string, follow: boolean): boolean {
+  return updateRef(dir, url, r => ({ ...r, follow: follow && r.kind === 'page' }));
+}
+
+/** Records the version taken in (null forgets it) and, when given, the newest version found (null forgets that). */
+export function setSeen(dir: string, url: string, seen: Seen | null, latest?: number | null): boolean {
+  return updateRef(dir, url, ({ seen: _s, latest: _l, ...r }) => {
+    const keep = latest === undefined ? _l : latest;
+    return { ...r, ...(seen ? { seen } : {}), ...(typeof keep === 'number' ? { latest: keep } : {}) };
+  });
 }
 
 /** The section, markers included; nothing to list gives ''. */
 export function referencesMarkdown(refs: PageRef[], links: Link[]): string {
   if (!refs.length && !links.length) return '';
   const lines = [
-    ...refs.map(r => `- ${r.kind === 'figma' ? 'Figma' : r.prd ? 'PRD' : 'Page'}: [${shortUrl(r.url)}](${r.url})`),
+    ...refs.map(r => `- ${r.kind === 'figma' ? 'Figma' : r.role === 'prd' ? 'PRD' : r.role === 'design' ? 'Design' : 'Page'}: [${shortUrl(r.url)}](${r.url})${r.seen ? ` · v${r.seen.version}` : ''}`),
     ...links.map(l => `- Repo: \`${basename(linkedPath(l)) || l.repo}\` @ \`${l.branch}\``),
   ];
   return [REFS_START, '## References', '', ...lines, REFS_END].join('\n');

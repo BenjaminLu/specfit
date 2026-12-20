@@ -13,7 +13,7 @@ type Page = DocView['refs']['pages'][number];
 const tag = (p: Page) =>
   p.kind === 'figma'
     ? '<span class="rf-tag fig">Figma</span>'
-    : `<button class="rf-tag${p.prd ? ' prd' : ''}" data-prd="${esc(p.url)}" title="${esc(p.prd ? T('A PRD: click to make it a plain page', 'PRD：點一下改成一般頁面') : T('A page: click to mark it as a PRD', '一般頁面：點一下標成 PRD'))}">${p.prd ? 'PRD' : T('page', '頁面')}</button>`;
+    : `<button class="rf-tag${p.role === 'prd' ? ' prd' : ''}" data-prd="${esc(p.url)}" title="${esc(p.role === 'prd' ? T('A PRD: click to make it a plain page', 'PRD：點一下改成一般頁面') : T('A page: click to mark it as a PRD', '一般頁面：點一下標成 PRD'))}">${p.role === 'prd' ? 'PRD' : T('page', '頁面')}</button>`;
 
 const pagesHTML = (d: DocView) =>
   d.refs.pages
@@ -29,7 +29,7 @@ function body(d: DocView): string {
 <div class="rf-sub">${esc(T("These are listed in design.md's References section, and are what the agent reads when it writes the design.", '這些會列在 design.md 的 References 段落，也是 agent 生成時讀的來源。'))}</div>
 <h4>Pages</h4><div id="rfPages">${pagesHTML(d)}</div>
 <form class="rf-add" id="rfAdd"><input type="url" id="rfUrl" required placeholder="${esc(T('Paste a Confluence or Figma address', '貼上 Confluence 或 Figma 網址'))}"><button class="btn sm" type="submit">Add</button></form>
-<label class="rf-prd"><input type="checkbox" id="rfPrd"${d.refs.pages.some(p => p.prd) ? ' checked' : ''}> ${esc(T('This is a PRD', '這是 PRD'))}</label>
+<label class="rf-prd"><input type="checkbox" id="rfPrd"${d.refs.pages.some(p => p.role === 'prd') ? ' checked' : ''}> ${esc(T('This is a PRD', '這是 PRD'))}</label>
 <h4>Repos</h4><div id="rfRepos">${reposHTML(d)}</div>
 <div id="rfWarn">${warnHTML(d)}</div>
 <div class="rf-foot"><span class="rf-note">${esc(T('A Figma address is kept as a link; its content is not read.', 'Figma 只存連結，不讀內容。'))}</span><button class="btn" id="rfDone">Done</button></div>`;

@@ -55,7 +55,7 @@ export interface DocView {
   /** An import's agent stage in progress. */
   import: ImportRound | null;
   /** The references: pages (a PRD among them) and Figma files, and the repos and branches it is read against, by folder name: never a full path. */
-  refs: { pages: { url: string; kind: 'page' | 'figma'; prd?: true }[]; repos: { folder: string; branch: string }[] };
+  refs: { pages: { url: string; kind: 'page' | 'figma'; role?: 'prd' | 'design'; follow: boolean; seen?: { version: number; source: string; design?: number }; latest?: number }[]; repos: { folder: string; branch: string }[] };
   /** A design written from a PRD: where it stands. Null for any other design. */
   prd: PrdView | null;
   /** Nothing structured in the design yet (no block, no comment): the page offers to import a document. */

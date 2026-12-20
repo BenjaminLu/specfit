@@ -69,7 +69,7 @@ import { addLink, linkedPath, LinkError, readLinks, removeLinks, resolveLink, ty
 import { generateDesign } from './generate.ts';
 import { PRD_FILE, prdMarkdown, readPrdDetailed, refreshSources, writePrd } from './prd.ts';
 import { proposeScope } from './scope.ts';
-import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setPrd, withReferences } from './refs.ts';
+import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, setRole, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
 import { decisionRecords } from './discuss/log.ts';
@@ -378,7 +378,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     const { state, problem } = readPrdDetailed(dir);
     if (problem) console.error(`specfit: ${tildePath(join(dir, PRD_FILE))} cannot be read: ${problem}`);
     if (!state) return null;
-    const prds = readRefs(dir).filter(r => r.prd).map(r => r.url);
+    const prds = readRefs(dir).filter(r => r.role === 'prd').map(r => r.url);
     const from = state.generatedFrom ?? [];
     const added = state.generated === null ? [] : prds.filter(u => !from.includes(u));
     const removed = state.generated === null ? [] : from.filter(u => !prds.includes(u));
@@ -496,7 +496,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     if (url !== undefined && (typeof url !== 'string' || !/^https?:\/\/\S+$/.test(url.trim()))) throw new HttpError(400, 'url must be an http or https address');
     const u = typeof url === 'string' ? url.trim() : null;
     if (method === 'POST') {
-      if (u) addRef(dir, { url: u, kind: refKind(u), ...(b.prd === true && refKind(u) === 'page' ? { prd: true as const } : {}) });
+      if (u) addRef(dir, { url: u, kind: refKind(u), ...(b.prd === true && refKind(u) === 'page' ? { role: 'prd' as const } : {}) });
       else if (typeof b.repo === 'string' && b.repo.trim()) {
         try {
           addLink(dir, resolveLink(b.repo.trim(), typeof b.branch === 'string' && b.branch.trim() ? b.branch.trim() : undefined));
@@ -506,8 +506,11 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
         }
       } else throw new HttpError(400, 'give a url, or a repo');
     } else if (method === 'PATCH') {
-      if (!u || typeof b.prd !== 'boolean') throw new HttpError(400, 'give a url and prd: true or false');
-      if (!setPrd(dir, u, b.prd)) throw new HttpError(404, `${u} is not a reference`);
+      const role = b.role === 'prd' || b.role === 'design' || b.role === null ? b.role : typeof b.prd === 'boolean' ? (b.prd ? 'prd' : null) : undefined;
+      if (!u || (role === undefined && typeof b.follow !== 'boolean')) throw new HttpError(400, 'give a url and a role (prd, design or null), prd: true or false, or follow: true or false');
+      if (role === undefined && b.follow === true && refKind(u) === 'figma') throw new HttpError(400, 'a Figma file is only a link; it is not followed');
+      const ok = role !== undefined ? setRole(dir, u, role) : setFollow(dir, u, b.follow as boolean);
+      if (!ok) throw new HttpError(404, `${u} is not a reference`);
     } else if (u) {
       if (!removeRef(dir, u)) throw new HttpError(404, `${u} is not a reference`);
     } else if (typeof b.folder === 'string' && typeof b.branch === 'string') {
@@ -894,7 +897,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       }
     }
     const ref = form.get('ref');
-    const refs = typeof ref === 'string' && /^https?:\/\//.test(ref) ? [{ url: ref, kind: refKind(ref), ...(kind === 'prd' && refKind(ref) === 'page' ? { prd: true as const } : {}) }] : [];
+    const refs = typeof ref === 'string' && /^https?:\/\//.test(ref) ? [{ url: ref, kind: refKind(ref), ...(kind === 'prd' && refKind(ref) === 'page' ? { role: 'prd' as const } : {}) }] : [];
     let prep: ReturnType<typeof prepareImport>;
     try {
       prep = prepareImport(input, { home: opts.home, name: opts.name, kind, refs, links });

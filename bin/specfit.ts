@@ -243,7 +243,7 @@ async function importCommand(argv: string[]): Promise<never> {
   let page: Page | null = null;
   try {
     if (isUrl(file)) page = await readPage(file, l => console.error(l));
-    const refs = page ? [{ url: file, kind: refKind(file), ...(prd && refKind(file) === 'page' ? { prd: true as const } : {}) }] : [];
+    const refs = page ? [{ url: file, kind: refKind(file), ...(prd && refKind(file) === 'page' ? { role: 'prd' as const } : {}) }] : [];
     if (links.length) ignoreLocal(home);
     prep = prepareImport(page?.input ?? readSourceFile(resolve(file)), { home, name, force, kind: prd ? 'prd' : 'design', refs, links });
   } catch (e) {

@@ -97,7 +97,7 @@ test('a Confluence address imported as a PRD is kept as a PRD reference', async 
     const r = await importForm([['kind', 'prd'], ['address', url]]);
     expect(r.status).toBe(202);
     const dir = join(home, ((await r.json()) as { name: string }).name);
-    expect(readRefs(dir)).toEqual([{ url, kind: 'page', prd: true }]);
+    expect(readRefs(dir)).toEqual([{ url, kind: 'page', role: 'prd', follow: true }]);
     expect(readFileSync(join(dir, 'design.md'), 'utf8')).toContain(`- PRD: [acme.atlassian.net/…/123/Booking+rules](${url})`);
   } finally {
     globalThis.fetch = real;

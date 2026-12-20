@@ -30,7 +30,7 @@ afterEach(() => {
 
 test('the pieces the agent lists are saved and returned', async () => {
   process.env.FAKE_AGENT = 'scope';
-  addRef(dir, { url: 'https://acme.atlassian.net/wiki/spaces/X/pages/1/A', kind: 'page', prd: true });
+  addRef(dir, { url: 'https://acme.atlassian.net/wiki/spaces/X/pages/1/A', kind: 'page', role: 'prd' });
   const r = await proposeScope(dir, cfg(), { lang: 'en' });
   expect(r).toEqual({
     ok: true,

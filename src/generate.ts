@@ -57,7 +57,7 @@ export async function generateDesign(
         '',
         'The PRD, as Markdown files in the current directory:',
         ...fence('prd', prdFiles.map(f => f.name)),
-        ...(refs.length ? ['', 'The references (pages and Figma files; a Figma file is only a link):', ...fence('refs', refs.map(x => `${x.prd ? 'PRD' : x.kind === 'figma' ? 'Figma' : 'Page'} ${x.url}`))] : []),
+        ...(refs.length ? ['', 'The references (pages and Figma files; a Figma file is only a link):', ...fence('refs', refs.map(x => `${x.role === 'prd' ? 'PRD' : x.kind === 'figma' ? 'Figma' : 'Page'} ${x.url}`))] : []),
         ...(decisions.length ? ['', 'Decisions taken with the captain in Discuss, one JSON object a line:', ...fence('decisions', decisions)] : []),
         ...(repo.size
           ? ['', 'Read-only copies of files from the repos this design describes, under repo/ (each in a folder <repo>@<branch> when there are several):', ...fence('files', [...repo.keys()]), 'Derive the ER and API from them where they cover the scope, and mark every element you derived with its path after repo/.']
@@ -71,7 +71,7 @@ export async function generateDesign(
   const doc = r.final ?? r.start.doc;
   const version = r.version ?? r.start.version;
   const now = readPrd(dir);
-  if (now) writePrd(dir, { ...now, generated: version, generatedFrom: readRefs(dir).filter(x => x.prd).map(x => x.url) });
+  if (now) writePrd(dir, { ...now, generated: version, generatedFrom: readRefs(dir).filter(x => x.role === 'prd').map(x => x.url) });
   return {
     ok: true,
     name,

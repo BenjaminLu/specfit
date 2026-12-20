@@ -50,7 +50,7 @@ test('a page, a Figma file and a repo are listed, and written into design.md', a
   expect((await send('POST', '/api/refs', { url: FIG })).status).toBe(201);
   expect((await send('POST', '/api/refs', { repo })).status).toBe(201);
   const d = await get('/api/doc');
-  expect(d.refs.pages).toEqual([{ url: PRD, kind: 'page', prd: true }, { url: FIG, kind: 'figma' }]);
+  expect(d.refs.pages).toEqual([{ url: PRD, kind: 'page', role: 'prd', follow: true }, { url: FIG, kind: 'figma', follow: false }]);
   expect(d.refs.repos).toEqual([{ folder: 'booking-api', branch: 'main' }]);
   expect(JSON.stringify(d)).not.toContain(repo);
   expect(md()).toContain(`- PRD: [acme.atlassian.net/…/1/A](${PRD})`);

@@ -23,7 +23,7 @@ beforeEach(() => {
   record = join(home, 'prompt.txt');
   const prep = prepareImport(
     { filename: 'prd.md', bytes: Buffer.from('# Group booking\n\nThe secret PRD sentence.\n') },
-    { home, name: 'g', kind: 'prd', refs: [{ url: PRD, kind: 'page', prd: true }] },
+    { home, name: 'g', kind: 'prd', refs: [{ url: PRD, kind: 'page', role: 'prd' }] },
   );
   dir = prep.dir;
   const s = readPrd(dir)!;
@@ -107,7 +107,7 @@ describe('regenerate', () => {
 
   test('a PRD reference that is not a Confluence page is kept as a link, and said', async () => {
     addRef(dir, { url: 'https://www.figma.com/design/x/Y', kind: 'figma' });
-    addRef(dir, { url: 'https://example.com/prd', kind: 'page', prd: true });
+    addRef(dir, { url: 'https://example.com/prd', kind: 'page', role: 'prd' });
     const r = await refreshSources(dir, async () => page('Group booking', 'x'));
     expect(r.notes).toEqual(['https://example.com/prd: kept as a link, not read (only Confluence pages are read)']);
   });

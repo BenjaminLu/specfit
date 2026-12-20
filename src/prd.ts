@@ -100,7 +100,7 @@ export async function refreshSources(dir: string, read: (address: string, say: (
   if (!s) throw new ImportError('this design was not written from a PRD', 'notFile');
   const notes: string[] = [];
   const pages: Page[] = [];
-  for (const r of readRefs(dir).filter(x => x.prd)) {
+  for (const r of readRefs(dir).filter(x => x.role === 'prd')) {
     try {
       parsePageUrl(r.url);
     } catch {
