@@ -20,7 +20,7 @@
 // overwrites or deletes the captain's work.
 
 import { REFS_END, REFS_START } from './refs-markers.ts';
-import { readLinks } from './link.ts';
+import { git, readLinks } from './link.ts';
 import { readRefs, referencesMarkdown, withReferences } from './refs.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -1312,13 +1312,14 @@ interface GitState {
 
 /** Status and mtime of every changed or untracked file in the repo around `dir`; null outside git. */
 function gitState(dir: string): GitState | null {
-  const top = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  // link.ts's git: no fsmonitor hook the repo configures runs, and no optional lock is taken.
+  const top = git(dir, ['rev-parse', '--show-toplevel']);
   if (top.status !== 0) return null;
-  const root = realpathSync(top.stdout.trim());
-  const st = spawnSync('git', ['-C', root, 'status', '--porcelain', '-z', '-uall'], { encoding: 'utf8' });
+  const root = realpathSync(String(top.stdout).trim());
+  const st = git(root, ['status', '--porcelain', '-z', '-uall']);
   if (st.status !== 0) return null;
   const files = new Map<string, string>();
-  const tokens = st.stdout.split('\0');
+  const tokens = String(st.stdout).split('\0');
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]!;
     if (t.length < 4) continue;

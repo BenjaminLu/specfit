@@ -621,6 +621,19 @@ describe('applyRound', () => {
     expect(lines.join('\n')).toContain('source/a.md');
   });
 
+  test("L1 the round's look at the repo around the design runs no fsmonitor hook the repo configures", async () => {
+    gitRepo();
+    const marker = join(root, 'fsmonitor-ran');
+    const hook = join(root, 'hook.sh');
+    writeFileSync(hook, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+    spawnSync('git', ['-C', root, 'config', 'core.fsmonitor', hook]);
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const r = await run('happy', s);
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(existsSync(marker)).toBe(false);
+  });
+
   test('#6 Claude gets the prompt on stdin: no argument carries it, and a prompt over 128 KB goes through', async () => {
     const s = new DesignStore(dir);
     const long = `送出前要先確認還有名額。${'很長的說明。'.repeat(9_000)}`;
