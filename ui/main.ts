@@ -1962,12 +1962,21 @@ function wire(): void {
     const v = viewFromHash();
     if (v && v !== UI.view) switchView(v, true);
   });
+  // The status pill fits its items whenever its room changes: a resize, the header coming back after
+  // Whole window (it was measured while hidden), fonts arriving late. The width it settled at is kept so
+  // its own change does not set it off again.
+  let statusW = -1;
+  new ResizeObserver(() => {
+    const w = $('#status').clientWidth;
+    if (w === statusW || !w) return;
+    fitStatus();
+    statusW = $('#status').clientWidth;
+  }).observe($('#status'));
   let rz: ReturnType<typeof setTimeout> | undefined;
   window.addEventListener('resize', () => {
     clearTimeout(rz);
     rz = setTimeout(() => {
       fitSide();
-      fitStatus();
       relayout();
       if (UI.max) showLit();
       placePopover();
