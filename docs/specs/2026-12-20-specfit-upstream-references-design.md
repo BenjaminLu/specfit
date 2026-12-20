@@ -1,6 +1,6 @@
 # Following the pages a design is written from, and a design's files
 
-Status: draft, 2026-12-20.
+Status: implemented, 2026-12-20.
 
 ## Intent
 
