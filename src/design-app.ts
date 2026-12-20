@@ -1599,7 +1599,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       const m = re.exec(path);
       if (!m) continue;
       const h = methods[req.method];
-      if (!h) return new Response(JSON.stringify({ error: 'method not allowed' }), { status: 405, headers: { allow: Object.keys(methods).join(', '), 'content-type': 'application/json' } });
+      if (!h) return new Response(JSON.stringify({ error: 'method not allowed' }), { status: 405, headers: { allow: Object.keys(methods).join(', '), 'content-type': 'application/json', 'x-content-type-options': 'nosniff' } });
       try {
         return await h(req, m, srv);
       } catch (e) {
