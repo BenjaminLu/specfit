@@ -12,9 +12,42 @@ import { repoFiles } from './importer.ts';
 import { MAX_REPO_BYTES, MAX_REPO_FILES } from './repo-read.ts';
 import { prdMarkdown, readPrd, writePrd, type Piece } from './prd.ts';
 import { readRefs } from './refs.ts';
+import { cut } from './text-cap.ts';
 
 export const SCOPE_TIMEOUT_MS = 5 * 60_000;
-const PIECE = /^\s*[-*]?\s*piece:\s*([a-z0-9-]{1,40})\s*\|\s*([^|]+?)\s*\|\s*(.+?)\s*$/;
+// The start of a piece line, up to the bar after its id. The rest is read in code: three runs of \s
+// around two lazy parts made a long line take time in the cube of its length.
+const PIECE_HEAD = /^\s*(?:[-*]\s*)?piece:\s*([a-z0-9-]{1,40})\s*\|/;
+const LINE_END = /[\r\u2028\u2029]/;
+/** The longest piece title and summary kept: the agent writes them, and every page shows them. */
+const MAX_PIECE_TITLE = 200;
+const MAX_PIECE_SUMMARY = 2000;
+
+/**
+ * A piece line read as /^\s*[-*]?\s*piece:\s*([a-z0-9-]{1,40})\s*\|\s*([^|]+?)\s*\|\s*(.+?)\s*$/
+ * reads it: its id, title and summary, or null.
+ */
+export function pieceLine(line: string): { id: string; title: string; summary: string } | null {
+  const head = PIECE_HEAD.exec(line);
+  if (!head) return null;
+  const rest = line.slice(head[0].length);
+  const bar = rest.indexOf('|');
+  if (bar < 1) return null;
+  const part = rest.slice(0, bar);
+  // A title of blanks only is its last blank, as the pattern took it.
+  const title = part.trim() || part[part.length - 1]!;
+  const tail = rest.slice(bar + 1);
+  let summary = tail.trim();
+  if (summary) {
+    if (LINE_END.test(summary)) return null;
+  } else {
+    let i = tail.length - 1;
+    while (i >= 0 && LINE_END.test(tail[i]!)) i--;
+    if (i < 0) return null;
+    summary = tail[i]!;
+  }
+  return { id: head[1]!, title, summary };
+}
 
 export type ScopeResult = { ok: true; pieces: Piece[] } | { ok: false; reason: FailReason; detail: string };
 
@@ -22,8 +55,8 @@ export type ScopeResult = { ok: true; pieces: Piece[] } | { ok: false; reason: F
 export function parsePieces(text: string): Piece[] | null {
   const pieces: Piece[] = [];
   for (const line of text.split('\n')) {
-    const m = PIECE.exec(line);
-    if (m && !pieces.some(p => p.id === m[1])) pieces.push({ id: m[1]!, title: m[2]!, summary: m[3]! });
+    const m = pieceLine(line);
+    if (m && !pieces.some(p => p.id === m.id)) pieces.push({ id: m.id, title: cut(m.title, MAX_PIECE_TITLE), summary: cut(m.summary, MAX_PIECE_SUMMARY) });
   }
   return pieces.length >= 2 && pieces.length <= 8 ? pieces : null;
 }

@@ -6,21 +6,149 @@
 import { FENCE_RE } from '../src/parse/doc.ts';
 import { esc } from './util.ts';
 
-const PUNCT = '[!-/:-@\\[-`{-~]';
-const URL_PART = '\\(\\s*<?((?:[^\\s()<>]|\\([^\\s()]*\\))*)>?(?:\\s+"[^"]*")?\\s*\\)';
-const LABEL = '((?:\\\\.|`[^`]*`|[^\\]\\\\`])*)';
-const INLINE = new RegExp(
-  [
-    `\\\\(${PUNCT})`, // 1: an escaped character
-    '(`+)(?!`)(.+?)(?<!`)\\2(?!`)', // 2, 3: code
-    `!\\[${LABEL}\\]${URL_PART}`, // 4, 5: a picture
-    `\\[${LABEL}\\]${URL_PART}`, // 6, 7: a link
-    '\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*(?!\\*)', // 8: bold
-    '(?<![\\w*])\\*(?=[^\\s*])(.+?)(?<=[^\\s*])\\*(?![\\w*])', // 9: italics
-    '(<br\\s*/?>| {2,}\\n)', // 10: a line break
-  ].join('|'),
-  'gs',
-);
+// The inline marks are found in one pass. As a pattern, a mark with no end (a `**`, a `[`, a backtick)
+// was read from each place it appears to the end of the text, which takes time in the square of the
+// text's length on text written by someone else. The scan below finds the same marks as
+//   \\(PUNCT) | (`+)(?!`)(.+?)(?<!`)\2(?!`) | !\[LABEL\]URL | \[LABEL\]URL
+//   | \*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*) | (?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*]) | (<br\s*/?>| {2,}\n)
+// (flags gs), where LABEL is ((?:\\.|`[^`]*`|[^\]\\`])*) and URL the URL_PART below: at each place
+// the first mark that can start there, from left to right. Each end is looked up in a list of where
+// the ends are, never searched for again from each start.
+
+type Mark =
+  | { kind: 'char'; ch: string }
+  | { kind: 'code'; code: string }
+  | { kind: 'picture'; alt: string; href: string }
+  | { kind: 'link'; label: string; href: string }
+  | { kind: 'bold'; text: string }
+  | { kind: 'em'; text: string }
+  | { kind: 'br' };
+
+const PUNCT = /[!-/:-@[-`{-~]/;
+// A link's address, from its `(`: read once from each `]`, so it is a pattern.
+const URL_PART = /\(\s*<?((?:[^\s()<>]|\([^\s()]*\))*)>?(?:\s+"[^"]*")?\s*\)/y;
+const BR = /<br\s*\/?>/y;
+const SPACE = /\s/;
+const WORD = /\w/;
+
+/** The places that pass `test`, in order, and the first one at or after a place, for places asked in order. */
+function ends(n: number, test: (i: number) => boolean) {
+  const at: number[] = [];
+  for (let i = 0; i < n; i++) if (test(i)) at.push(i);
+  let k = 0;
+  return (from: number) => {
+    while (k < at.length && at[k]! < from) k++;
+    return at[k];
+  };
+}
+
+function* marks(text: string): Generator<{ index: number; end: number; mark: Mark }> {
+  const n = text.length;
+  const c = (i: number) => text[i];
+  const space = (i: number) => i < 0 || i >= n || SPACE.test(text[i]!);
+
+  // Code: each run of backticks, by its length.
+  const runs = new Map<number, number[]>();
+  const runEnd = new Int32Array(n + 1);
+  for (let i = n - 1; i >= 0; i--) runEnd[i] = c(i) === '`' ? (c(i + 1) === '`' ? runEnd[i + 1]! : i + 1) : i;
+  for (let i = 0; i < n; i++) if (c(i) === '`' && c(i - 1) !== '`') (runs.get(runEnd[i]! - i) ?? runs.set(runEnd[i]! - i, []).get(runEnd[i]! - i)!).push(i);
+  const runAt = new Map<number, number>();
+  const codeEnd = (len: number, from: number) => {
+    const list = runs.get(len);
+    if (!list) return undefined;
+    let k = runAt.get(len) ?? 0;
+    while (k < list.length && list[k]! < from) k++;
+    runAt.set(len, k);
+    return list[k];
+  };
+
+  const boldEnd = ends(n, q => c(q) === '*' && c(q + 1) === '*' && c(q + 2) !== '*' && q > 0 && !space(q - 1));
+  const emEnd = ends(n, q => c(q) === '*' && q > 0 && !space(q - 1) && c(q - 1) !== '*' && !(q + 1 < n && (WORD.test(c(q + 1)!) || c(q + 1) === '*')));
+
+  // A label read from a place: where it stops, at a `]` or not. Each place is read once.
+  const labelStop = new Int32Array(n + 1).fill(-1);
+  const labelEnd = (from: number) => {
+    const seen: number[] = [];
+    let k = from;
+    let stop = -1;
+    while (stop < 0) {
+      if (labelStop[k]! >= 0) stop = labelStop[k]!;
+      else {
+        seen.push(k);
+        const ch = c(k);
+        if (ch === undefined || ch === ']') stop = k;
+        else if (ch === '\\') k + 1 < n ? (k += 2) : (stop = k);
+        else if (ch === '`') {
+          const j = text.indexOf('`', k + 1);
+          j < 0 ? (stop = k) : (k = j + 1);
+        } else k++;
+      }
+    }
+    for (const v of seen) labelStop[v] = stop;
+    return stop;
+  };
+  const urls = new Map<number, RegExpExecArray | null>();
+  const urlAt = (i: number) => {
+    if (!urls.has(i)) {
+      URL_PART.lastIndex = i;
+      urls.set(i, URL_PART.exec(text));
+    }
+    return urls.get(i)!;
+  };
+  const linkAt = (from: number) => {
+    const e = labelEnd(from);
+    if (c(e) !== ']') return null;
+    const u = urlAt(e + 1);
+    return u ? { label: text.slice(from, e), href: u[1]!, end: e + 1 + u[0].length } : null;
+  };
+
+  for (let i = 0; i < n; ) {
+    const ch = c(i);
+    let hit: { end: number; mark: Mark } | null = null;
+    if (ch === '\\') {
+      if (i + 1 < n && PUNCT.test(c(i + 1)!)) hit = { end: i + 2, mark: { kind: 'char', ch: c(i + 1)! } };
+    } else if (ch === '`') {
+      const len = runEnd[i]! - i;
+      const q = codeEnd(len, i + len + 1);
+      if (q !== undefined) hit = { end: q + len, mark: { kind: 'code', code: text.slice(i + len, q) } };
+    } else if (ch === '!') {
+      const l = c(i + 1) === '[' ? linkAt(i + 2) : null;
+      if (l) hit = { end: l.end, mark: { kind: 'picture', alt: l.label, href: l.href } };
+    } else if (ch === '[') {
+      const l = linkAt(i + 1);
+      if (l) hit = { end: l.end, mark: { kind: 'link', label: l.label, href: l.href } };
+    } else if (ch === '*') {
+      if (c(i + 1) === '*' && i + 2 < n && !space(i + 2)) {
+        const q = boldEnd(i + 3);
+        if (q !== undefined) hit = { end: q + 2, mark: { kind: 'bold', text: text.slice(i + 2, q) } };
+      }
+      if (!hit && !(i > 0 && (WORD.test(c(i - 1)!) || c(i - 1) === '*')) && i + 1 < n && !space(i + 1) && c(i + 1) !== '*') {
+        const q = emEnd(i + 2);
+        if (q !== undefined) hit = { end: q + 1, mark: { kind: 'em', text: text.slice(i + 1, q) } };
+      }
+    } else if (ch === '<') {
+      BR.lastIndex = i;
+      const m = BR.exec(text);
+      if (m) hit = { end: i + m[0].length, mark: { kind: 'br' } };
+    } else if (ch === ' ') {
+      // A run of blanks: a break when two or more end the line, and nothing from any blank inside it.
+      let j = i;
+      while (c(j) === ' ') j++;
+      if (j - i >= 2 && c(j) === '\n') hit = { end: j + 1, mark: { kind: 'br' } };
+      else {
+        i = j;
+        continue;
+      }
+    }
+    if (hit) {
+      yield { index: i, ...hit };
+      i = hit.end;
+    } else i++;
+  }
+}
+
+/** Code's text without the one blank that pads each side, when it has more than blanks. */
+const unpad = (t: string) => (t.length >= 3 && t[0] === ' ' && t[t.length - 1] === ' ' && /\S/.test(t) ? t.slice(1, -1) : t);
 
 const link = (href: string, html: string) =>
   /^(https?:\/\/|mailto:)/i.test(href) ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${html}</a>` : html;
@@ -29,28 +157,77 @@ const link = (href: string, html: string) =>
 export function inlineHTML(text: string): string {
   let out = '';
   let last = 0;
-  for (const m of text.matchAll(INLINE)) {
-    out += esc(text.slice(last, m.index));
-    last = m.index + m[0].length;
-    if (m[1] !== undefined) out += esc(m[1]);
-    else if (m[3] !== undefined) out += `<code>${esc(m[3].replace(/^ (.*\S.*) $/s, '$1'))}</code>`;
-    else if (m[5] !== undefined) out += link(m[5], `${inlineHTML(m[4]!) || esc(m[5])}`);
-    else if (m[7] !== undefined) out += link(m[7], inlineHTML(m[6]!));
-    else if (m[8] !== undefined) out += `<b>${inlineHTML(m[8])}</b>`;
-    else if (m[9] !== undefined) out += `<em>${inlineHTML(m[9])}</em>`;
+  for (const { index, end, mark: m } of marks(text)) {
+    out += esc(text.slice(last, index));
+    last = end;
+    if (m.kind === 'char') out += esc(m.ch);
+    else if (m.kind === 'code') out += `<code>${esc(unpad(m.code))}</code>`;
+    else if (m.kind === 'picture') out += link(m.href, `${inlineHTML(m.alt) || esc(m.href)}`);
+    else if (m.kind === 'link') out += link(m.href, inlineHTML(m.label));
+    else if (m.kind === 'bold') out += `<b>${inlineHTML(m.text)}</b>`;
+    else if (m.kind === 'em') out += `<em>${inlineHTML(m.text)}</em>`;
     else out += '<br>';
   }
   return out + esc(text.slice(last));
 }
 
+const isSpace = (c: string | undefined) => c !== undefined && /\s/.test(c);
+const isLineEnd = (c: string | undefined) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
+
+/**
+ * The text without list and quote marks at its line starts, the same as
+ * .replace(/^\s*(?:[-*+]|\d+[.)]|>)\s+/gm, ''), in one pass: the blanks after a line start are read
+ * once, where the pattern would read a run of blank lines again from each of them.
+ */
+function dropListMarks(text: string): string {
+  let out = '';
+  let last = 0;
+  const nextLine = (from: number) => {
+    for (let i = from; i < text.length; i++) if (isLineEnd(text[i])) return i + 1;
+    return -1;
+  };
+  for (let s = 0; s >= 0 && s <= text.length; ) {
+    let k = s;
+    while (isSpace(text[k])) k++;
+    let m = -1;
+    if ('-*+>'.includes(text[k] ?? 'x')) m = k + 1;
+    else {
+      let d = k;
+      while (text[d]! >= '0' && text[d]! <= '9') d++;
+      if (d > k && (text[d] === '.' || text[d] === ')')) m = d + 1;
+    }
+    let j = m;
+    while (m >= 0 && isSpace(text[j])) j++;
+    if (m >= 0 && j > m) {
+      out += text.slice(last, s);
+      last = j;
+      s = isLineEnd(text[j - 1]) ? j : nextLine(j);
+    } else s = nextLine(Math.max(s, k));
+  }
+  return out + text.slice(last);
+}
+
 /** The same text with no marks, for a label. */
 export const plainText = (text: string): string =>
-  text
-    .replace(/^\s*(?:[-*+]|\d+[.)]|>)\s+/gm, '')
-    .replace(INLINE, (_m, ch, _t, code, alt, _s, label, _h, bold, em) => ch ?? code ?? (alt !== undefined ? plainText(alt) : label !== undefined ? plainText(label) : bold !== undefined ? plainText(bold) : em !== undefined ? plainText(em) : ' '));
+  ((t: string) => {
+    let out = '';
+    let last = 0;
+    for (const { index, end, mark: m } of marks(t)) {
+      out += t.slice(last, index);
+      last = end;
+      out += m.kind === 'char' ? m.ch : m.kind === 'code' ? m.code : m.kind === 'picture' ? plainText(m.alt) : m.kind === 'link' ? plainText(m.label) : m.kind === 'bold' || m.kind === 'em' ? plainText(m.text) : ' ';
+    }
+    return out + t.slice(last);
+  })(dropListMarks(text));
 
 const ITEM = /^(\s*)(?:([-*+])|(\d{1,9}[.)]))\s+(.*)$/;
-const DIVIDER = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+/** A table's divider row, as /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/ tests it, cell by cell. */
+const isDivider = (line: string) => {
+  let t = line.trim();
+  if (t.startsWith('|')) t = t.slice(1);
+  if (t.endsWith('|')) t = t.slice(0, -1);
+  return t.split('|').every(c => /^:?-+:?$/.test(c.trim()));
+};
 
 /** A table row's cells; `\|` is a bar in the text. */
 const cells = (line: string) =>
@@ -77,7 +254,7 @@ export function blockHTML(text: string): string {
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (line.includes('|') && lines[i + 1]?.includes('|') && DIVIDER.test(lines[i + 1]!)) {
+    if (line.includes('|') && lines[i + 1]?.includes('|') && isDivider(lines[i + 1]!)) {
       flush();
       const head = cells(line);
       const row = (tag: string, cs: string[]) => `<tr>${head.map((_, c) => `<${tag}>${inlineHTML(cs[c] ?? '')}</${tag}>`).join('')}</tr>`;
