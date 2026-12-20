@@ -26,7 +26,7 @@ import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import TurndownService from 'turndown';
 import { addLink, readLinks, type Link } from './link.ts';
 import { writePrd } from './prd.ts';
-import { addRef, readRefs, referencesMarkdown, withReferences, type NewRef } from './refs.ts';
+import { addRef, readRefs, referencesMarkdown, setSeen, withReferences, type NewRef, type Seen } from './refs.ts';
 import {
   importRound,
   loadConfig,
@@ -48,6 +48,7 @@ import {
   type RoundOpts,
 } from './agent.ts';
 import { nonceFor } from './chat.ts';
+import { specfitSource } from './source-macro.ts';
 import { isDesignName, realPath, tildePath } from './home.ts';
 import { LOCAL_FILE, readLinksDetailed } from './link.ts';
 import { DENY, linkedFiles, MAX_REPO_BYTES, MAX_REPO_FILE, MAX_REPO_FILES, repoRank, SKIP } from './repo-read.ts';
@@ -335,6 +336,13 @@ export interface ImportInput {
   bytes: Uint8Array;
 }
 
+/** The design a document is an export of, when it is a page exported from Specfit with its source macro: imported as it is. */
+export function exportedDesign(input: ImportInput): { name: string; version: number; md: string } | null {
+  if (!/\.html?$/i.test(input.filename)) return null;
+  const d = specfitSource(new TextDecoder().decode(input.bytes));
+  return d?.md != null ? { name: d.name, version: d.version, md: d.md } : null;
+}
+
 export interface Prepared {
   name: string;
   dir: string;
@@ -393,12 +401,14 @@ export function prepareImport(
     lock?: typeof takeRoundLock;
     /** A PRD is kept as a source and a reference: design.md starts with only its title. Default 'design'. */
     kind?: 'prd' | 'design';
-    /** References and repo links to keep with the design, listed in its References section. */
-    refs?: NewRef[];
+    /** References and repo links to keep with the design, listed in its References section; `seen` is what was read of a page, kept in `source`. */
+    refs?: (NewRef & { seen?: Omit<Seen, 'source'> })[];
     links?: Link[];
+    /** design.md as it is, for a page exported from Specfit: written instead of the converted document. */
+    md?: string;
   },
 ): Prepared {
-  const md = toMarkdown(input.filename, input.bytes);
+  const md = opts.md ?? toMarkdown(input.filename, input.bytes);
   const given = opts.name?.normalize('NFC');
   if (given !== undefined && !isDesignName(given)) throw new ImportError(`"${given}" is not a design name: use letters, digits, "-", "_" and ".", not starting with "."`, 'name');
   const name = given ?? nameFor(opts.home, md, input.filename);
@@ -424,7 +434,10 @@ export function prepareImport(
     if (replace) throw new ImportError(replace, 'exists');
     const source = saveSource(dir, input.filename, input.bytes);
     const prd = opts.kind === 'prd';
-    for (const r of opts.refs ?? []) addRef(dir, r);
+    for (const { seen, ...r } of opts.refs ?? []) {
+      addRef(dir, r);
+      if (seen) setSeen(dir, r.url, { ...seen, source });
+    }
     for (const l of opts.links ?? []) addLink(dir, l);
     const title = parseDoc(md).title.trim() || basename(input.filename, extname(input.filename));
     const body = prd ? `# ${title}\n` : md;

@@ -304,3 +304,29 @@ test('a regenerate takes the PRD pages in: each one is seen at the version just 
   const shown = d.refs.pages.find((p: { url: string }) => p.url === PRD);
   expect(shown.latest).toBeUndefined();
 });
+
+test("a page that is a Specfit export is imported as its design.md, whatever the form says: one version, the page a Design reference, no agent", async () => {
+  const URL_ = 'https://acme.atlassian.net/wiki/spaces/ENG/pages/2077/Coffee+class+API+design';
+  const md = '# Coffee class API\n\n<!-- @id p-goal -->\nBook a class.\n\n```erd id=core\nTable classes {\n  id int [pk]\n}\n```\n';
+  const html = `<h1>Coffee class API design</h1>${sourceMacro('coffee-api', 7, md, 'en')}`;
+  const page: Page = { title: 'Coffee class API design', input: { filename: 'confluence-2077.html', bytes: Buffer.from(html) }, images: 0, macros: [], version: 14, design: { name: 'coffee-api', version: 7, md } };
+  startHome({ read: async () => page, version: async () => 14 });
+  const r = await importForm([['kind', 'prd'], ['address', URL_]]);
+  expect(r.status).toBe(202);
+  const body = (await r.json()) as { name: string; prd?: boolean; version: number };
+  expect(body.prd).toBeUndefined();
+  const dir = join(home, body.name);
+  expect(existsSync(join(dir, 'prd.json'))).toBe(false);
+  const text = readFileSync(join(dir, 'design.md'), 'utf8');
+  expect(text.startsWith(md)).toBe(true);
+  expect(text).toContain(`- Design: [acme.atlassian.net/…/2077/Coffee+class+API+design](${URL_}) · v14`);
+  const ref = readRefs(dir);
+  expect(ref).toEqual([{ url: URL_, kind: 'page', role: 'design', follow: true, seen: { version: 14, source: 'source/confluence-2077-v14.html', design: 7, name: 'coffee-api' } }]);
+  expect(existsSync(join(dir, 'source/confluence-2077-v14.html'))).toBe(true);
+  const doc = (await (await fetch(`${server!.url}d/${encodeURIComponent(body.name)}/api/doc`)).json()) as { import: unknown; version: number; history: { note: string }[] };
+  // One version past the empty design the home page makes, as every import from there: no agent round after it.
+  expect(doc.history.map(h => h.note)).toEqual(['initial', 'import confluence-2077-v14.html · text']);
+  expect(body.version).toBe(doc.version);
+  await Bun.sleep(300);
+  expect(((await (await fetch(`${server!.url}d/${encodeURIComponent(body.name)}/api/doc`)).json()) as { import: unknown }).import).toBeNull();
+});

@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { outsideWarning } from '../src/agent.ts';
 import { isUrl, readPage, type Page } from '../src/confluence.ts';
-import { importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
+import { exportedDesign, importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { moveNestedDetailed, trashDesign, TrashError } from '../src/designs.ts';
 import { ignoreChatLogs } from '../src/chat.ts';
@@ -241,11 +241,18 @@ async function importCommand(argv: string[]): Promise<never> {
   const t0 = performance.now();
   let prep: Prepared;
   let page: Page | null = null;
+  let asIs: ReturnType<typeof exportedDesign> = null;
   try {
     if (isUrl(file)) page = await readPage(file, l => console.error(l));
-    const refs = page ? [{ url: file, kind: refKind(file), ...(prd && refKind(file) === 'page' ? { role: 'prd' as const } : {}) }] : [];
+    let input = page?.input ?? readSourceFile(resolve(file));
+    // A page exported from Specfit is its design.md, imported as it is: no PRD question, no agent stage.
+    asIs = exportedDesign(input);
+    if (asIs && page?.version != null) input = { ...input, filename: input.filename.replace(/(\.[^.]*)?$/, `-v${page.version}$1`) };
+    const role = refKind(file) !== 'page' ? undefined : asIs ? ('design' as const) : prd ? ('prd' as const) : undefined;
+    const seen = asIs && page?.version != null ? { seen: { version: page.version, design: asIs.version, name: asIs.name } } : {};
+    const refs = page ? [{ url: file, kind: refKind(file), ...(role ? { role } : {}), ...seen }] : [];
     if (links.length) ignoreLocal(home);
-    prep = prepareImport(page?.input ?? readSourceFile(resolve(file)), { home, name, force, kind: prd ? 'prd' : 'design', refs, links });
+    prep = prepareImport(input, { home, name, force, kind: prd && !asIs ? 'prd' : 'design', refs, links, ...(asIs ? { md: asIs.md } : {}) });
   } catch (e) {
     die(e instanceof Error ? e.message : String(e));
   }
@@ -256,6 +263,10 @@ async function importCommand(argv: string[]): Promise<never> {
   console.log(`Converted ${page ? `"${page.title}"` : basename(file)} into ${where} (v${prep.version}); the original is in ${tildePath(join(prep.dir, prep.source))}.`);
   if (prep.prd) {
     console.log(`Kept as a PRD: design.md has its title and references for now. Open the design to pick your part of it, and the agent writes the design for that part: specfit ${prep.name}${flag}`);
+    process.exit(0);
+  }
+  if (asIs) {
+    console.log(`A Specfit design (${asIs.name}, version ${asIs.version}): its design.md is imported as it is. Open it with: specfit ${prep.name}${flag}`);
     process.exit(0);
   }
   console.log('The agent is adding the flow, sequence, ER and API…');

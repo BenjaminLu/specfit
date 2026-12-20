@@ -209,8 +209,15 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     // A Confluence page address is read as `specfit import <address>` reads it: as anyone, else in the person's Chrome.
     const address = form.get('address');
     let input: ImportInput;
+    let version: number | null = null;
     try {
-      input = typeof address === 'string' && address.trim() ? (await (opts.pages?.read ?? readPage)(address.trim(), () => {})).input : await importFormInput(form);
+      if (typeof address === 'string' && address.trim()) {
+        const page = await (opts.pages?.read ?? readPage)(address.trim(), () => {});
+        input = page.input;
+        version = page.version;
+        // A Specfit design's page is kept as that version's source, as a check keeps it: confluence-<id>-v<version>.html.
+        if (page.design?.md != null && version !== null) input = { ...input, filename: input.filename.replace(/(\.[^.]*)?$/, `-v${version}$1`) };
+      } else input = await importFormInput(form);
     } catch (e) {
       if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
       throw e;
@@ -218,7 +225,8 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     if (form.get('address') !== null) {
       // The design's own import takes a file: the page read here becomes one.
       const f = new FormData();
-      for (const [k, v] of form) if (k !== 'address' && k !== 'file') f.append(k, v);
+      for (const [k, v] of form) if (k !== 'address' && k !== 'file' && k !== 'version') f.append(k, v);
+      if (version !== null) f.set('version', String(version));
       f.set('file', new File([new Uint8Array(input.bytes)], input.filename));
       // Kept as a reference of the design (a PRD's, when the form says so).
       if (typeof address === 'string') f.set('ref', address.trim());

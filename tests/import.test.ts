@@ -468,6 +468,19 @@ describe('POST /api/import and specfit import', () => {
     expect(((await again.json()) as { error: string }).error).toMatch(/specfit import/);
   });
 
+  test('specfit import of a page exported from Specfit takes its design.md as it is, with no agent stage, even with --prd', () => {
+    mkdirSync(join(root, 'design'), { recursive: true });
+    writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=crash', process.execPath, fake], loginHint: 'fake login' } }));
+    const md = '# Coffee class API\n\n<!-- @id p-goal -->\nBook a class.\n';
+    const { sourceMacro } = require('../src/source-macro.ts') as typeof import('../src/source-macro.ts');
+    writeFileSync(join(root, 'page.html'), `<h1>Coffee class API design</h1>${sourceMacro('coffee-api', 7, md, 'en')}`);
+    const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/specfit.ts'), 'import', join(root, 'page.html'), '--name', 'api', '--prd'], { cwd: root, env: cliEnv(), encoding: 'utf8', timeout: 20_000 });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('A Specfit design (coffee-api, version 7)');
+    expect(designMd('api')).toBe(md);
+    expect(existsSync(join(root, 'design', 'api', 'prd.json'))).toBe(false);
+  });
+
   test('specfit import <file> --name prints where the design is', async () => {
     mkdirSync(join(root, 'design'), { recursive: true });
     writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import', process.execPath, fake], loginHint: 'fake login' } }));

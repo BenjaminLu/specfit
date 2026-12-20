@@ -168,6 +168,7 @@ function render(root: HTMLElement, l: Listing): void {
     <label class="hm-label" for="impUrl">${esc(T('Address of a Confluence page', 'Confluence 頁面網址'))}</label>
     <input id="impUrl" class="hm-in" type="url" autocomplete="off" spellcheck="false" placeholder="https://<site>.atlassian.net/wiki/spaces/…/pages/…">
     <div class="hm-tip">${esc(T('With the Confluence page open, copy the address bar and paste it here. A public page is read directly; one that needs a login is read in your Chrome.', '開著 Confluence 頁面，複製網址列貼上。公開頁面直接讀；需要登入的頁面會用你的 Chrome 讀。'))}</div>
+    <div class="hm-tip">${esc(T('A page exported from Specfit comes back as its design, whichever you pick above.', '從 Specfit 匯出的頁面會直接還原成它的 design，上面選哪個都一樣。'))}</div>
     <div class="hm-drop" id="impDrop" role="button" tabindex="0">${esc(T('Or drop a file here (.md / .html)', '或拖一個檔案進來（.md / .html）'))}</div>
     <input id="impFile" type="file" accept=".md,.markdown,.txt,.html,.htm" hidden>
     <div class="hm-label">${esc(T('Repos to read (any number)', '要參考的倉庫（可多個）'))}</div>

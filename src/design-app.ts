@@ -83,7 +83,7 @@ import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, se
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
 import { decisionRecords } from './discuss/log.ts';
-import { ImportError, importStage, prepareImport, type ImportErrorCode, type ImportInput } from './importer.ts';
+import { exportedDesign, ImportError, importStage, prepareImport, type ImportErrorCode, type ImportInput } from './importer.ts';
 import { sdkState } from './sdk.ts';
 import { atomicWrite, DesignStore, folderId, StaleError, type VersionEntry } from './store.ts';
 
@@ -1106,7 +1106,9 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     if (!importable(store.read().doc) || existsSync(join(dir, PRD_FILE))) {
       throw new HttpError(409, `${tildePath(dir)} already has diagrams or comments, so the page will not import over it; import into a new design with: specfit import <file> --name <new name>${opts.here ? ' --here' : ''}`);
     }
-    const kind = form.get('kind') === 'prd' ? 'prd' : 'design';
+    // A page exported from Specfit carries its design.md: that is imported as it is, whatever the form says it is.
+    const asIs = exportedDesign(input);
+    const kind = asIs ? 'design' : form.get('kind') === 'prd' ? 'prd' : 'design';
     // Repo rows: each `repo` with the `branch` at the same place; an empty row is none.
     const branches = form.getAll('branch');
     const links: Link[] = [];
@@ -1121,10 +1123,14 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       }
     }
     const ref = form.get('ref');
-    const refs = typeof ref === 'string' && /^https?:\/\//.test(ref) ? [{ url: ref, kind: refKind(ref), ...(kind === 'prd' && refKind(ref) === 'page' ? { role: 'prd' as const } : {}) }] : [];
+    // The Confluence version the page was read at, when it came from an address.
+    const read = Number(form.get('version'));
+    const role = refKind(typeof ref === 'string' ? ref : '') !== 'page' ? undefined : asIs ? ('design' as const) : kind === 'prd' ? ('prd' as const) : undefined;
+    const seen = asIs && Number.isInteger(read) && read > 0 ? { seen: { version: read, design: asIs.version, name: asIs.name } } : {};
+    const refs = typeof ref === 'string' && /^https?:\/\//.test(ref) ? [{ url: ref, kind: refKind(ref), ...(role ? { role } : {}), ...seen }] : [];
     let prep: ReturnType<typeof prepareImport>;
     try {
-      prep = prepareImport(input, { home: opts.home, name: opts.name, kind, refs, links });
+      prep = prepareImport(input, { home: opts.home, name: opts.name, kind, refs, links, ...(asIs ? { md: asIs.md } : {}) });
     } catch (e) {
       if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
       throw e;
@@ -1133,6 +1139,11 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       // No agent stage: the captain picks their part of the PRD first.
       changed();
       return { name: prep.name, source: prep.source, version: prep.version, prd: true };
+    }
+    if (asIs) {
+      // No agent stage: the design is already written.
+      changed();
+      return { name: prep.name, source: prep.source, version: prep.version };
     }
     installCleanup();
     const r: Round = { kind: 'import', file: prep.source, ids: [], known: new Set(), at: new Date().toISOString(), lines: [], stop: new AbortController() };
