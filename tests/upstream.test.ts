@@ -199,6 +199,9 @@ describe('reviewUpstream', () => {
     const doc = new DesignStore(dir).read().doc;
     expect(doc.comments.map(c => [c.status, c.target, c.text.startsWith('To confirm: ')])).toEqual([['open', ['openapi:api#postBookings'], true]]);
     expect(new DesignStore(dir).history().at(-1)!.note).toBe('review');
+    // The same version shows the version now seen in the References section.
+    expect(new DesignStore(dir).history()).toHaveLength(before + 1);
+    expect(new DesignStore(dir).read().md).toContain(`(${A}) · v5`);
     const ref = readRefs(dir)[0]!;
     expect(ref.seen).toEqual({ version: 5, source: 'source/confluence-11-v5.html', design: 8, name: 'coffee' });
     expect(ref.latest).toBeUndefined();

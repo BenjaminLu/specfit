@@ -663,6 +663,8 @@ interface RoundSpec {
   skill: Skill;
   /** The version note of the commit. */
   note(): string;
+  /** A last change to the text the round commits, made by Specfit, not the agent (a review's References line). */
+  shape?(md: string): string;
   /**
    * From the design at the start: the working copy and the prompt, or why the round ends before the agent runs.
    * `files` are more files for the agent to read, written into the working dir beside the copy (relative paths).
@@ -708,7 +710,7 @@ async function alone<T>(store: DesignStore, round: () => Promise<T>): Promise<T 
  * Commits a round's `doc` as one version, with the comments the captain added through Specfit since
  * `start` as they are; stale when anything else in design.md changed. `liveMd` is design.md as it is now.
  */
-function commitRound(store: DesignStore, start: Snapshot, doc: DesignDoc, liveMd: string, note: string): { version: number; final: DesignDoc } | Fail {
+function commitRound(store: DesignStore, start: Snapshot, doc: DesignDoc, liveMd: string, note: string, shape: (md: string) => string = md => md): { version: number; final: DesignDoc } | Fail {
   let expectHash = start.hash;
   if (sha(liveMd) !== start.hash) {
     const liveDoc = parseDoc(liveMd);
@@ -720,7 +722,7 @@ function commitRound(store: DesignStore, start: Snapshot, doc: DesignDoc, liveMd
       expectHash = sha(liveMd);
     }
   }
-  const finalMd = serializeDoc(doc);
+  const finalMd = shape(serializeDoc(doc));
   try {
     return { version: store.writeMd(finalMd, note, { expectHash }), final: parseDoc(finalMd) };
   } catch (e) {
@@ -841,7 +843,7 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
       const liveMd = readFileSync(join(store.dir, 'design.md'), 'utf8');
       const doc = spec.finish(end, liveMd);
       if (spec.unchangedIsAnswer && serializeDoc(doc) === start.md) return answer;
-      const made = commitRound(store, start, doc, liveMd, spec.note());
+      const made = commitRound(store, start, doc, liveMd, spec.note(), spec.shape);
       return 'ok' in made ? fail(made.reason, made.detail) : { ok: true, start, run, workDoc, ...made, outside, timing: timing() };
     } finally {
       if (!replaced) rmSync(applyDir, { recursive: true, force: true });
@@ -992,6 +994,8 @@ export async function importRound(
      * design-review-upstream only adds "to confirm" comments (src/upstream.ts); adding none is an answer, and makes no version.
      */
     skill?: 'design-import' | 'design-generate' | 'design-review-upstream';
+    /** See RoundSpec.shape. */
+    shape?(md: string): string;
   },
 ): Promise<(RoundOk | Fail) & { timing: Timing }> {
   let work: DesignDoc | null = null;
@@ -1003,6 +1007,7 @@ export async function importRound(
     {
       skill: opts.skill ?? 'design-import',
       note: () => opts.note,
+      shape: opts.shape,
       prepare: start => {
         const prompt = opts.prompt(start);
         if (typeof prompt !== 'string') return { stop: { ok: false, reason: 'contract', detail: prompt.tooLong } };

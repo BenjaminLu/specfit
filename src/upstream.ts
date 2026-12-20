@@ -9,7 +9,8 @@ import { readPage, readPageVersion, type Page } from './confluence.ts';
 import { ownFields } from './diff.ts';
 import { readSourceFile, saveSource, toMarkdown } from './importer.ts';
 import { parseDoc } from './parse/doc.ts';
-import { readRefs, setRole, setSeen, type PageRef } from './refs.ts';
+import { readLinks } from './link.ts';
+import { readRefs, referencesMarkdown, setRole, setSeen, withReferences, type PageRef, type Seen } from './refs.ts';
 import { specfitSource } from './source-macro.ts';
 import { DesignStore } from './store.ts';
 
@@ -254,6 +255,7 @@ export async function reviewUpstream(dir: string, config: AgentConfig, url: stri
   }
   if (opts.signal?.aborted) return fail('stopped', 'the review was stopped; design.md is unchanged');
   const version = page.version ?? ref.latest;
+  const seen: Omit<Seen, 'source'> = { version, ...(page.design ? { design: page.design.version, name: page.design.name } : {}) };
   const change = changeText(old, now);
   let r: Awaited<ReturnType<typeof importRound>> | null = null;
   if (change) {
@@ -263,6 +265,8 @@ export async function reviewUpstream(dir: string, config: AgentConfig, url: stri
       ...opts,
       skill: 'design-review-upstream',
       note: 'review',
+      // The same version shows the version now taken in, in the References section.
+      shape: md => withReferences(md, referencesMarkdown(readRefs(dir).map(x => (x.url === url ? { ...x, seen: { ...seen, source: '' } } : x)), readLinks(dir))),
       firstComment: store.nextCommentNumber(),
       prompt: () => {
         const nonce = nonceFor(page.title, url, change);
@@ -294,7 +298,7 @@ export async function reviewUpstream(dir: string, config: AgentConfig, url: stri
   const source = saveSource(dir, versioned(page.input.filename, version), page.input.bytes);
   // A check that found a still newer version meanwhile keeps it as `latest`.
   const latest = left.latest;
-  setSeen(dir, url, { version, source, ...(page.design ? { design: page.design.version, name: page.design.name } : {}) }, latest !== undefined && latest > version ? latest : null);
+  setSeen(dir, url, { ...seen, source }, latest !== undefined && latest > version ? latest : null);
   if (!r?.final) return { ok: true, version: null, added: 0 };
   const known = new Set(r.start.doc.comments.map(c => c.id));
   return { ok: true, version: r.version, added: r.final.comments.filter(c => !known.has(c.id) && c.status === 'open' && PENDING_RE.test(c.text)).length };

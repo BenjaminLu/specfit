@@ -235,8 +235,11 @@ test('POST /api/refs/review answers 202 and runs as the round; a second one is 4
   expect(d.refs.pages[0].seen).toEqual({ version: 3, source: 'source/confluence-1-v3.html' });
   expect(d.refs.pages[0].latest).toBeUndefined();
   expect(d.doc.comments.filter((c: any) => c.status === 'open').length).toBe(1);
-  // The review's own version, then the References section shows the version now seen.
-  for (let i = 0; i < 100 && !md().includes(`(${PRD}) · v3`); i++) await Bun.sleep(20);
+  // One version: the review's comment and the References line with the version now seen, together.
+  await Bun.sleep(100);
+  const after = await get('/api/doc');
+  expect(after.history.length).toBe(d.history.length);
+  expect(after.history.at(-1).note).toBe('review');
   expect(md()).toContain(`(${PRD}) · v3`);
-  expect((await get('/api/doc')).history.slice(-2).map((h: { note: string }) => h.note)).toEqual(['review', 'references']);
+  expect(md()).toContain('To confirm: the upstream page now asks for a phone');
 });
