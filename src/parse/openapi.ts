@@ -6,7 +6,7 @@
 // included); src/sample.ts resolves them. `x-from` marks an operation derived from
 // existing code.
 
-import { isMap, isScalar, parseDocument, type Document, type YAMLMap } from 'yaml';
+import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, type Document, type YAMLMap } from 'yaml';
 import type { ApiBlock, ApiField, ApiHeader, ApiOp, ApiParam, ApiResponse, ApiSignature, BlockError, JsonSchema } from '../model.ts';
 
 type ApiFields = Pick<ApiBlock, 'ops' | 'error' | 'fromCode' | 'fromPaths' | 'title' | 'version' | 'server' | 'schemas' | 'signature'>;
@@ -17,10 +17,57 @@ type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : undefined);
 const str = (v: unknown): string => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v));
 
+/** The most aliases times nodes: `yaml` walks the document again for an alias. */
+const MAX_ALIAS_WORK = 5_000_000;
+
+/** The place of the first key used twice in one map, and what makes the aliases too many. */
+function keysAndAliases(doc: Document.Parsed): { repeated: number | null; aliases: number | null } {
+  let repeated: number | null = null;
+  let nodes = 0;
+  let aliases = 0;
+  let first = 0;
+  // By hand: the library's own walk copies the path to every node, the square of how deep they nest.
+  const left: unknown[] = [doc.contents];
+  while (left.length) {
+    const n = left.pop();
+    if (n) nodes++;
+    if (isAlias(n)) {
+      const at = n.range?.[0] ?? 0;
+      first = aliases++ ? Math.min(first, at) : at;
+    } else if (isMap(n)) {
+      const seen = new Set<unknown>();
+      for (const { key, value } of n.items) {
+        left.push(key, value);
+        if (!isScalar(key)) continue;
+        const at = key.range?.[0] ?? 0;
+        if (seen.has(key.value) && (repeated === null || at < repeated)) repeated = at;
+        seen.add(key.value);
+      }
+    } else if (isSeq(n)) for (const item of n.items) left.push(item);
+  }
+  return { repeated, aliases: aliases * nodes > MAX_ALIAS_WORK ? first : null };
+}
+
+/** An error at a place, worded as `yaml` words it: the colon is where it goes on to quote the line. */
+function placed(raw: string, lines: LineCounter, at: number, message: string): BlockError {
+  if (at === -1) return { line: 1, message };
+  const { line, col } = lines.linePos(at);
+  const before = raw.slice(lines.lineStarts[line - 1], at);
+  const text = raw.slice(lines.lineStarts[line - 1], lines.lineStarts[line]).replace(/[\n\r]/g, '');
+  const quoted = /[^ ]/.test(text) || (line > 1 && /^ *$/.test(before));
+  return { line, message: `${message} at line ${line}, column ${col}${quoted ? ':' : ''}` };
+}
+
 function load(raw: string): { doc: Document.Parsed; root: Obj } | { error: BlockError } {
-  const doc = parseDocument(raw, { prettyErrors: true });
+  // A repeated key is an error, found here: `yaml` compares each key with every one before it. Only the
+  // first error is put into words: `yaml` would do so for each of them, and there may be one per character.
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(raw, { prettyErrors: false, uniqueKeys: false, lineCounter });
+  const { repeated, aliases } = keysAndAliases(doc);
   const err = doc.errors[0];
-  if (err) return { error: { line: err.linePos?.[0]?.line ?? 1, message: err.message.split('\n')[0]! } };
+  if (repeated !== null && (!err || repeated <= err.pos[0])) return { error: placed(raw, lineCounter, repeated, 'Map keys must be unique') };
+  if (err) return { error: placed(raw, lineCounter, err.pos[0], err.message.split('\n')[0]!) };
+  if (aliases !== null) return { error: { line: lineCounter.linePos(aliases).line, message: 'Too many YAML aliases (`*name`): write the values out, or use `$ref`' } };
   const root = obj(doc.toJS());
   if (!root) return { error: { line: 1, message: 'Expected an OpenAPI document (a YAML mapping)' } };
   return { doc, root };

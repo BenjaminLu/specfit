@@ -26,7 +26,33 @@ export function withoutComments(doc: DesignDoc): string {
   return serializeDoc({ ...doc, parts: kept });
 }
 
-const MARKER = /<!-- @sf-(comment|question)\b[\s\S]*?<!-- \/@sf-\1 -->/g;
+const MARKER_START = /<!-- @sf-(comment|question)\b/g;
+
+/**
+ * `s` without its markers, each from its start to its closing tag, as
+ * .replace(/<!-- @sf-(comment|question)\b[\s\S]*?<!-- \/@sf-\1 -->/g, '') in one pass: the next closing tag
+ * of each kind is remembered, not searched for again from each marker.
+ */
+function dropMarkers(s: string): string {
+  const next = { comment: -1, question: -1 };
+  let out = '';
+  let last = 0;
+  for (const m of s.matchAll(MARKER_START)) {
+    if (m.index < last) continue;
+    const kind = m[1] as 'comment' | 'question';
+    const tag = `<!-- /@sf-${kind} -->`;
+    const from = m.index + m[0].length;
+    if (next[kind] < from) {
+      const at = s.indexOf(tag, from);
+      next[kind] = at < 0 ? Infinity : at;
+    }
+    if (next[kind] === Infinity) continue;
+    out += s.slice(last, m.index);
+    last = next[kind] + tag.length;
+  }
+  return out + s.slice(last);
+}
+
 const MARKER_LINE = new RegExp(`^(?:<!-- @id \\S+ -->|${REFS_START}|${REFS_END})[ \\t]*$`);
 
 /** Markdown with its marker comments gone (ids, comments, questions, the References markers), a line that held only one with it. Fenced code is text, and stays as it is. */
@@ -45,7 +71,7 @@ export function withoutMarkers(md: string): string {
         return [l];
       }
       if (MARKER_LINE.test(l)) return [];
-      const left = l.replace(MARKER, '');
+      const left = dropMarkers(l);
       return left === l || left.trim() ? [left] : [];
     })
     .join('\n');

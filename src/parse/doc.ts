@@ -15,7 +15,7 @@ type BlockKind = (typeof BLOCK_KINDS)[number];
 
 export const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
 import { atxHeading } from './heading.ts';
-import { ID_LINE, isSafeId } from './safe-id.ts';
+import { ID_LINE, isSafeId, MAX_ID } from './safe-id.ts';
 export { isSafeId, SAFE_ID } from './safe-id.ts';
 const MARKER_RE = /^<!-- @sf-(comment|question)[\s-]/;
 const STATUSES: readonly CommentStatus[] = ['open', 'applying', 'applied'];
@@ -52,7 +52,7 @@ const safeOrEmpty = (id: string) => id === '' || isSafeId(id);
 
 /** A block whose id is not a safe id: nothing in it is read, and it shows as a block that does not parse. */
 function badIdBlock(kind: BlockKind, id: string, raw: string): Block {
-  const error = { line: 1, message: 'the block id may hold only letters, digits and - _ . :' };
+  const error = { line: 1, message: id.length > MAX_ID ? `the block id is longer than ${MAX_ID} characters` : 'the block id may hold only letters, digits and - _ . :' };
   switch (kind) {
     case 'flow':
       return { kind, id, raw, nodes: [], edges: [], error };

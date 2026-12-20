@@ -10,6 +10,8 @@ type FlowFields = Pick<FlowBlock, 'nodes' | 'edges' | 'error' | 'fromCode' | 'fr
 
 const NODE = String.raw`([A-Za-z_][\w-]*)(\(\[.*?\]\)|\{\{.*?\}\}|\[.*?\])?`;
 const NODE_RE = new RegExp(`^${NODE}$`);
+/** The longest line read: the patterns look for a label's end from each place it could be. */
+const MAX_LINE = 2000;
 const EDGE_RE = new RegExp(`^${NODE}\\s*(-->|-\\.->)\\s*(?:\\|([^|]*)\\|\\s*)?${NODE}$`);
 
 type Shape = 'stadium' | 'branch' | 'step';
@@ -74,6 +76,7 @@ export function parseFlow(raw: string): FlowFields {
       header = true;
       continue;
     }
+    if (line.length > MAX_LINE) return fail({ line: i + 1, message: `This flowchart line is longer than ${MAX_LINE} characters` });
     const e = EDGE_RE.exec(line);
     if (e) {
       const [, from, fromDecor, arrow, label, to, toDecor] = e as unknown as (string | undefined)[];

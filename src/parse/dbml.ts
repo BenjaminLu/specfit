@@ -52,7 +52,23 @@ function toError(e: unknown): BlockError {
   return { line: diag?.location?.start?.line ?? 1, message };
 }
 
+/** What is handed to @dbml/core at most: its time grows with the square of the relations, and faster than the text. */
+const MAX_REFS = 500;
+const MAX_ERD = 100 * 1024;
+
+/** Why the block is too big to read, or null. */
+function tooBig(raw: string): BlockError | null {
+  if (raw.length > MAX_ERD) return { line: 1, message: `This ER diagram is longer than ${MAX_ERD / 1024} KB; split it into several` };
+  let n = 0;
+  for (const m of raw.matchAll(/\bref\b[^\n:{]{0,200}[:{]/gi)) {
+    if (++n > MAX_REFS) return { line: raw.slice(0, m.index).split('\n').length, message: `This ER diagram has more than ${MAX_REFS} relations; split it into several` };
+  }
+  return null;
+}
+
 export function parseDbml(raw: string): ErdFields {
+  const big = tooBig(raw);
+  if (big) return { tables: [], rels: [], error: big };
   let schemas: DbmlSchema[];
   try {
     schemas = quietly(() => Parser.parse(raw, 'dbml') as unknown as { schemas: DbmlSchema[] }).schemas;
