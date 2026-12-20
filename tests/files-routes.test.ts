@@ -180,3 +180,42 @@ test('GET /api/refs/view gives the saved source of a reference as Markdown; 404 
   expect((await fetch(url('/api/refs/view?url=https%3A%2F%2Fx.test%2F'))).status).toBe(404);
   expect((await fetch(url('/api/refs/view'))).status).toBe(400);
 });
+
+test('a link in the middle of a path is refused by move, remove, view and raw', async () => {
+  start();
+  const out = join(root, 'outside');
+  mkdirSync(out);
+  writeFileSync(join(out, 'x.md'), 'outside text');
+  mkdirSync(join(dir, 'files'), { recursive: true });
+  const { symlinkSync } = await import('node:fs');
+  symlinkSync(out, join(dir, 'files/ln'));
+  await upload([['a.md', 'one']]);
+  expect((await send('PATCH', '/api/files', { from: 'ln/x.md', to: 'y.md' })).status).toBe(400);
+  expect((await send('PATCH', '/api/files', { from: 'a.md', to: 'ln/a.md' })).status).toBe(400);
+  expect((await send('DELETE', '/api/files', { path: 'ln/x.md' })).status).toBe(400);
+  expect((await fetch(url('/api/files/view?path=ln/x.md'))).status).toBe(400);
+  expect((await fetch(url('/api/files/raw?path=ln/x.md'))).status).toBe(400);
+  expect(readdirSync(out)).toEqual(['x.md']);
+});
+
+test('a file just under 2 MB goes in; a 3 MB request is refused with 413 and a JSON error', async () => {
+  start();
+  const big = 'x'.repeat(1_990_000);
+  const ok = await upload([['big.txt', big]]);
+  expect(ok.status).toBe(201);
+  expect(ok.body.added).toEqual(['big.txt']);
+  const form = new FormData();
+  form.append('file', new File(['x'.repeat(3 * 1024 * 1024)], 'huge.txt'));
+  const r = await fetch(url('/api/files'), { method: 'POST', headers: { origin: originOf(server!.url) }, body: form });
+  expect(r.status).toBe(413);
+    expect(existsSync(join(dir, 'files/huge.txt'))).toBe(false);
+});
+
+test('raw names the download safely', async () => {
+  start();
+  await upload([['it\'s (a) *menu*.txt', 'x']]);
+  const r = await fetch(url(`/api/files/raw?path=${encodeURIComponent("it's (a) *menu*.txt")}`));
+  const cd = r.headers.get('content-disposition')!;
+  expect(cd).toContain('filename="');
+  expect(cd).toContain("filename*=UTF-8''it%27s%20%28a%29%20%2Amenu%2A.txt");
+});

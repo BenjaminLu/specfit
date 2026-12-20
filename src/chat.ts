@@ -185,7 +185,7 @@ export const SPECFIT_IGNORES = ['*/.chat/', '*/.round.lock', '*/.apply/', '*/.se
  * tree: its `.gitignore` gets the chat logs (`*\/.chat/`), the round's working dir
  * (`*\/.apply/`, which a forced kill can leave), the round and server locks and their temp
  * files (`*\/.*.lock.*`), the link to a repo on this machine (`*\/.local.json`,
- * src/link.ts) and the discussions (`*\/.discuss/`, src/discuss/log.ts), each line added when the file lacks it. The repo's own .gitignore is never
+ * src/link.ts) the discussions (`*\/.discuss/`, src/discuss/log.ts) and the design's own files (`*\/files/`, src/files.ts), each line added when the file lacks it. The repo's own .gitignore is never
  * touched, and a plain folder gets none.
  */
 export function ignoreChatLogs(home: string): void {

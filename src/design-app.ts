@@ -65,7 +65,7 @@ import { chatSessions, chatTurn, type OpenChatSession } from './chat-session.ts'
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, userLine, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { groupChanges } from './export/changes.ts';
-import { addFiles, FilesError, fileView, listFiles, moveFile, removePath } from './files.ts';
+import { addFiles, FilesError, fileSize, fileView, inside, listFiles, moveFile, removePath } from './files.ts';
 import { discussController, type DiscussAgent } from './discuss/controller.ts';
 import { EXPORT_KINDS, ExportPathError, exportText, isExportKind, writeExports } from './export/index.ts';
 import { diffDocs } from './diff.ts';
@@ -713,14 +713,18 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   };
   const rawFile = (req: Request) => {
     const path = filePath(req);
+    let at = '';
     try {
-      fileView(dir, path);
+      fileSize(dir, path);
+      at = inside(dir, path);
     } catch (e) {
       filesError(e);
     }
     const name = basename(path);
-    return new Response(Bun.file(join(dir, 'files', path)), {
-      headers: { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'x-content-type-options': 'nosniff' },
+    const star = encodeURIComponent(name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    const ascii = name.replace(/[^\x20-\x7e]|["\\%]/g, '_');
+    return new Response(Bun.file(at), {
+      headers: { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${star}`, 'x-content-type-options': 'nosniff' },
     });
   };
   /** GET /api/refs/view?url=: the saved source of a reference, as Markdown. */

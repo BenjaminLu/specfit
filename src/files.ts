@@ -2,8 +2,8 @@
 // too), moved, removed to the trash, shown and handed to the agent. They stay on this machine, like `.chat/`.
 // Every path that comes in is a relative path inside files/; anything else is refused and nothing is written.
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, sep } from 'node:path';
 import { stamp, TRASH } from './designs.ts';
 import { htmlToMarkdown } from './importer.ts';
 import { DENY } from './repo-read.ts';
@@ -46,11 +46,47 @@ function mustBeValid(p: string): void {
 
 const kind = (p: string) => lstatSync(p, { throwIfNoEntry: false });
 
+/** A name as the file system compares it: APFS treats composed and decomposed accents, and case, as one. */
+const fold = (s: string) => s.normalize('NFC').toLowerCase();
+
+/**
+ * The absolute path of `path` under files/, after checking every part from files/ itself: a link anywhere
+ * (files/ included) is refused, and what exists must resolve inside files/. Parts that do not exist yet are fine.
+ */
+export function inside(dir: string, path: string): string {
+  mustBeValid(path);
+  const base = root(dir);
+  const top = kind(base);
+  if (top?.isSymbolicLink()) throw new FilesError('files/ is a link', 'path');
+  let at = base;
+  for (const part of path.split('/')) {
+    at = join(at, part);
+    const st = kind(at);
+    if (!st) break;
+    if (st.isSymbolicLink()) throw new FilesError(`${part} is a link`, 'path');
+  }
+  if (top) {
+    const real = realpathSync(base);
+    let probe = at;
+    while (!kind(probe)) probe = dirname(probe);
+    const r = realpathSync(probe);
+    if (r !== real && !r.startsWith(real + sep)) throw new FilesError(`${path} leaves files/`, 'path');
+  }
+  return join(base, path);
+}
+
+/** The size of a file under files/, without reading it. */
+export function fileSize(dir: string, path: string): number {
+  const st = kind(inside(dir, path));
+  if (!st?.isFile()) throw new FilesError(`there is no ${path}`, 'none');
+  return st.size;
+}
+
 /** The entry of `parent` named like `name` apart from case, if any. */
 const sibling = (parent: string, name: string) => {
   if (!existsSync(parent)) return undefined;
-  const low = name.toLowerCase();
-  return readdirSync(parent).find(e => e.toLowerCase() === low);
+  const low = fold(name);
+  return readdirSync(parent).find(e => fold(e) === low);
 };
 
 /** Why `path` cannot be written under files/, or null: a symlink or a file in the way, a name that differs only in case. */
@@ -88,7 +124,8 @@ export function listFiles(dir: string): Node[] {
       out.push({ type: 'dir', path, name, count: children.reduce((n, c) => n + (c.type === 'dir' ? c.count : 1), 0), children });
     }
     for (const name of files) {
-      const st = statSync(join(at, name));
+      const st = statSync(join(at, name), { throwIfNoEntry: false });
+      if (!st) continue; // gone since the listing
       out.push({ type: 'file', path: rel ? `${rel}/${name}` : name, name, size: st.size, added: st.mtime.toISOString() });
     }
     return out;
@@ -110,10 +147,14 @@ export function addFiles(dir: string, items: { path: string; bytes: Uint8Array }
       refused.push({ path: item.path, why });
       continue;
     }
-    const to = join(root(dir), path);
-    mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, item.bytes);
-    added.push(path);
+    try {
+      const to = inside(dir, path);
+      mkdirSync(dirname(to), { recursive: true });
+      writeFileSync(to, item.bytes);
+      added.push(path);
+    } catch (e) {
+      refused.push({ path: item.path, why: `could not be written: ${e instanceof Error ? e.message : String(e)}` });
+    }
   }
   return { added, refused };
 }
@@ -123,6 +164,11 @@ function refusal(dir: string, path: string, size: number, replace: boolean): str
   if (bad) return bad;
   if (size > MAX_FILE_BYTES) return `larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`;
   if (DENY.test(path)) return 'its name looks like data or a secret (seed, dump, backup, secret, credential, password, .env)';
+  try {
+    inside(dir, path);
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
   return clash(dir, path, replace);
 }
 
@@ -130,17 +176,17 @@ function refusal(dir: string, path: string, size: number, replace: boolean): str
 export function moveFile(dir: string, from: string, to: string): void {
   mustBeValid(from);
   mustBeValid(to);
-  const src = join(root(dir), from);
+  const src = inside(dir, from);
   const st = kind(src);
-  if (!st || st.isSymbolicLink()) throw new FilesError(`there is no ${from}`, 'none');
+  if (!st) throw new FilesError(`there is no ${from}`, 'none');
+  const dest = inside(dir, to);
   if (to === from || to.startsWith(`${from}/`)) throw new FilesError(`${from} cannot move into itself`, 'path');
   if (DENY.test(to)) throw new FilesError(`${to}: its name looks like data or a secret`, 'path');
-  const caseOnly = to.toLowerCase() === from.toLowerCase();
+  const caseOnly = fold(to) === fold(from);
   if (!caseOnly) {
     const why = clash(dir, to, false);
     if (why) throw new FilesError(`${to}: ${why}`, 'exists');
   }
-  const dest = join(root(dir), to);
   mkdirSync(dirname(dest), { recursive: true });
   renameSync(src, dest);
 }
@@ -148,9 +194,8 @@ export function moveFile(dir: string, from: string, to: string): void {
 /** Moves a file or folder to `<home>/.trash/<name>-files-<date>/<path>` and says where it went. */
 export function removePath(dir: string, path: string, home: string): string {
   mustBeValid(path);
-  const src = join(root(dir), path);
-  const st = kind(src);
-  if (!st) throw new FilesError(`there is no ${path}`, 'none');
+  const src = inside(dir, path);
+  if (!kind(src)) throw new FilesError(`there is no ${path}`, 'none');
   const bin = join(home, TRASH);
   const base = `${basename(dir)}-files-${stamp(new Date())}`;
   let to = join(bin, base, path);
@@ -162,8 +207,7 @@ export function removePath(dir: string, path: string, home: string): string {
 
 /** A file as the page shows it: text (HTML turned to Markdown) or just its size. */
 export function fileView(dir: string, path: string): { kind: 'text'; md: string } | { kind: 'binary'; size: number } {
-  mustBeValid(path);
-  const at = join(root(dir), path);
+  const at = inside(dir, path);
   const st = kind(at);
   if (!st?.isFile()) throw new FilesError(`there is no ${path}`, 'none');
   if (!isText(path)) return { kind: 'binary', size: st.size };

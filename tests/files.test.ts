@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addFiles, fileView, listFiles, MAX_FILE_BYTES, moveFile, removePath, taskFiles } from '../src/files.ts';
+import { addFiles, fileSize, fileView, listFiles, MAX_FILE_BYTES, moveFile, removePath, taskFiles } from '../src/files.ts';
 
 let home: string;
 let dir: string;
@@ -135,4 +135,45 @@ test('taskFiles takes the text files within the budget, keyed files/<path>; the 
   expect(small.files.size).toBe(2);
   expect(small.left.length).toBe(2);
   expect(taskFiles(dir, { files: 10, bytes: 5 }).files.size).toBe(1);
+});
+
+test('a link in the middle of a path, or files/ itself being a link, is refused by add, move, remove and view', () => {
+  const out = join(home, 'outside');
+  mkdirSync(out);
+  writeFileSync(join(out, 'x.md'), 'secret text');
+  mkdirSync(join(dir, 'files'));
+  symlinkSync(out, join(dir, 'files/ln'));
+  addFiles(dir, [item('a.md')]);
+  expect(() => fileView(dir, 'ln/x.md')).toThrow(/link/);
+  expect(() => moveFile(dir, 'ln/x.md', 'x.md')).toThrow(/link/);
+  expect(() => moveFile(dir, 'a.md', 'ln/a.md')).toThrow(/link/);
+  expect(() => removePath(dir, 'ln/x.md', home)).toThrow(/link/);
+  expect(() => fileSize(dir, 'ln/x.md')).toThrow(/link/);
+  expect(readdirSync(out)).toEqual(['x.md']);
+  // files/ itself a link
+  const other = join(home, 'elsewhere');
+  mkdirSync(other);
+  const d2 = join(home, 'tea');
+  mkdirSync(d2);
+  symlinkSync(other, join(d2, 'files'));
+  expect(addFiles(d2, [item('a.md')]).added).toEqual([]);
+  expect(readdirSync(other)).toEqual([]);
+  expect(() => fileView(d2, 'a.md')).toThrow(/link/);
+});
+
+test('composed and decomposed accents are one name: the second is refused, not a silent replace', () => {
+  addFiles(dir, [item('caf\u00e9.md', 'one')]);
+  const r = addFiles(dir, [item('cafe\u0301.md', 'two')], undefined, true);
+  expect(r.added).toEqual([]);
+  expect(r.refused[0]!.why).toMatch(/case|differ/);
+  expect(readFileSync(join(dir, 'files/caf\u00e9.md'), 'utf8')).toBe('one');
+  addFiles(dir, [item('b.md')]);
+  expect(() => moveFile(dir, 'b.md', 'cafe\u0301.md')).toThrow(/exists|differ/);
+});
+
+test('a write that fails is that file refused, the others still go in', () => {
+  addFiles(dir, [item('a.md')]);
+  const r = addFiles(dir, [item('a.md/x.md'), item('ok.md')]);
+  expect(r.added).toEqual(['ok.md']);
+  expect(r.refused.length).toBe(1);
 });
