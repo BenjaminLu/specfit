@@ -132,6 +132,13 @@ test('fileView gives text, HTML as Markdown, and a size for the rest', () => {
   expect(() => fileView(dir, 'zz.md')).toThrow();
 });
 
+test('R6 a text file over 2 MB is shown as a download, as a big HTML file is', () => {
+  const big = 'x,'.repeat(1024 * 1024 + 10);
+  addFiles(dir, [item('big.csv', big), item('big.md', big)]);
+  expect(fileView(dir, 'big.csv')).toEqual({ kind: 'binary', size: big.length });
+  expect(fileView(dir, 'big.md')).toEqual({ kind: 'binary', size: big.length });
+});
+
 test('taskFiles takes the text files within the budget, keyed files/<path>; the rest are left by name', () => {
   addFiles(dir, [item('a.md', 'aaaa'), item('b.txt', 'bbbb'), item('c.pdf'), item('d/e.json', '{}')]);
   const r = taskFiles(dir, { files: 10, bytes: 1000 });

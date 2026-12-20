@@ -233,8 +233,8 @@ export function removePath(dir: string, path: string, home: string): string {
   return to;
 }
 
-/** An HTML file over this is not converted to Markdown. */
-const MAX_HTML_VIEW_BYTES = 2 * 1024 * 1024;
+/** A text file over this is not shown (nor HTML converted to Markdown): it is offered as a download. */
+const MAX_VIEW_BYTES = 2 * 1024 * 1024;
 
 /** A file as the page shows it: text (HTML turned to Markdown) or just its size. */
 export function fileView(dir: string, path: string): { kind: 'text'; md: string } | { kind: 'binary'; size: number } {
@@ -242,8 +242,9 @@ export function fileView(dir: string, path: string): { kind: 'text'; md: string 
   const st = kind(at);
   if (!st?.isFile()) throw new FilesError(`there is no ${path}`, 'none');
   if (!isText(path)) return { kind: 'binary', size: st.size };
-  // Turning a big page into Markdown takes seconds and blocks the server: past this, it is shown as a download.
-  if (isHtml(path) && st.size > MAX_HTML_VIEW_BYTES) return { kind: 'binary', size: st.size };
+  // Turning a big page into Markdown takes seconds and blocks the server, and the page draws a big text
+  // slowly: past this, any text file is shown as a download.
+  if (st.size > MAX_VIEW_BYTES) return { kind: 'binary', size: st.size };
   const text = new TextDecoder().decode(readFileSync(at));
   return { kind: 'text', md: isHtml(path) ? htmlToMarkdown(text) : text };
 }
