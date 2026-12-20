@@ -7,7 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readLinks } from '../src/link.ts';
 import { readPrd, writePrd } from '../src/prd.ts';
-import { readRefs } from '../src/refs.ts';
+import { readRefs, setSeen } from '../src/refs.ts';
+import type { Page } from '../src/confluence.ts';
+import type { Pages } from '../src/upstream.ts';
+import { sourceMacro } from '../src/source-macro.ts';
 import { startServer } from '../src/server.ts';
 import { originOf } from './urls.ts';
 
@@ -43,7 +46,7 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const startHome = () => (server = startServer({ home, port: 0 }));
+const startHome = (pages?: Pages) => (server = startServer({ home, port: 0, pages }));
 const importForm = (fields: [string, string][], file?: { name: string; text: string }) => {
   const f = new FormData();
   if (file) f.append('file', new File([file.text], file.name, { type: 'text/markdown' }));
@@ -257,4 +260,47 @@ test('POST /api/prd/regenerate: a PRD that is not a Confluence page is kept as a
   expect(d.prd.stage).toBe('designed');
   expect(d.prd.changed).toBe(false);
   expect(d.history.at(-1).note).toBe('regenerate');
+});
+
+test('a regenerate takes the PRD pages in: each one is seen at the version just read, with no newer one left to review', async () => {
+  writeFileSync(join(home, 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=generate', process.execPath, fake], loginHint: 'fake login' }, lang: 'en' }));
+  const PRD = 'https://acme.atlassian.net/wiki/spaces/PM/pages/77/Group+booking';
+  let version = 3;
+  const page = (): Page => ({ title: 'Group booking', input: { filename: 'confluence-77.html', bytes: Buffer.from(`<h1>Group booking</h1><p>Groups of up to ${version + 3}.</p>`) }, images: 0, macros: [], version, design: null });
+  startHome({ read: async () => page(), version: async () => version });
+  const r = await importForm([['kind', 'prd'], ['address', PRD]]);
+  expect(r.status).toBe(202);
+  const name = ((await r.json()) as { name: string }).name;
+  const dir = join(home, name);
+  const at = `${server!.url}d/${encodeURIComponent(name)}/`;
+  const send = (path: string, b: unknown) => fetch(`${at}${path}`, { method: 'POST', headers: { origin: originOf(server!.url), 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  const settle = async () => {
+    let d: any;
+    for (let i = 0; i < 300; i++) {
+      d = await (await fetch(`${at}api/doc`)).json();
+      if (d.prd.stage !== 'generating') return d;
+      await Bun.sleep(50);
+    }
+    return d;
+  };
+  writePrd(dir, { ...readPrd(dir)!, pieces: [{ id: 'a', title: 'A', summary: 'a' }, { id: 'b', title: 'B', summary: 'b' }] });
+  expect((await send('api/prd/scope', { picked: ['a'], note: '' })).status).toBe(202);
+  expect((await settle()).prd.stage).toBe('designed');
+  // Seen at v3; Confluence has v5 now.
+  setSeen(dir, PRD, { version: 3, source: readPrd(dir)!.sources[0]! }, 5);
+  version = 5;
+  expect((await send('api/prd/regenerate', {})).status).toBe(202);
+  const d = await settle();
+  expect(d.prd.stage).toBe('designed');
+  expect(d.history.at(-1).note).toBe('regenerate');
+  const ref = readRefs(dir).find(x => x.url === PRD)!;
+  expect(ref.seen?.version).toBe(5);
+  expect(ref.latest).toBeUndefined();
+  expect(ref.seen!.source).toBe('source/confluence-77-v5.html');
+  expect(readFileSync(join(dir, ref.seen!.source), 'utf8')).toContain('Groups of up to 8.');
+  // In the same version: the References section shows the version taken in.
+  expect(readFileSync(join(dir, 'design.md'), 'utf8')).toContain(`(${PRD}) · v5`);
+  // The page offers no "Review changes": nothing newer than what is seen.
+  const shown = d.refs.pages.find((p: { url: string }) => p.url === PRD);
+  expect(shown.latest).toBeUndefined();
 });

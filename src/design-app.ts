@@ -79,7 +79,7 @@ import { generateDesign } from './generate.ts';
 import { PRD_FILE, prdMarkdown, readPrdDetailed, refreshSources, writePrd } from './prd.ts';
 import { proposeScope } from './scope.ts';
 import { checkRefs, livePages, reviewUpstream, seenSide, type CheckResult, type Pages } from './upstream.ts';
-import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, setRole, setSeen, withReferences } from './refs.ts';
+import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, setRole, setSeen, withReferences, type Seen } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
 import { decisionRecords } from './discuss/log.ts';
@@ -412,7 +412,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     };
   };
   /** Writes the design for the decided scope (src/generate.ts), as the design's round; the page hears `prd` as it starts and ends. */
-  const startGenerate = (note: 'generate' | 'regenerate', lang: Lang, decisions: string[] = []) => {
+  const startGenerate = (note: 'generate' | 'regenerate', lang: Lang, decisions: string[] = [], taken: { url: string; seen: Seen }[] = []) => {
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
     installCleanup();
@@ -424,6 +424,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       lang,
       note,
       decisions,
+      taken,
       signal: r.stop.signal,
       onStart: work => watchWorkingCopy(r, work),
       onLine: l => {
@@ -462,7 +463,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     let fresh: Awaited<ReturnType<typeof refreshSources>>;
     refreshing = true;
     try {
-      fresh = await refreshSources(dir, (opts.pages ?? livePages).read);
+      const pages = opts.pages ?? livePages;
+      fresh = await refreshSources(dir, pages.read, pages.version);
     } catch (e) {
       if (e instanceof ImportError) throw new HttpError(502, e.message);
       throw e;
@@ -472,7 +474,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; regenerate when it is done`);
     writePrd(dir, { ...(readPrdDetailed(dir).state ?? state), sources: fresh.sources });
     const decisions = decisionRecords(dir).map(r => JSON.stringify({ question: r.title || r.question, answer: r.answer }));
-    return { ...startGenerate('regenerate', sentLang(b.lang) ?? config().lang, decisions), notes: fresh.notes };
+    return { ...startGenerate('regenerate', sentLang(b.lang) ?? config().lang, decisions, fresh.seen), notes: fresh.notes };
   };
   /** The captain's part of the PRD: the pieces picked and a note; then the design is written for it. */
   const pickScope = (b: Record<string, unknown>) => {

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { parsePageUrl, readPage, type Page } from './confluence.ts';
 import { ImportError, saveSource, slugName, toMarkdown } from './importer.ts';
-import { readRefs } from './refs.ts';
+import { readRefs, type Seen } from './refs.ts';
 import { parseDoc } from './parse/doc.ts';
 import { atomicWrite } from './store.ts';
 
@@ -93,13 +93,18 @@ const FROM_PAGE = /^source\/confluence-\d+(?:-v\d+)?(?:-\d+)?\.html$/;
  * Reads every PRD reference again, for a regenerate: each Confluence page as a new source, beside the
  * sources that came from files. A page that cannot be read throws ImportError naming its address, and
  * nothing is saved; a PRD reference that is not a Confluence page is kept as a link and said in `notes`.
- * The caller writes the returned sources into prd.json.
+ * The caller writes the returned sources into prd.json, and, once the design is written from them, each
+ * page's `seen` (`version` asks for a page's version when its answer had none).
  */
-export async function refreshSources(dir: string, read: (address: string, say: (l: string) => void) => Promise<Page> = readPage): Promise<{ sources: string[]; notes: string[] }> {
+export async function refreshSources(
+  dir: string,
+  read: (address: string, say: (l: string) => void) => Promise<Page> = readPage,
+  version?: (address: string, say: (l: string) => void) => Promise<number>,
+): Promise<{ sources: string[]; notes: string[]; seen: { url: string; seen: Seen }[] }> {
   const s = readPrd(dir);
   if (!s) throw new ImportError('this design was not written from a PRD', 'notFile');
   const notes: string[] = [];
-  const pages: Page[] = [];
+  const pages: { url: string; page: Page; version: number | null }[] = [];
   for (const r of readRefs(dir).filter(x => x.role === 'prd')) {
     try {
       parsePageUrl(r.url);
@@ -108,13 +113,16 @@ export async function refreshSources(dir: string, read: (address: string, say: (
       continue;
     }
     try {
-      pages.push(await read(r.url, () => {}));
+      const page = await read(r.url, () => {});
+      pages.push({ url: r.url, page, version: page.version ?? (version ? await version(r.url, () => {}) : null) });
     } catch (e) {
       throw new ImportError(`${r.url} could not be read: ${e instanceof Error ? e.message : String(e)}`, e instanceof ImportError ? e.code : 'unsupported');
     }
   }
   // Read them all first: one that fails leaves source/ as it was.
-  const fresh = pages.map(p => saveSource(dir, p.input.filename, p.input.bytes));
+  // A page's source is named with its version, as a check names it: confluence-<id>-v<version>.html.
+  const fresh = pages.map(p => saveSource(dir, p.version === null ? p.page.input.filename : p.page.input.filename.replace(/(\.[^.]*)?$/, `-v${p.version}$1`), p.page.input.bytes));
   const kept = s.sources.filter(x => !FROM_PAGE.test(x) || !pages.length);
-  return { sources: [...new Set([...kept, ...fresh])], notes };
+  const seen = pages.flatMap((p, i) => (p.version === null ? [] : [{ url: p.url, seen: { version: p.version, source: fresh[i]! } }]));
+  return { sources: [...new Set([...kept, ...fresh])], notes, seen };
 }

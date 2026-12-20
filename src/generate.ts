@@ -12,7 +12,8 @@ import { repoFiles, slugName, type ImportResult } from './importer.ts';
 import { PENDING_RE } from './points.ts';
 import { isBlock } from './model.ts';
 import { prdMarkdown, readPrd, writePrd } from './prd.ts';
-import { readRefs, type PageRef } from './refs.ts';
+import { readLinks } from './link.ts';
+import { readRefs, referencesMarkdown, setSeen, withReferences, type PageRef, type Seen } from './refs.ts';
 import { specfitSource } from './source-macro.ts';
 import { DesignStore } from './store.ts';
 import { seenSide } from './upstream.ts';
@@ -42,7 +43,15 @@ function upstreamFiles(dir: string, refs: PageRef[]): { files: Map<string, Uint8
 export async function generateDesign(
   dir: string,
   config: AgentConfig,
-  opts: RoundOpts & { lang: Lang; decisions?: string[]; note?: 'generate' | 'regenerate'; onStart?(workPath: string): void; onRepo?(files: string[]): void },
+  opts: RoundOpts & {
+    lang: Lang;
+    decisions?: string[];
+    note?: 'generate' | 'regenerate';
+    /** The PRD pages just read for this round: each is seen at that version once the design is written from it. */
+    taken?: { url: string; seen: Seen }[];
+    onStart?(workPath: string): void;
+    onRepo?(files: string[]): void;
+  },
 ): Promise<ImportResult> {
   const store = new DesignStore(dir);
   const name = dir.split('/').pop() ?? '';
@@ -65,11 +74,14 @@ export async function generateDesign(
   const scope = [...picked.map(p => `- ${p.title}: ${p.summary}`), ...(prd.scope.note.trim() ? ['', prd.scope.note.trim()] : [])];
   const decisions = opts.decisions ?? [];
   const note = opts.note ?? 'generate';
+  const taken = new Map((opts.taken ?? []).map(x => [x.url, x.seen]));
   const r = await importRound(store, config, {
     ...opts,
     skill: 'design-generate',
     note,
     files,
+    // The References section shows the versions taken in, in the same version.
+    ...(taken.size ? { shape: (md: string) => withReferences(md, referencesMarkdown(readRefs(dir).map(x => (taken.has(x.url) && x.role === 'prd' ? { ...x, seen: taken.get(x.url) } : x)), readLinks(dir))) } : {}),
     firstComment: store.nextCommentNumber(),
     prompt: () => {
       const nonce = nonceFor(...scope, ...refs.map(x => x.url), ...decisions, ...files.keys());
@@ -109,6 +121,7 @@ export async function generateDesign(
   const version = r.version ?? r.start.version;
   const now = readPrd(dir);
   if (now) writePrd(dir, { ...now, generated: version, generatedFrom: readRefs(dir).filter(x => x.role === 'prd').map(x => x.url) });
+  for (const x of readRefs(dir)) if (x.role === 'prd' && taken.has(x.url)) setSeen(dir, x.url, taken.get(x.url)!, null);
   return {
     ok: true,
     name,

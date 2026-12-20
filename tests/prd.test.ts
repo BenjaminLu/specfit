@@ -54,5 +54,6 @@ test('a source a check saved (confluence-<id>-v<n>.html) is replaced by a refres
   writePrd(dir, { sources: ['source/a.md', 'source/confluence-1-v3.html'], pieces: null, scope: null, generated: null });
   const page = { title: 'A', input: { filename: 'confluence-1.html', bytes: Buffer.from('<h1>new</h1>') }, images: 0, macros: [], version: 4, design: null };
   const r = await refreshSources(dir, async () => page);
-  expect(r.sources).toEqual(['source/a.md', 'source/confluence-1.html']);
+  expect(r.sources).toEqual(['source/a.md', 'source/confluence-1-v4.html']);
+  expect(r.seen).toEqual([{ url, seen: { version: 4, source: 'source/confluence-1-v4.html' } }]);
 });
