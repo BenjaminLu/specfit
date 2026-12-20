@@ -11,7 +11,7 @@ import { deleteComment, findEl, numOf, showHoverOn, curPane, hideHover, popOpen,
 import { answerPoints, lightDiscuss, renderDiscuss, renderStrip, renderTalk } from './discuss.ts';
 import { T, Tf } from './i18n.ts';
 import { afterScopeCard, scopeCardHTML, scopeCardShown } from './scope-card.ts';
-import { api, editable, fullLabel, hooks, liveComments, noteText, points, S, statusOf, UI, type Mark } from './state.ts';
+import { api, editable, fullLabel, hooks, liveComments, noteText, pageName, points, S, statusOf, UI, type Mark } from './state.ts';
 import { $, $$, esc, isEnter, toast, trunc } from './util.ts';
 
 export function setSide(t: typeof UI.side): void {
@@ -243,7 +243,7 @@ export function focusCard(id: string): void {
 }
 
 const busy = () =>
-  toast(S.imp ? T('The agent is importing a document; undo or redo when it is done', 'agent 正在匯入文件，等它結束再撤銷或重做') : S.chat ? T('The agent is working on your message; undo or redo when it is done', 'agent 正在處理你的訊息，這一輪結束再撤銷或重做') : T('The agent is applying; undo or redo when the round ends', 'agent 套用中，這一輪結束再撤銷或重做'));
+  toast(S.imp?.review ? Tf('The agent is reviewing the change in {p}; undo or redo when it is done', 'agent 正在檢視 {p} 的改動，等它結束再撤銷或重做', { p: pageName(S.imp.review) }) : S.imp ? T('The agent is importing a document; undo or redo when it is done', 'agent 正在匯入文件，等它結束再撤銷或重做') : S.chat ? T('The agent is working on your message; undo or redo when it is done', 'agent 正在處理你的訊息，這一輪結束再撤銷或重做') : T('The agent is applying; undo or redo when the round ends', 'agent 套用中，這一輪結束再撤銷或重做'));
 
 export async function undo(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version first', '先回到目前版本'));

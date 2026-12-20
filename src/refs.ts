@@ -21,11 +21,12 @@ export interface PageRef {
   latest?: number;
 }
 
-/** What was read of a page: its version, the source text kept for it, and a linked design's version. */
+/** What was read of a page: its version, the source text kept for it, and, for a Specfit design, its version and name. */
 export interface Seen {
   version: number;
   source: string;
   design?: number;
+  name?: string;
 }
 
 /** A reference as it is given: its follow state is set when it is added. */
@@ -67,7 +68,7 @@ export function readRefs(dir: string): PageRef[] {
     const kind = r.kind === 'figma' ? 'figma' : 'page';
     const role = r.role === 'prd' || r.role === 'design' ? r.role : (x as { prd?: unknown }).prd === true ? 'prd' : undefined;
     const sn = r.seen as Partial<Seen> | undefined;
-    const seen = sn && typeof sn.version === 'number' && typeof sn.source === 'string' ? { version: sn.version, source: sn.source, ...(typeof sn.design === 'number' ? { design: sn.design } : {}) } : undefined;
+    const seen = sn && typeof sn.version === 'number' && typeof sn.source === 'string' ? { version: sn.version, source: sn.source, ...(typeof sn.design === 'number' ? { design: sn.design } : {}), ...(typeof sn.name === 'string' ? { name: sn.name } : {}) } : undefined;
     out.push({
       url: r.url,
       kind,

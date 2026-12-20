@@ -72,7 +72,7 @@ type Handler = (req: Request, srv: BunServer<undefined>) => Response | Promise<R
 
 /**
  * `here`: `home` is the current folder's design/ (--here), which the commands the page suggests then say too.
- * With `name`, throws DesignOpenError when another Specfit has that design open. `discuss` and `chat`: the agents of those tabs, `pages`: where followed pages are read from, for the tests.
+ * With `name`, throws DesignOpenError when another Specfit has that design open. `discuss` and `chat`: the agents of those tabs, `pages`: where Confluence pages are read from (followed pages, a regenerate, an import by address); the tests give a fake.
  */
 export function startServer(opts: { home: string; name?: string; port?: number; here?: boolean; discuss?: DiscussAgent; chat?: OpenChatSession; pages?: Pages }): SpecfitServer {
   /** The open designs, by their folder's real path, so every way to write a name leads to one app and its one round. */
@@ -209,7 +209,7 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     const address = form.get('address');
     let input: ImportInput;
     try {
-      input = typeof address === 'string' && address.trim() ? (await readPage(address.trim(), () => {})).input : await importFormInput(form);
+      input = typeof address === 'string' && address.trim() ? (await (opts.pages?.read ?? readPage)(address.trim(), () => {})).input : await importFormInput(form);
     } catch (e) {
       if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
       throw e;

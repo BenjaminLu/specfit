@@ -53,7 +53,7 @@ async function checkOne(dir: string, pages: Pages, ref: PageRef, signal?: AbortS
     const source = saveSource(dir, versioned(page.input.filename, version), page.input.bytes);
     // The role first: a throw between the two never leaves a page seen without its role.
     if (page.design && !now.role) setRole(dir, ref.url, 'design');
-    setSeen(dir, ref.url, { version, source, ...(page.design ? { design: page.design.version } : {}) });
+    setSeen(dir, ref.url, { version, source, ...(page.design ? { design: page.design.version, name: page.design.name } : {}) });
     return { url: ref.url, state: 'baseline', version };
   }
   const latest = await pages.version(ref.url, quiet);
@@ -67,15 +67,16 @@ async function checkOne(dir: string, pages: Pages, ref: PageRef, signal?: AbortS
 }
 
 /**
- * Goes through the followed pages one after another (only `only`, when given); a page that fails is
+ * Goes through the followed pages one after another (only those in `only`, when given); a page that fails is
  * reported and writes nothing, and the others still go. `after` hears each result as it comes.
  * `signal` stops it between pages and before each write; a stopped check reports nothing more.
  */
-export async function checkRefs(dir: string, pages: Pages, only?: string, after: (r: CheckResult) => void = quiet, signal?: AbortSignal): Promise<CheckResult[]> {
+export async function checkRefs(dir: string, pages: Pages, only?: string | readonly string[], after: (r: CheckResult) => void = quiet, signal?: AbortSignal): Promise<CheckResult[]> {
   const out: CheckResult[] = [];
+  const some = typeof only === 'string' ? [only] : only;
   for (const ref of readRefs(dir)) {
     if (signal?.aborted) break;
-    if (ref.kind !== 'page' || !ref.follow || (only && ref.url !== only)) continue;
+    if (ref.kind !== 'page' || !ref.follow || (some && !some.includes(ref.url))) continue;
     let r: CheckResult;
     try {
       r = await checkOne(dir, pages, ref, signal);
@@ -293,7 +294,7 @@ export async function reviewUpstream(dir: string, config: AgentConfig, url: stri
   const source = saveSource(dir, versioned(page.input.filename, version), page.input.bytes);
   // A check that found a still newer version meanwhile keeps it as `latest`.
   const latest = left.latest;
-  setSeen(dir, url, { version, source, ...(page.design ? { design: page.design.version } : {}) }, latest !== undefined && latest > version ? latest : null);
+  setSeen(dir, url, { version, source, ...(page.design ? { design: page.design.version, name: page.design.name } : {}) }, latest !== undefined && latest > version ? latest : null);
   if (!r?.final) return { ok: true, version: null, added: 0 };
   const known = new Set(r.start.doc.comments.map(c => c.id));
   return { ok: true, version: r.version, added: r.final.comments.filter(c => !known.has(c.id) && c.status === 'open' && PENDING_RE.test(c.text)).length };

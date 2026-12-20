@@ -56,10 +56,12 @@ export interface DocView {
   import: ImportRound | null;
   /** The references: pages (a PRD among them) and Figma files, and the repos and branches it is read against, by folder name: never a full path. */
   refs: {
-    pages: { url: string; kind: 'page' | 'figma'; role?: 'prd' | 'design'; follow: boolean; seen?: { version: number; source: string; design?: number }; latest?: number }[];
+    pages: { url: string; kind: 'page' | 'figma'; role?: 'prd' | 'design'; follow: boolean; seen?: { version: number; source: string; design?: number; name?: string }; latest?: number }[];
     repos: { folder: string; branch: string }[];
     /** A check of the followed pages is running; `results` is what it (or the last one) found so far. */
     checking: boolean;
+    /** How many pages the running check covers. */
+    total: number;
     results: { url: string; state: 'baseline' | 'same' | 'updated' | 'failed'; version?: number; error?: string }[];
   };
   /** The review of a reference's change in progress. */

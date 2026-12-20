@@ -457,7 +457,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     let fresh: Awaited<ReturnType<typeof refreshSources>>;
     refreshing = true;
     try {
-      fresh = await refreshSources(dir);
+      fresh = await refreshSources(dir, (opts.pages ?? livePages).read);
     } catch (e) {
       if (e instanceof ImportError) throw new HttpError(502, e.message);
       throw e;
@@ -489,28 +489,61 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   /** The check of the followed pages that is running, and what the last one found. It writes no design.md, so it never takes the round. */
   let checking = false;
   let results: CheckResult[] = [];
+  /** How many pages the running check covers. */
+  let total = 0;
+  /** Pages to check once the running check ends: one followed again or added meanwhile. */
+  let checkQueue: string[] = [];
   const checkStop = new AbortController();
   let checkDone: Promise<unknown> = Promise.resolve();
   const refsView = () => ({
     pages: readRefs(dir),
     checking,
+    total,
     results,
     repos: readLinks(dir).map(l => ({ folder: folderOf(l), branch: l.branch })),
   });
-  /** Starts a check of the followed pages (only `only`) in the background; one that is already running is left to finish. */
-  const startCheck = (only?: string) => {
-    if (checking || closed) return false;
+  /**
+   * Starts a check of the followed pages (only those in `only`) in the background. While one runs, the pages
+   * named are checked when it ends; a check of every page is left to the one running.
+   */
+  const startCheck = (only?: string | string[]) => {
+    if (closed) return false;
+    const some = typeof only === 'string' ? [only] : only;
+    if (checking) {
+      if (some) checkQueue = [...new Set([...checkQueue, ...some])];
+      return false;
+    }
     checking = true;
     results = [];
+    total = readRefs(dir).filter(r => r.kind === 'page' && r.follow && (!some || some.includes(r.url))).length;
     broadcast('refs:changed', refsView());
-    checkDone = checkRefs(dir, opts.pages ?? livePages, only, r => {
+    checkDone = checkRefs(dir, opts.pages ?? livePages, some, r => {
       results = [...results, r];
       if (!closed) broadcast('refs:changed', refsView());
     }, checkStop.signal).catch(e => console.error('specfit:', e)).finally(() => {
       checking = false;
-      if (!closed) broadcast('refs:changed', refsView());
+      resyncReferences();
+      const next = checkQueue;
+      checkQueue = [];
+      if (!closed && !(next.length && startCheck(next))) broadcast('refs:changed', refsView());
     });
     return true;
+  };
+  /** After a check or a review moved what was seen: the References section shows the versions, once no round holds design.md. */
+  let referencesStale = false;
+  const resyncReferences = () => {
+    if (closed) return;
+    if (round) {
+      referencesStale = true;
+      return;
+    }
+    referencesStale = false;
+    try {
+      const cur = store.read();
+      if (withReferences(cur.md, referencesMarkdown(readRefs(dir), readLinks(dir))) !== cur.md) syncReferences();
+    } catch (e) {
+      console.error('specfit: could not write the References section:', e);
+    }
   };
   /** Rewrites design.md's References section from the list, as one version; nothing to change, no version. */
   const syncReferences = (note = 'references') => {
@@ -604,6 +637,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
         endRound(r, 'review:error', { reason: 'internal', detail: e instanceof Error ? e.message : String(e), ...fail });
       })
       .finally(() => {
+        resyncReferences();
         if (!closed) broadcast('refs:changed', refsView());
       });
     return { url, at: r.at };
@@ -712,6 +746,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     } catch (e) {
       console.error('specfit:', e);
     }
+    if (referencesStale) resyncReferences();
     broadcast(event, data);
     nextMessage();
   };

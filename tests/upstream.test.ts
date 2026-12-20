@@ -46,6 +46,7 @@ test('a Specfit design becomes role design, and its version is seen', async () =
   const ref = readRefs(dir)[0]!;
   expect(ref.role).toBe('design');
   expect(ref.seen!.design).toBe(7);
+  expect(ref.seen!.name).toBe('coffee');
 });
 
 test('a page with a role keeps it when it is a design', async () => {
@@ -199,7 +200,7 @@ describe('reviewUpstream', () => {
     expect(doc.comments.map(c => [c.status, c.target, c.text.startsWith('To confirm: ')])).toEqual([['open', ['openapi:api#postBookings'], true]]);
     expect(new DesignStore(dir).history().at(-1)!.note).toBe('review');
     const ref = readRefs(dir)[0]!;
-    expect(ref.seen).toEqual({ version: 5, source: 'source/confluence-11-v5.html', design: 8 });
+    expect(ref.seen).toEqual({ version: 5, source: 'source/confluence-11-v5.html', design: 8, name: 'coffee' });
     expect(ref.latest).toBeUndefined();
     expect(readFileSync(join(dir, 'source', 'confluence-11-v5.html'), 'utf8')).toContain('phone');
     const prompt = readFileSync(record, 'utf8');
@@ -227,7 +228,7 @@ describe('reviewUpstream', () => {
     if (!r.ok) expect(r.detail).toContain('outside its comments');
     expect(new DesignStore(dir).read().md).toBe(before.md);
     const ref = readRefs(dir)[0]!;
-    expect(ref.seen).toEqual({ version: 3, source: 'source/confluence-11-v3.html', design: 7 });
+    expect(ref.seen).toEqual({ version: 3, source: 'source/confluence-11-v3.html', design: 7, name: 'coffee' });
     expect(ref.latest).toBe(5);
     expect(existsSync(join(dir, 'source', 'confluence-11-v5.html'))).toBe(false);
   });

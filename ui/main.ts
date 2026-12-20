@@ -1322,6 +1322,7 @@ async function startApply(): Promise<void> {
   if (S.preview) return toast(T('Go back to the current version to apply', '預覽中不能套用，先回到目前版本'));
   if (S.round) return toast(T('This round is still running; new comments wait for the next one', '這一輪還在跑，新評論會排進下一輪'));
   if (S.chat) return toast(T('The agent is answering in the chat; apply when it is done', 'agent 正在回覆對話，等它結束再套用'));
+  if (S.imp?.review) return toast(Tf('The agent is reviewing the change in {p}; apply when it is done', 'agent 正在檢視 {p} 的改動，等它結束再套用', { p: pageName(S.imp.review) }));
   if (S.imp) return toast(T('The agent is importing a document; apply when it is done', 'agent 正在匯入文件，等它結束再套用'));
   if (!openComments().length && points().length) {
     setSide('discuss');

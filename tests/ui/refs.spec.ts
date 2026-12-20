@@ -54,6 +54,7 @@ test.describe('followed references', () => {
     const design = row(page, UP.design);
     await expect(design).toHaveClass(/upd/);
     await expect(design.locator('.rf-tag').first()).toHaveText('Design');
+    await expect(design.locator('.rf-tag.design')).toHaveAttribute('title', /^Specfit design · coffee-api · version 1\. /);
     await expect(design.locator('.rf-tag.upd')).toHaveText('v14 → v16');
     await expect(design.locator('.rf-tag.upd')).toHaveAttribute('title', 'You last took in v14; Confluence now has v16');
     await expect(design.locator('[data-review]')).toHaveText('Review changes');
@@ -77,10 +78,23 @@ test.describe('followed references', () => {
     await page.locator('#btnRefs').click();
     await row(page, UP.design).locator('[data-review]').click();
     await expect(page.locator('#rfModal')).toHaveCount(0);
-    await expect(page.locator('.side .tab[data-tab="discuss"]')).toHaveClass(/on|active/, { timeout: 20_000 });
+    await expect(page.locator('.side .tab[data-tab="discuss"]')).toHaveClass(/\bactive\b/, { timeout: 20_000 });
     expect(app.md()).toContain('To confirm: the upstream page now asks for a phone');
     await expect(page.locator('#statBtn')).not.toContainText('updated');
     expect(local(app).refs.find(r => r.url === UP.design)).toMatchObject({ seen: { version: 16 } });
+  });
+
+  test('while a review runs, Apply and Undo say the agent is reviewing the change', async ({ page, app }) => {
+    // useFake's specfit.json names no language: the page follows the zh-TW browser.
+    useFake(app, 'review', { FAKE_STEP: '4000' });
+    await open(page, app, 'prose');
+    await page.locator('#btnRefs').click();
+    await row(page, UP.design).locator('[data-review]').click();
+    await expect(page.locator('#agentHead')).toHaveText('agent 正在檢視 Coffee class API design 的改動…');
+    await page.keyboard.press('Shift+A');
+    await expect(page.locator('.toast').last()).toHaveText('agent 正在檢視 Coffee class API design 的改動，等它結束再套用');
+    await page.keyboard.press('z');
+    await expect(page.locator('.toast').last()).toHaveText('agent 正在檢視 Coffee class API design 的改動，等它結束再撤銷或重做');
   });
 
   test('Stop following dims the row and keeps its version', async ({ page, app }) => {

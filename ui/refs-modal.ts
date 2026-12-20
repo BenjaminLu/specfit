@@ -19,9 +19,9 @@ const tag = (p: Page) =>
 
 const designTip = (p: Page) =>
   Tf(
-    'Specfit design{v}. Its API is taken as given; where this design needs something it does not offer, the agent adds a point to confirm instead of changing it',
-    'Specfit design{v}。它的 API 當成既定介面；需要它沒有的東西時，agent 會加待確認，不會改它',
-    { v: p.seen?.design !== undefined ? ` · version ${p.seen.design}` : '' },
+    'Specfit design{n}{v}. Its API is taken as given; where this design needs something it does not offer, the agent adds a point to confirm instead of changing it',
+    'Specfit design{n}{v}。它的 API 當成既定介面；需要它沒有的東西時，agent 會加待確認，不會改它',
+    { n: p.seen?.name ? ` · ${p.seen.name}` : '', v: p.seen?.design !== undefined ? ` · version ${p.seen.design}` : '' },
   );
 
 const meta = (text: string, tip = '') => `<span class="muted small rf-meta"${tip ? ` title="${esc(tip)}"` : ''}>${esc(text)}</span>`;
@@ -71,7 +71,7 @@ const pagesHTML = (d: DocView) =>
 function checkHTML(d: DocView): string {
   const followed = d.refs.pages.filter(p => p.kind === 'page' && p.follow).length;
   if (!followed) return '';
-  const text = d.refs.checking ? Tf('Checking… ({n} / {all})', '檢查中…（{n} / {all}）', { n: d.refs.results.length, all: followed }) : T('Check for updates', '檢查更新');
+  const text = d.refs.checking ? Tf('Checking… ({n} / {all})', '檢查中…（{n} / {all}）', { n: d.refs.results.length, all: d.refs.total }) : T('Check for updates', '檢查更新');
   return `<button class="lnk" id="rfCheck"${d.refs.checking ? ' disabled' : ''}>${esc(text)}</button>`;
 }
 

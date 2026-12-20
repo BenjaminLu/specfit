@@ -4,13 +4,13 @@
 // `bare` starts on a home that does not exist; `home` starts on the whole folder, with no design named: the home page, over two designs (coffee, tea) and a
 // folder it cannot read. The printed `dir` is then coffee's.
 // `upstream` is coffee with followed references (a PRD up to date at v9, a Design at v14 with v16 out, a page not
-// followed, a Figma link). Pages are never read from Confluence: a fake answers from `pages.json` beside the home
-// folder, `{ "<url>": version, "<url>": "why it fails", "delay": ms }`, which a test can rewrite (app.ts setPages).
+// followed, a Figma link). In every mode pages are never read from Confluence (references, a regenerate, an import by
+// address): a fake answers from `pages.json` beside the home folder, `{ "<url>": version, "<url>": "why it fails", "delay": ms }`, which a test can rewrite (app.ts setPages).
 // `discuss` names the Discuss tab's scripted agent (discuss-agent.ts); Chat's is chat-agent.ts. The real ones never run here.
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Page } from '../../src/confluence.ts';
+import { parsePageUrl, type Page } from '../../src/confluence.ts';
 import { startServer } from '../../src/server.ts';
 import { sourceMacro } from '../../src/source-macro.ts';
 import type { Pages } from '../../src/upstream.ts';
@@ -53,6 +53,7 @@ const designHtml = (md: string, v: number) => `<h1>Coffee class API design</h1>$
 /** Confluence as pages.json says it is now. */
 const fakePages: Pages = {
   async version(url) {
+    parsePageUrl(url); // refuses what is not a Confluence page, as the real reader does
     const all = JSON.parse(readFileSync(pagesFile, 'utf8')) as Record<string, number | string>;
     await new Promise(r => setTimeout(r, Number(all.delay ?? 0)));
     const v = all[url];
@@ -75,7 +76,7 @@ if (process.argv[3] === 'upstream') {
   writeFileSync(join(src, 'confluence-1888-v3.html'), '<h1>Page 1888</h1><p>version 3</p>');
   const refs = [
     { url: UP.prd, kind: 'page', role: 'prd', follow: true, seen: { version: 9, source: 'source/confluence-2001-v9.html' } },
-    { url: UP.design, kind: 'page', role: 'design', follow: true, seen: { version: 14, source: 'source/confluence-2077-v14.html', design: 1 }, latest: 16 },
+    { url: UP.design, kind: 'page', role: 'design', follow: true, seen: { version: 14, source: 'source/confluence-2077-v14.html', design: 1, name: 'coffee-api' }, latest: 16 },
     { url: UP.doc, kind: 'page', follow: false, seen: { version: 3, source: 'source/confluence-1888-v3.html' } },
     { url: UP.figma, kind: 'figma', follow: false },
   ];
