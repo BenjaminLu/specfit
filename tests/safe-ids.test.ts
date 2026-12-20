@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { MAX_WORKING_BYTES } from '../src/agent.ts';
 import { checkDoc } from '../src/check.ts';
 import { asIsMarkdown, exportedDesign, ImportError, prepareImport } from '../src/importer.ts';
-import { assignIds } from '../src/ids.ts';
+import { assignIds, targetsOf } from '../src/ids.ts';
+import { diffDocs } from '../src/diff.ts';
 import { isBlock, type ApiBlock } from '../src/model.ts';
 import { isSafeId, parseDoc, serializeDoc } from '../src/parse/doc.ts';
 import { linksIn } from '../src/chat.ts';
@@ -175,12 +176,19 @@ describe('Round 3: invisible characters and non-NFC twins are not ids', () => {
 });
 
 describe('Round 4 lows', () => {
-  test('N2 a sequence %% @id or an operationId that is not a safe id is taken as missing', () => {
+  test('N2 a sequence %% @id that is not a safe id is taken as missing', () => {
     const seq = parseDoc('# T\n\n```sequence id=s\nsequenceDiagram\n  participant a\n  participant b\n  %% @id m\u034F1\n  a->>b: hi\n```\n').nodes.filter(isBlock)[0]!;
     expect(JSON.stringify(seq)).not.toContain('m\u034F1"');
-    const api = parseDoc(`# T\n\n\`\`\`openapi id=api\n${spec('x').replace('"operationId":"', '"operationId":"x\u200B')}\n\`\`\`\n`).nodes.filter(isBlock)[0] as ApiBlock;
-    expect(api.error).toBeFalsy();
-    expect(api.ops.every(o => isSafeId(o.id) || o.id === '')).toBe(true);
+  });
+
+  test('Round 5 M2 any operationId is kept as its id (every sink escapes it): users/get is a target, and its changes are seen', () => {
+    const api = (summary: string) =>
+      `# T\n\n\`\`\`openapi id=api\nopenapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /users:\n    get:\n      operationId: users/get\n      summary: ${summary}\n      responses:\n        '200': {description: ok}\n\`\`\`\n`;
+    const a = parseDoc(api('List'));
+    const b = parseDoc(api('List them all'));
+    expect((a.nodes.filter(isBlock)[0] as ApiBlock).ops.map(o => o.id)).toEqual(['users/get']);
+    expect(targetsOf(a).has('openapi:api#users/get')).toBe(true);
+    expect(diffDocs(a, b).get('openapi:api#users/get')).toBe('mod');
   });
 
   test('N3 a prose @id line with an unsafe id is replaced by the new id, not left beside it', () => {
