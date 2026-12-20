@@ -672,6 +672,21 @@ test('the whole window shows only the header and the panel, and Esc comes back',
   expect(app.errors).toEqual([]);
 });
 
+test('in the whole window the selection is out of sight: Esc leaves first, and the selection is still there', async ({ page, app }) => {
+  await open(page, app, 'flow');
+  await el(page, 'flow:user-booking#pick').click();
+  await expect(el(page, 'flow:user-booking#pick')).toHaveClass(/\bselsrc\b/);
+  await page.locator('.side-acts [data-side="whole"]').click();
+  await expect(page.locator('#app')).toHaveClass(/sidemax/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#app')).not.toHaveClass(/sidemax/);
+  await expect(el(page, 'flow:user-booking#pick')).toHaveClass(/\bselsrc\b/);
+  // In sight again, the next Esc clears it.
+  await page.keyboard.press('Escape');
+  await expect(el(page, 'flow:user-booking#pick')).not.toHaveClass(/\bselsrc\b/);
+  expect(app.errors).toEqual([]);
+});
+
 test('the buttons do not show on a phone', async ({ page, app }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, app, 'flow');

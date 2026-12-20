@@ -1819,7 +1819,8 @@ function wire(): void {
       }
       return;
     }
-    if (e.key === 'Escape' && UI.sel && !UI.max && !UI.verOpen && !S.preview && !popOpen() && !UI.commenting && !UI.pinned && $('#help').hidden && !exportOpen()) {
+    // In the whole window the views are hidden, and the selection with them: Esc leaves first.
+    if (e.key === 'Escape' && UI.sel && !UI.max && !inWhole() && !UI.verOpen && !S.preview && !popOpen() && !UI.commenting && !UI.pinned && $('#help').hidden && !exportOpen()) {
       UI.sel = null;
       markSel();
       renderCtx();

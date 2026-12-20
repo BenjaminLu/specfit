@@ -12,7 +12,7 @@ bun install
 bun link                       # puts `specfit` on your PATH
 ```
 
-Or, without linking, use `bun run /path/to/specfit/bin/specfit.ts` wherever this README says `specfit`.
+Or, without linking, use `bun run /path/to/specfit/bin/specfit.ts` wherever this guide says `specfit`.
 
 Once it is published, `bunx specfit` (or `npx specfit`, with Bun installed) will be enough.
 
@@ -96,7 +96,7 @@ specfit import docs/prd.md --name booking
 
 Or press Import on the home page and drop or pick a file (the design is named after the document's first heading), or open an empty design and drop a `.md` or `.html` file on it, pick one, or paste text (HTML copied from a web page is converted too).
 
-The home page's Import also takes **related files** (optional): drop files or a whole folder on that part of the form, or click it to pick. They go into the new design's Files, folders kept, before any agent runs, so the first version is written with them; the same names are refused as in the file tree, each with its reason in the list, and a file may be at most 20 MB. The document being imported is still at most 2 MB.
+The home page's Import also takes **related files** (optional): drop files or a whole folder on that part of the form, or click it to pick. They go into the new design's Files, folders kept, before any agent runs, so the first version is written with them; the same names are refused as in the file tree, each with its reason in the list, and a file may be at most 20 MB. While they are sent, the form counts them ("Sending files… 3 / 12"). The document being imported is still at most 2 MB.
 
 Import first asks what the document is:
 
@@ -123,9 +123,9 @@ A repo is only reference context, and a spec may open out into several repos and
 
 A design keeps a list of references: the pages it comes from, Figma files, and the linked repos. The References button in the header lists them; there you add a page or Figma address, give a page a role, and remove any of them. Specfit keeps the list in a `## References` section at the end of `design.md`, between `<!-- specfit:references -->` and `<!-- /specfit:references -->`, so a design handed on carries its sources; it rewrites only what lies between those two lines, and the agents leave it alone. A Figma address is kept as a link: its content is not read. The section shows each page's role and version, for example `- Design: [..](..) · v14`.
 
-**Roles.** A page has at most one role: **PRD** (what the organisation wants done) or **Design** (another builder's design that this one depends on), or none. A PRD page is a source of the design; a Design page is read as given. A page that turns out to be a Specfit design (see [Exports](#exports-and-handoff)) is marked Design when you add it, and you can change any role in the window.
+**Roles.** A page has at most one role: **PRD** (what the organisation wants done) or **Design** (another builder's design that this one depends on), or none. A PRD page is a source of the design; a Design page is read as given. A page that turns out to be a Specfit design (see [Exports](#exports-and-handoff)) is marked Design when you add it. To change a role, click the tag at the start of the page's row: it goes from page to PRD to Design and back to page, so a page marked Design by mistake is one click from a plain page.
 
-**Following.** Every Confluence page is followed when added: Specfit remembers the Confluence version the design last took in (`v9`) and keeps that version under `source/` as `confluence-<id>-v<version>.html`; older versions stay beside it. Each row says where it stands: `v9 · up to date`, `v14 → v16`, or `v3 · not followed`. The `⋯` menu has **Stop following** (the page stays at its version and a new one is never mentioned; the row is dimmed), **Follow again** (from the version on Confluence then, not from where it stopped) and **Remove**. A reference that is not a Confluence page has no version and is not checked. A reference from before versions were kept gets its baseline at the first check, which says so and shows no update.
+**Following.** Every Confluence page is followed when added: Specfit remembers the Confluence version the design last took in (`v9`) and keeps that version under `source/` as `confluence-<id>-v<version>.html`; older versions stay beside it. Each row says where it stands: `v9 · up to date`, `v14 → v16`, or `v3 · not followed`. The `⋯` menu has **Stop following** (the page stays at its version and a new one is never mentioned; the row is dimmed), **Follow again** (from the version on Confluence then, not from where it stopped) and **Remove**. A reference that is not a Confluence page has no version and is not checked. A reference from before versions were kept gets its baseline at the first check, which says so and shows no update. A check writes only `.local.json` and `source/`, never `design.md`: the version it took in shows in the References section with the next change to the design, which carries the section as it is then.
 
 **Checking.** Press **Check for updates**, or let the page do it once when a design opens. Only followed pages are checked, one after another, asking Confluence for the version alone; through Chrome that takes about 20 seconds a page, and the page never waits for it. A newer version shows as `v12 → v14` on its row and as "1 reference updated" in the header; a page that cannot be read says why beside it and changes nothing. Specfit only reads: nothing is written to Confluence.
 
@@ -141,7 +141,7 @@ The links are kept in `<home>/<name>/.local.json` on this machine, as `{ "links"
 
 Under Document in the left rail, a tree lists everything the design reads: `design.md` with its version, the **Reference pages** (title, role, `v9` or `→v16`, dimmed when not followed) and **Files**, the ones you add. Folders open and close with a chevron and show how many files they hold; which are open is kept in this browser. Click a node to read it in the middle: a reference page or a file is shown read-only as Markdown under a bar that says where it came from; a file that is not text (a spreadsheet, a PDF) shows its name, size and a Download button.
 
-To add files, drag them, or a whole folder, onto the tree (onto a folder to put them in it, anywhere else for the top of Files), or press **+ Add files**, which is the only way on a phone. Each file goes to `<home>/<name>/files/`, in the same folders. Each file is at most 20 MB, and they are sent one by one, and a file whose name contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is refused, with the reason. A dropped folder leaves its hidden files and folders behind (`.DS_Store`, a `.git` folder); a hidden file dropped by itself is refused. The `⋯` menu of a file has Replace, Move to folder, Download and Remove; of a folder, Add files here, Rename and Remove (its files with it, after asking on the row); of a reference page, Review changes, Stop following or Follow again, Open in Confluence and Remove. A removed file is moved to `<home>/.trash/<name>-files-<date>/`, as deleting a design does.
+To add files, drag them, or a whole folder, onto the tree (onto a folder to put them in it, anywhere else for the top of Files), or press **+ Add files**, which is the only way on a phone. Each file goes to `<home>/<name>/files/`, in the same folders. Each file is at most 20 MB, and they are sent one by one, and a file whose name contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is refused, with the reason. A dropped folder leaves its hidden files and folders behind (`.DS_Store`, a `.git` folder); a hidden file dropped by itself is refused. The `⋯` menu of a file has Replace, Move to folder, Download and Remove; of a folder, Add files here, Rename and Remove (its files with it, after asking on the row); of a reference page, Review changes, Stop following or Follow again, Open in Confluence and Remove. A removed file, and the old version of a replaced one, is moved to `<home>/.trash/<name>-files-<date>/`, as deleting a design does. A rename that differs only in case is fine, unless another entry already has that name in another case. While the agent works, the files do not change: a move or remove is refused, and says so.
 
 Discuss, Chat and Regenerate are given the list of files and read the text ones (Markdown, text, HTML, CSV, JSON, YAML) within the same budget as repo files; the rest go by name only, the first 20 of them and then how many more. The files stay on this machine, like `.chat/`: `design.md`'s References section does not list them, `*/files/` is kept out of git, and they are not exported.
 
@@ -278,7 +278,7 @@ It prints what it installed. A skill already there that differs is kept, with a 
 | [`ui`](../ui) | The page |
 | [`skills`](../skills) | The agent skills |
 | [`prototype`](../prototype) | The interactive prototype the page was ported from |
-| [`scripts/screenshots.ts`](../scripts/screenshots.ts) | Takes this README's pictures |
+| [`scripts/screenshots.ts`](../scripts/screenshots.ts) | Takes the pictures in the README and this guide |
 | [`docs/specs`](specs) | What Specfit is, and why |
 | [`docs/superpowers/plans`](superpowers/plans) | How version 1 is being built |
 
