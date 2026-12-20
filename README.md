@@ -6,7 +6,7 @@
 
 Specfit turns one Markdown design spec into five views you can point at: the document, user flow, sequence, database and API. Talk it through with your coding agent, circle what is wrong, and watch the agent fix the spec. The diagrams are drawn from the text, so they never drift apart.
 
-![Discuss: one question at a time, with what each option gives and costs, and the element it is about lit up in the diagram](docs/images/discuss.webp)
+![Discuss, with the side panel widened: one question at a time, with what each option gives and costs, and the element it is about lit up in the diagram](docs/images/discuss.webp)
 
 ## Quick start
 
@@ -33,14 +33,18 @@ specfit
 
 ![After an apply round: the changed message is amber, and the side panel lists what each comment changed](docs/images/changes.webp)
 
+![References: a Design page moved from v14 to v16 with Review changes, beside a PRD that is up to date](docs/images/references.webp)
+
 ## Why Specfit
 
 - **One file.** A design is `~/Specfit/<name>/design.md`: prose plus Mermaid, DBML and OpenAPI blocks. Outside your repos, unless you want it in one (`--here`).
 - **Discussion that ends.** Questions come one at a time and stop. What you decide becomes comments, and the trade-offs stay in an appendix.
-- **From a PRD to your part.** Import a PRD, pick the part that is yours, and get a design for that part only.
-- **Follow what it is written from.** A PRD or another builder's design on Confluence: when it changes, the change becomes points to decide.
+- **From a PRD to your part.** Import a PRD, pick the part that is yours, and get a design for that part only. Related files go in with it.
+- **Follow what it is written from.** PRD and Design pages on Confluence: when one changes, Review changes turns the difference into points to decide.
+- **Files of its own.** Drag files or folders (20 MB each) onto the tree under Document; the agents read them.
 - **Your own agent.** It runs the Claude Code or Codex already on your machine, as you. Specfit stores no credentials and never touches your code.
-- **Hand it off.** Export `handoff.md` for any coding agent, `openapi.yaml`, `schema.dbml`, or a page to paste into Confluence.
+- **Room to talk.** Widen the side panel to half the window, or give it the whole window, for a long discussion.
+- **Hand it off.** Export `handoff.md` for any coding agent, `openapi.yaml`, `schema.dbml`, or a Confluence page that carries the design's source.
 
 ## Learn more
 

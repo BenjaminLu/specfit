@@ -8,10 +8,12 @@
 
 import { chromium, type Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parsePageUrl, type Page as ConfluencePage } from '../src/confluence.ts';
 import { startServer } from '../src/server.ts';
+import type { Pages } from '../src/upstream.ts';
 import { discussAgent } from '../tests/ui/discuss-agent.ts';
 
 const repo = join(import.meta.dir, '..');
@@ -37,6 +39,52 @@ const browser = await chromium.launch();
 process.env.HOME = root; // after the launch: Playwright finds its browsers under the real one
 const server = startServer({ home, name: 'coffee', port: 0, discuss: discussAgent() });
 mkdirSync(outDir, { recursive: true });
+
+// Confluence is never read: a fake answers with the versions below (as tests/ui/serve.ts does).
+const UP = {
+  prd: 'https://acme.atlassian.net/wiki/spaces/PM/pages/2001/Coffee+class+booking',
+  design: 'https://acme.atlassian.net/wiki/spaces/ENG/pages/2077/Coffee+class+API+design',
+  doc: 'https://acme.atlassian.net/wiki/spaces/ENG/pages/1888/Booking+error+codes',
+  figma: 'https://www.figma.com/design/AbC123/Coffee-app',
+};
+const latest: Record<string, number> = { [UP.prd]: 9, [UP.design]: 16, [UP.doc]: 5 };
+const fakePages: Pages = {
+  async version(url) {
+    parsePageUrl(url);
+    const v = latest[url];
+    if (v === undefined) throw new Error(`${url} is not a page of these pictures`);
+    return v;
+  },
+  async read(url) {
+    const version = await fakePages.version(url, () => {});
+    const id = /pages\/(\d+)/.exec(url)?.[1] ?? '0';
+    return { title: `Page ${id}`, input: { filename: `confluence-${id}.html`, bytes: Buffer.from(`<h1>Page ${id}</h1>`) }, images: 0, macros: [], version, design: null } satisfies ConfluencePage;
+  },
+};
+/** A design with followed references and files of its own, on a server of its own. */
+function upstreamDesign() {
+  const uhome = join(root, 'upstream');
+  const udir = join(uhome, 'coffee');
+  mkdirSync(join(udir, 'source'), { recursive: true });
+  mkdirSync(join(udir, 'files/notes'), { recursive: true });
+  mkdirSync(join(udir, 'files/legacy-specs'), { recursive: true });
+  cpSync(join(repo, 'fixtures/coffee-en/design.md'), join(udir, 'design.md'));
+  writeFileSync(join(uhome, 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=happy', shim, '--restricted'], loginHint: 'claude, then /login' }, lang: 'en' }));
+  for (const [f, t] of Object.entries({ 'confluence-2001-v9.html': '<h1>Coffee class booking</h1><p>Version 9</p>', 'confluence-2077-v14.html': '<h1>Coffee class API design</h1>', 'confluence-1888-v3.html': '<h1>Booking error codes</h1>' }))
+    writeFileSync(join(udir, 'source', f), t);
+  writeFileSync(join(udir, 'files/notes/brand-copy.md'), '# Brand copy\n\nSay **coffee**, never "java".\n\n- Warm, short sentences.\n- Always name the roaster.\n- Prices in whole dollars.\n');
+  writeFileSync(join(udir, 'files/notes/tasting-notes.md'), '# Tasting notes\n');
+  writeFileSync(join(udir, 'files/legacy-specs/booking-v1.md'), '# Booking v1\n');
+  writeFileSync(join(udir, 'files/error-codes.xlsx'), 'x');
+  const refs = [
+    { url: UP.prd, kind: 'page', role: 'prd', follow: true, seen: { version: 9, source: 'source/confluence-2001-v9.html' } },
+    { url: UP.design, kind: 'page', role: 'design', follow: true, seen: { version: 14, source: 'source/confluence-2077-v14.html', design: 1, name: 'coffee-api' }, latest: 16 },
+    { url: UP.doc, kind: 'page', follow: false, seen: { version: 3, source: 'source/confluence-1888-v3.html' } },
+    { url: UP.figma, kind: 'figma', follow: false },
+  ];
+  writeFileSync(join(udir, '.local.json'), JSON.stringify({ refs, links: [] }));
+  return startServer({ home: uhome, name: 'coffee', port: 0, discuss: discussAgent(), pages: fakePages });
+}
 
 async function shot(page: Page, name: string) {
   await page.mouse.move(0, 0);
@@ -89,6 +137,9 @@ try {
   await page.keyboard.press('d');
   await page.locator('.chat-empty [data-disc="start"], [data-disc="start"]').first().click();
   await page.locator('#sideBody [role="radio"]').first().click();
+  // Widen: the panel takes about half the window, and the diagram refits beside it.
+  await page.locator('.side-acts [data-side="wide"]').click();
+  await page.waitForTimeout(500);
   await shot(page, 'discuss');
   await page.keyboard.press('Escape');
   await page.keyboard.press('f');
@@ -154,6 +205,60 @@ try {
   page = await open('dark', 'sequence');
   await page.locator('.tab[data-tab="changes"]').click();
   await shot(page, 'dark');
+  await page.context().close();
+
+  // 8. References: roles, follow state, and a page with an update to review.
+  const up = upstreamDesign();
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5, colorScheme: 'light' });
+    const upage = await ctx.newPage();
+    await upage.addInitScript(() => localStorage.setItem('sf-hint', 'off'));
+    await upage.goto(`${up.url}#prose`);
+    await upage.locator('.pane.show .content').waitFor();
+    const c = upage.locator('#coach [data-coach-off]');
+    if (await c.isVisible()) await c.click();
+    await upage.locator('#btnRefs').click();
+    await upage.locator('#rfPages .rf-ref .rf-tag.upd').first().waitFor();
+    await shot(upage, 'references');
+    await upage.locator('#rfDone').click();
+
+    // 9. The tree under Document: reference pages and files, one file shown read-only in the middle.
+    await upage.locator('[data-dir="files/notes"]').click();
+    await upage.locator('#ftree .fnode', { hasText: 'brand-copy.md' }).click();
+    await upage.locator('.ro-bar').waitFor();
+    await shot(upage, 'files');
+    await ctx.close();
+  } finally {
+    await up.stop();
+  }
+
+  // 10. The home page's Import form: related files listed, one refused with its reason.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1240 }, deviceScaleFactor: 1.5, colorScheme: 'light' });
+    const hpage = await ctx.newPage();
+    await hpage.addInitScript(() => localStorage.setItem('sf-hint', 'off'));
+    const homeServer = startServer({ home, port: 0, pages: fakePages });
+    try {
+      await hpage.goto(`${homeServer.url}?lang=en`);
+      await hpage.locator('#btnImport').click();
+      await hpage.locator('#impKind [data-kind=design]').click();
+      await hpage.locator('#impFile').setInputFiles({ name: 'booking-rules.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
+      await hpage.evaluate(() => {
+        const dt = new DataTransfer();
+        for (const p of ['brand/brand-copy.md', 'notes/tasting-notes.md', 'legacy/booking-v1.md', '.env']) dt.items.add(new File(['hello ' + p], p, { type: 'text/plain' }));
+        dt.items.add(new File([new Uint8Array(21 * 1024 * 1024)], 'recording.mov'));
+        const el = document.querySelector('#impFilesDrop')!;
+        el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+        el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      });
+      await hpage.locator('#impFilesList li').nth(4).waitFor();
+      await hpage.locator('#impFilesDrop').scrollIntoViewIfNeeded();
+      await shot(hpage, 'import');
+    } finally {
+      await ctx.close();
+      await homeServer.stop();
+    }
+  }
 } finally {
   await browser.close();
   await server.stop();
