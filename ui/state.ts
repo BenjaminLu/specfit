@@ -55,7 +55,15 @@ export interface DocView {
   /** An import's agent stage in progress. */
   import: ImportRound | null;
   /** The references: pages (a PRD among them) and Figma files, and the repos and branches it is read against, by folder name: never a full path. */
-  refs: { pages: { url: string; kind: 'page' | 'figma'; role?: 'prd' | 'design'; follow: boolean; seen?: { version: number; source: string; design?: number }; latest?: number }[]; repos: { folder: string; branch: string }[] };
+  refs: {
+    pages: { url: string; kind: 'page' | 'figma'; role?: 'prd' | 'design'; follow: boolean; seen?: { version: number; source: string; design?: number }; latest?: number }[];
+    repos: { folder: string; branch: string }[];
+    /** A check of the followed pages is running; `results` is what it (or the last one) found so far. */
+    checking: boolean;
+    results: { url: string; state: 'baseline' | 'same' | 'updated' | 'failed'; version?: number; error?: string }[];
+  };
+  /** The review of a reference's change in progress. */
+  review: { url: string; at: string; lines: string[] } | null;
   /** A design written from a PRD: where it stands. Null for any other design. */
   prd: PrdView | null;
   /** Nothing structured in the design yet (no block, no comment): the page offers to import a document. */
@@ -80,6 +88,8 @@ export interface PrdView {
 /** An import's agent stage: the document (as kept in source/), when it started, the agent's output so far. */
 export interface ImportRound {
   file: string;
+  /** The reference whose change is reviewed: a review round takes the import's place on the page. */
+  review?: string;
   /** The repo files the agent got, as `repo/<path>` (read-only copies). */
   repo?: string[];
   at: string;
@@ -157,6 +167,21 @@ export const S: {
   /** The discussion (GET api/discuss), once read. */
   disc: DiscussState | null;
 } = { data: null, preview: null, live: null, round: null, chat: null, imp: null, log: { conversation: null, lines: [] }, info: { mode: 'round', canInstall: false, queue: { items: [], held: false, cleared: 0 } }, disc: null };
+
+type PageRefView = DocView['refs']['pages'][number];
+
+/** A followed page with a version newer than the one the design took in. */
+export const updated = (p: PageRefView): boolean => p.kind === 'page' && p.follow && !!p.seen && p.latest !== undefined && p.latest > p.seen.version;
+
+/** A page's name from its address: the last part of the path (Confluence puts the title there). */
+export function pageName(url: string): string {
+  try {
+    const last = new URL(url).pathname.split('/').filter(Boolean).at(-1) ?? url;
+    return decodeURIComponent(last.replace(/\+/g, ' '));
+  } catch {
+    return url;
+  }
+}
 
 /** Round events seen on the stream, so a late POST answer cannot restart a round that already ended. */
 export const counters = { events: 0 };

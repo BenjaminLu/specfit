@@ -20,7 +20,7 @@ export interface App {
   external: string[];
 }
 
-async function serve(lang?: string, fixture?: 'empty' | 'home' | 'bare', discuss?: string): Promise<{ child: ChildProcess; url: string; dir: string }> {
+async function serve(lang?: string, fixture?: 'empty' | 'home' | 'bare' | 'upstream', discuss?: string): Promise<{ child: ChildProcess; url: string; dir: string }> {
   const child = spawn('bun', [join(here, 'serve.ts'), lang ?? '-', fixture ?? '-', ...(discuss ? [discuss] : [])], { stdio: ['pipe', 'pipe', 'inherit'] });
   const line = await new Promise<string>((resolve, reject) => {
     createInterface({ input: child.stdout! }).once('line', resolve);
@@ -29,9 +29,12 @@ async function serve(lang?: string, fixture?: 'empty' | 'home' | 'bare', discuss
   return { child, ...(JSON.parse(line) as { url: string; dir: string }) };
 }
 
-export const test = base.extend<{ lang: string | undefined; fixture: 'empty' | 'home' | 'bare' | undefined; discuss: string | undefined; app: App }>({
+export const test = base.extend<{ lang: string | undefined; fixture: 'empty' | 'home' | 'bare' | 'upstream' | undefined; discuss: string | undefined; app: App }>({
   lang: [undefined, { option: true }],
-  /** `empty`: a design with only its title, as `specfit <new name>` makes it. `home`: the whole folder, `app.url` the home page. `bare`: a home that does not exist yet. */
+  /**
+   * `empty`: a design with only its title, as `specfit <new name>` makes it. `home`: the whole folder, `app.url` the home page. `bare`: a home that does not exist yet.
+   * `upstream`: coffee with followed references (serve.ts).
+   */
   fixture: [undefined, { option: true }],
   /** The Discuss tab's scripted agent (discuss-agent.ts). */
   discuss: [undefined, { option: true }],
@@ -59,6 +62,11 @@ export { expect };
 export async function open(page: Page, app: App, hash = 'sequence', query = '') {
   await page.goto(`${app.url}${query}#${hash}`);
   await expect(page.locator('.pane.show .content')).not.toBeEmpty();
+}
+
+/** What the fake Confluence of serve.ts answers now: a version, or why the page cannot be read; `delay` slows each answer. */
+export function setPages(app: App, pages: Record<string, number | string>) {
+  writeFileSync(join(app.dir, '..', '..', 'pages.json'), JSON.stringify(pages));
 }
 
 export const el = (page: Page, target: string) => page.locator(`.pane.show [data-eid="${target}"]`);

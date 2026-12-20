@@ -3,11 +3,17 @@
 // argv: [lang] [empty|home] [discuss]: `-` for no lang; `empty` starts a design with only its title (the import page);
 // `bare` starts on a home that does not exist; `home` starts on the whole folder, with no design named: the home page, over two designs (coffee, tea) and a
 // folder it cannot read. The printed `dir` is then coffee's.
+// `upstream` is coffee with followed references (a PRD up to date at v9, a Design at v14 with v16 out, a page not
+// followed, a Figma link). Pages are never read from Confluence: a fake answers from `pages.json` beside the home
+// folder, `{ "<url>": version, "<url>": "why it fails", "delay": ms }`, which a test can rewrite (app.ts setPages).
 // `discuss` names the Discuss tab's scripted agent (discuss-agent.ts); Chat's is chat-agent.ts. The real ones never run here.
-import { cpSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Page } from '../../src/confluence.ts';
 import { startServer } from '../../src/server.ts';
+import { sourceMacro } from '../../src/source-macro.ts';
+import type { Pages } from '../../src/upstream.ts';
 import { chatAgent } from './chat-agent.ts';
 import { discussAgent } from './discuss-agent.ts';
 
@@ -31,7 +37,51 @@ if (homeFixture) {
   const hourAgo = new Date(Date.now() - 3_600_000);
   utimesSync(join(dir, 'design.md'), hourAgo, hourAgo);
 }
-const server = startServer({ home: join(root, 'design'), name: homeFixture || bare ? undefined : 'coffee', port: 0, discuss: discussAgent(process.argv[4]), chat: chatAgent(root) });
+
+const UP = {
+  prd: 'https://acme.atlassian.net/wiki/spaces/PM/pages/2001/Coffee+class+booking',
+  design: 'https://acme.atlassian.net/wiki/spaces/ENG/pages/2077/Coffee+class+API+design',
+  doc: 'https://acme.atlassian.net/wiki/spaces/ENG/pages/1888/Booking+error+codes',
+  figma: 'https://www.figma.com/design/AbC123/Coffee-app',
+};
+const pagesFile = join(root, 'pages.json');
+const coffee = join(import.meta.dir, '../../fixtures/coffee/design.md');
+/** The upstream design's newer version: its booking asks for a phone too. */
+const withPhone = () => readFileSync(coffee, 'utf8').replace('required: [class_id, name, email]', 'required: [class_id, name, email, phone]');
+const pageId = (url: string) => /pages\/(\d+)/.exec(url)?.[1] ?? '0';
+const designHtml = (md: string, v: number) => `<h1>Coffee class API design</h1>${sourceMacro('coffee-api', v, md, 'en')}`;
+/** Confluence as pages.json says it is now. */
+const fakePages: Pages = {
+  async version(url) {
+    const all = JSON.parse(readFileSync(pagesFile, 'utf8')) as Record<string, number | string>;
+    await new Promise(r => setTimeout(r, Number(all.delay ?? 0)));
+    const v = all[url];
+    if (typeof v !== 'number') throw new Error(typeof v === 'string' ? v : `${url} is not a page of this test`);
+    return v;
+  },
+  async read(url) {
+    const version = await fakePages.version(url, () => {});
+    const design = url === UP.design ? { name: 'coffee-api', version: 2, md: withPhone() } : null;
+    const html = design ? designHtml(design.md, 2) : `<h1>Page ${pageId(url)}</h1><p>version ${version}</p>`;
+    return { title: `Page ${pageId(url)}`, input: { filename: `confluence-${pageId(url)}.html`, bytes: Buffer.from(html) }, images: 0, macros: [], version, design } satisfies Page;
+  },
+};
+writeFileSync(pagesFile, JSON.stringify({ [UP.prd]: 9, [UP.design]: 16, [UP.doc]: 5 }));
+if (process.argv[3] === 'upstream') {
+  const src = join(dir, 'source');
+  mkdirSync(src);
+  writeFileSync(join(src, 'confluence-2001-v9.html'), '<h1>Page 2001</h1><p>version 9</p>');
+  writeFileSync(join(src, 'confluence-2077-v14.html'), designHtml(readFileSync(coffee, 'utf8'), 1));
+  writeFileSync(join(src, 'confluence-1888-v3.html'), '<h1>Page 1888</h1><p>version 3</p>');
+  const refs = [
+    { url: UP.prd, kind: 'page', role: 'prd', follow: true, seen: { version: 9, source: 'source/confluence-2001-v9.html' } },
+    { url: UP.design, kind: 'page', role: 'design', follow: true, seen: { version: 14, source: 'source/confluence-2077-v14.html', design: 1 }, latest: 16 },
+    { url: UP.doc, kind: 'page', follow: false, seen: { version: 3, source: 'source/confluence-1888-v3.html' } },
+    { url: UP.figma, kind: 'figma', follow: false },
+  ];
+  writeFileSync(join(dir, '.local.json'), JSON.stringify({ refs, links: [] }));
+}
+const server = startServer({ home: join(root, 'design'), name: homeFixture || bare ? undefined : 'coffee', port: 0, discuss: discussAgent(process.argv[4]), chat: chatAgent(root), pages: fakePages });
 console.log(JSON.stringify({ url: server.url, dir }));
 
 let done = false;

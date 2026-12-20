@@ -40,7 +40,7 @@ import { initTheme, themeButton, toggleTheme } from './theme.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { fitSide, initSideWidth } from './side-width.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
-import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, liveComments, noteText, points, REG, S, shown, statusOf, UI, VIEWS, viewName, viewOf, type ChatInfo, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
+import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, liveComments, noteText, pageName, points, REG, S, shown, statusOf, UI, updated, VIEWS, viewName, viewOf, type ChatInfo, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
 import { $, $$, copyText, esc, isEnter, reduced, store, toast } from './util.ts';
 import { fillSignatures, copyStore, renderApiBlock, resetApiStore } from './views/api.ts';
 import { renderBlocks } from './views/common.ts';
@@ -646,7 +646,9 @@ function renderTop(): void {
     }
     $('#agentHead').textContent = S.round
       ? T(`The agent is applying ${S.round.ids.length} comment${S.round.ids.length === 1 ? '' : 's'}…`, `agent 正在套用 ${S.round.ids.length} 則評論…`)
-      : Tf('The agent is drawing {f} as diagrams…', 'agent 正在把 {f} 畫成圖…', { f: S.imp!.file.replace(/^source\//, '') });
+      : S.imp!.review
+        ? Tf('The agent is reviewing the change in {p}…', 'agent 正在檢視 {p} 的改動…', { p: pageName(S.imp!.review) })
+        : Tf('The agent is drawing {f} as diagrams…', 'agent 正在把 {f} 畫成圖…', { f: S.imp!.file.replace(/^source\//, '') });
     showLine(run.lines.at(-1) ?? T('Starting…', '啟動中…'), false);
     const q = $('#agentQ');
     const repo = S.imp?.repo ?? [];
@@ -659,7 +661,15 @@ function renderTop(): void {
   const np = points().length;
   $('#status').innerHTML = `<button class="stat" id="statBtn" title="${esc(T('Jump to an inconsistency', '跳到不一致處'))}"><span class="ver">v${d.version}</span> · <span>${esc(T(`${nc} comments`, `${nc} 則評論`))}</span> · ${np ? `<span>${esc(T(`${np} to decide`, `${np} 個待決定`))}</span> · ` : ''}${
     ni ? `<span class="bad">${esc(T(`${ni} inconsistent`, `${ni} 處不一致`))}</span>` : `<span class="ok">${esc(T('✓ All consistent', '✓ 全部一致'))}</span>`
-  }</button>`;
+  }${updatedHTML(d)}</button>`;
+}
+
+/** ` · 1 reference updated`, naming each page and its versions in the tooltip. */
+function updatedHTML(d: DocView): string {
+  const ups = d.refs.pages.filter(updated);
+  if (!ups.length) return '';
+  const tip = ups.map(p => `${pageName(p.url)}：v${p.seen!.version} → v${p.latest}`).join('\n');
+  return ` · <span class="upd" title="${esc(tip)}">${esc(T(`${ups.length} reference${ups.length === 1 ? '' : 's'} updated`, `${ups.length} 個參考有更新`))}</span>`;
 }
 
 function renderRail(): void {
@@ -746,12 +756,26 @@ function exitPreview(): void {
 
 /* ---------- coach line, marks ---------- */
 
+/** Which coach line shows: a referenced page's update (once), else the first-time one; none while commenting or previewing. */
+function coachKind(): 'upstream' | 'first' | null {
+  if (UI.commenting || S.preview) return null;
+  if (store.get('sf-hint-upstream') !== 'off' && S.data?.refs.pages.some(updated)) return 'upstream';
+  return UI.coachOff ? null : 'first';
+}
+
 function renderCoach(): void {
   const c = $('#coach');
-  const show = !UI.coachOff && !UI.commenting && !S.preview;
-  c.hidden = !show;
-  if (!show || c.dataset.on) return;
-  c.dataset.on = '1';
+  const kind = coachKind();
+  c.hidden = !kind;
+  if (!kind || c.dataset.on === kind) return;
+  c.dataset.on = kind;
+  if (kind === 'upstream') {
+    c.innerHTML = `<span class="lead">${T('Referenced pages have new versions', '參考的頁面有新版本')}</span><span class="step">${T('Open References', '打開 References')}</span><span class="arr">→</span><span class="step">${T('Review changes', '檢視改動')}</span><span class="arr">→</span><span class="step">${T(
+      'Decide them one by one in Discuss',
+      '在討論裡一題一題決定',
+    )}</span><span class="sp"></span><button class="btn sm" data-coach-off>${T('Got it', '知道了')}</button>`;
+    return;
+  }
   c.innerHTML = `<span><span class="lead">${T('First time?', '第一次用？')}</span> <span class="step"><span class="only-key">${T('Press <kbd>C</kbd>', '按 <kbd>C</kbd>')}</span><span class="only-touch">${T('Tap “✎ Comment”', '點「✎ 評論」')}</span></span> <span class="arr">→</span> <span class="step">${T(
     'click an element or drag over an area, write a line',
     '點一個元素或拖一塊區域，寫一句話',
@@ -762,8 +786,11 @@ function renderCoach(): void {
 }
 
 function dismissCoach(): void {
-  UI.coachOff = true;
-  store.set('sf-hint', 'off');
+  if (coachKind() === 'upstream') store.set('sf-hint-upstream', 'off');
+  else {
+    UI.coachOff = true;
+    store.set('sf-hint', 'off');
+  }
   renderCoach();
 }
 
@@ -983,7 +1010,8 @@ async function reload(before?: DocView | null): Promise<void> {
       // The server's word on the round wins: one that ended while the stream was down ends here too.
       if (d.apply) beginRound({ ...d.apply, lines: S.round?.lines.length ? S.round.lines : d.apply.lines });
       else if (S.round) endRound();
-      if (d.import) beginImport({ ...d.import, lines: S.imp?.lines.length ? S.imp.lines : d.import.lines });
+      const imp = d.import ?? reviewRound(d.review);
+      if (imp) beginImport({ ...imp, lines: S.imp?.lines.length ? S.imp.lines : imp.lines });
       else if (S.imp) endImport();
       if (d.chat) beginChat({ ...d.chat, lines: S.chat?.lines.length ? S.chat.lines : d.chat.lines });
       else if (S.chat) {
@@ -1071,6 +1099,31 @@ function listen(): void {
     on<ApplyError>('import:error', d => {
       clearTimeout(t);
       onImportError(d);
+    });
+    // A review of a reference's change: it runs as an import's agent stage does.
+    on<{ url: string; at: string }>('review:start', d => beginImport(reviewRound({ url: d.url, at: d.at, lines: S.imp?.lines ?? [] })!));
+    on<{ line: string }>('review:line', d => {
+      if (!S.imp) return;
+      S.imp.lines = [...S.imp.lines, d.line].slice(-40);
+      showLine(d.line);
+    });
+    on<LivePreview>('review:preview', showLive);
+    on<{ url: string; version: number | null; added: number }>('review:done', d => {
+      clearTimeout(t);
+      onReviewDone(d);
+    });
+    on<ApplyError>('review:error', d => {
+      clearTimeout(t);
+      endImport();
+      showApplyMsg(Tf('The change was not reviewed; the reference stays updated, so you can review it again. {d}', '改動沒有檢視完；這個參考還是標著有更新，可以再檢視一次。{d}', { d: `<span class="detail">${esc(d.detail)}</span>` }));
+      void reload();
+    });
+    on<DocView['refs']>('refs:changed', r => {
+      if (!S.data) return;
+      S.data.refs = r;
+      refreshRefs();
+      renderTop();
+      renderCoach();
     });
     // The agent or its model changed (the menu, or a specfit.json edited by hand): the head and the pill follow.
     es.addEventListener('config', () => void reload());
@@ -1466,6 +1519,26 @@ function onImportError(e: ApplyError): void {
   void reload();
 }
 
+/** A review round as the page holds it: in the import's place. */
+function reviewRound(r: DocView['review']): ImportRound | null {
+  return r ? { file: '', review: r.url, repo: [], at: r.at, lines: r.lines } : null;
+}
+
+/** The review ended: the points it added wait in Discuss. */
+function onReviewDone(d: { version: number | null; added: number }): void {
+  const before = S.data;
+  endImport();
+  void reload(before).then(() => {
+    toast(
+      d.version === null
+        ? T('Reviewed: the change touches nothing in this design', '檢視完：這次改動沒有碰到這份 design')
+        : Tf('v{v} · change reviewed · {n} to confirm', 'v{v} · 改動檢視完 · {n} 則待確認', { v: d.version, n: d.added }),
+      'ok',
+    );
+    setSide('discuss');
+  });
+}
+
 function wireImport(): void {
   const panesEl = $('#panes');
   panesEl.addEventListener('click', e => {
@@ -1822,12 +1895,15 @@ async function boot(): Promise<void> {
   });
   if (d.apply) S.round = { ...d.apply };
   if (d.chat) S.chat = { ...d.chat };
-  if (d.import) S.imp = { ...d.import };
+  const imp = d.import ?? reviewRound(d.review);
+  if (imp) S.imp = { ...imp };
   await loadChat();
   switchView(UI.view, true);
   renderAll();
   if (S.round || S.imp) tickRound();
   listen();
+  // Once when the page opens, the followed pages are checked in the background.
+  if (d.refs.pages.some(p => p.kind === 'page' && p.follow) && !d.refs.checking) void api('POST', 'api/refs/check', {}).catch(() => {});
   if (d.config.configError) toast(Tf('specfit.json: {m}', 'specfit.json 有問題：{m}', { m: d.config.configError }));
   if (d.config.unrestricted) {
     const w = $('#agentWarn');

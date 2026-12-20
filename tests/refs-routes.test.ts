@@ -135,6 +135,30 @@ test('POST /api/refs/check answers 202, shows its results, and a second one whil
   expect((await get('/api/doc')).refs.results).toEqual([{ url: PRD, state: 'same', version: 2 }]);
 });
 
+test('following a page again starts from the version on Confluence then, not the one it stopped at', async () => {
+  let v = 2;
+  const page = () => ({ title: 'A', input: { filename: 'confluence-1.html', bytes: Buffer.from(`<p>a ${v}</p>`) }, images: 0, macros: [], version: v, design: null });
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: { read: async () => page(), version: async () => v } });
+  const settled = async () => {
+    for (let i = 0; i < 100 && (await get('/api/doc')).refs.checking; i++) await Bun.sleep(20);
+  };
+  await send('POST', '/api/refs', { url: PRD });
+  await settled();
+  await send('PATCH', '/api/refs', { url: PRD, follow: false });
+  v = 5;
+  expect((await send('PATCH', '/api/refs', { url: PRD, follow: true })).status).toBe(200);
+  await settled();
+  const ref = (await get('/api/doc')).refs.pages[0];
+  expect(ref.follow).toBe(true);
+  expect(ref.seen.version).toBe(5);
+  expect(ref.latest).toBeUndefined();
+  // Following a page that is followed already changes nothing.
+  v = 7;
+  await send('PATCH', '/api/refs', { url: PRD, follow: true });
+  await settled();
+  expect((await get('/api/doc')).refs.pages[0].seen.version).toBe(5);
+});
+
 test('stopping the design stops a running check: nothing is written after it', async () => {
   let release!: () => void;
   const gate = new Promise<void>(r => (release = r));

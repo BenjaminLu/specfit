@@ -74,7 +74,7 @@ import { generateDesign } from './generate.ts';
 import { PRD_FILE, prdMarkdown, readPrdDetailed, refreshSources, writePrd } from './prd.ts';
 import { proposeScope } from './scope.ts';
 import { checkRefs, livePages, reviewUpstream, type CheckResult, type Pages } from './upstream.ts';
-import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, setRole, withReferences } from './refs.ts';
+import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, setRole, setSeen, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
 import { decisionRecords } from './discuss/log.ts';
@@ -544,8 +544,14 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       const role = b.role === 'prd' || b.role === 'design' || b.role === null ? b.role : typeof b.prd === 'boolean' ? (b.prd ? 'prd' : null) : undefined;
       if (!u || (role === undefined && typeof b.follow !== 'boolean')) throw new HttpError(400, 'give a url and a role (prd, design or null), prd: true or false, or follow: true or false');
       if (refKind(u) === 'figma' && (role || (role === undefined && b.follow === true))) throw new HttpError(400, 'a Figma file is only a link; it has no role and is not followed');
+      // Following a page again starts from the version on Confluence then: what it saw before is forgotten and read anew.
+      const again = role === undefined && b.follow === true && readRefs(dir).some(r => r.url === u && !r.follow);
       const ok = role !== undefined ? setRole(dir, u, role) : setFollow(dir, u, b.follow as boolean);
       if (!ok) throw new HttpError(404, `${u} is not a reference`);
+      if (again) {
+        setSeen(dir, u, null, null);
+        toCheck = u;
+      }
     } else if (u) {
       if (!removeRef(dir, u)) throw new HttpError(404, `${u} is not a reference`);
     } else if (typeof b.folder === 'string' && typeof b.branch === 'string') {
