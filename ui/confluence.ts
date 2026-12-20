@@ -6,9 +6,8 @@
 // login or token is involved.
 
 import { isBlock, type ApiBlock, type Block, type DesignDoc, type ErdBlock, type JsonSchema } from '../src/model.ts';
-import { serializeDoc } from '../src/parse/doc.ts';
 import { sampleJson } from '../src/sample.ts';
-import { FOOTER, sourceMacro } from '../src/source-macro.ts';
+import { exportSource, FOOTER } from '../src/source-macro.ts';
 import { getLang, T } from './i18n.ts';
 import { blockHTML, codeHTML, inlineHTML } from './markdown.ts';
 import { mermaidPicture } from './mermaid.ts';
@@ -271,5 +270,5 @@ export async function confluencePage(d: DocView): Promise<ConfluencePage> {
   plain(root);
   add(`<p>${esc(FOOTER(d.name, d.version))}</p>`);
   const lang = getLang() === 'en' ? 'en' : 'zh';
-  return { html: root.innerHTML, pictures, source: { name: 'Source · design.md', code: sourceMacro(d.name, d.version, serializeDoc(d.doc), lang), height: SOURCE_HEIGHT } };
+  return { html: root.innerHTML, pictures, source: { name: 'Source · design.md', code: exportSource(d.name, d.version, d.doc, lang), height: SOURCE_HEIGHT } };
 }

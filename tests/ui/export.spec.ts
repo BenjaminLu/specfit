@@ -142,7 +142,10 @@ test('the Confluence export lists Source · design.md last, 64 px high', async (
   await expect(last.locator('[data-source]')).toHaveText('複製 HTML');
 });
 
-test('the source macro\'s HTML reads back to the design', async ({ page, app }) => {
+test('the source macro\'s HTML reads back to the design, without its comments', async ({ page, app }) => {
+  const clean = app.md();
+  app.write(clean.replace('<!-- @id p-goal -->\n', '<!-- @id p-goal -->\n').replace(/(<!-- @id p-goal -->\n[^\n]+\n)/, '$1<!-- @sf-comment id=c1 target="prose:doc#p-goal" at=2026-12-16T10:00 status=open -->要再想想<!-- /@sf-comment -->\n'));
+  expect(app.md()).toContain('@sf-comment');
   await open(page, app, 'flow');
   await page.keyboard.press('e');
   await page.locator('[data-exp="confluence"]').click();
@@ -153,7 +156,7 @@ test('the source macro\'s HTML reads back to the design', async ({ page, app }) 
   const { specfitSource } = await import('../../src/source-macro.ts');
   const v = (await doc(app)).version;
   const got = specfitSource(code)!;
-  expect(got.md).toBe(app.md());
+  expect(got.md).toBe(clean);
   expect(got.version).toBe(v);
   expect(got.name).toMatch(/\S/);
 });

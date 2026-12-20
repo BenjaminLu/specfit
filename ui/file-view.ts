@@ -2,6 +2,7 @@
 // of the design's files (GET api/files/view), as Markdown under a bar that says where it came from; a file that
 // cannot be shown as text has its size and a Download link instead.
 
+import { withoutMarkers } from '../src/parse/comments.ts';
 import { fileNode, refName, refOf } from './file-tree.ts';
 import { T, Tf } from './i18n.ts';
 import { blockHTML, codeHTML, inlineHTML } from './markdown.ts';
@@ -16,9 +17,9 @@ let failed: { key: string; html: string } | null = null;
 
 const keyOf = (id: string) => (id.startsWith('ref:') ? `${id}|${refOf(id)?.seen?.version ?? ''}` : id);
 
-/** Markdown as Document draws it: the first `#` heading as the title, the rest as headings, paragraphs and code. */
+/** Markdown as Document draws it: the first `#` heading as the title, the rest as headings, paragraphs and code; marker comments are not shown. */
 export function mdHTML(md: string): string {
-  const lines = md.replace(/\r\n?/g, '\n').split('\n');
+  const lines = withoutMarkers(md.replace(/\r\n?/g, '\n')).split('\n');
   let out = '';
   let para: string[] = [];
   let title = false;

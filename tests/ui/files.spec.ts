@@ -324,3 +324,21 @@ test.describe('on a phone', () => {
     expect(app.errors).toEqual([]);
   });
 });
+
+test("a Design reference shows no marker comments: no ids, no comments", async ({ page, app }) => {
+  await page.route('**/api/refs/view?**', r =>
+    r.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ version: 14, md: '# Coffee class API design\n\n<!-- @id p-goal -->\nBook a class.\n<!-- @sf-comment id=c1 target="prose:doc#p-goal" at=2026-12-16T10:00 status=open -->return 409<!-- /@sf-comment -->\n' }),
+    }),
+  );
+  await open(page, app, 'prose');
+  await node(page, 'coffee-api').click();
+  const pane = page.locator('.pane.show .content');
+  await expect(pane.locator('h1')).toHaveText('Coffee class API design');
+  await expect(pane).toContainText('Book a class.');
+  await expect(pane).not.toContainText('@id');
+  await expect(pane).not.toContainText('@sf-comment');
+  await expect(pane).not.toContainText('return 409');
+  expect(app.errors).toEqual([]);
+});

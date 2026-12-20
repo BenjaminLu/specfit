@@ -1,6 +1,10 @@
 // The Specfit source of a design exported to Confluence: a macro that holds design.md as it
 // stood, and a footer line that names the design and its version. Read back by `specfitSource`.
 
+import type { DesignDoc } from './model.ts';
+import { withoutComments } from './parse/comments.ts';
+import { serializeDoc } from './parse/doc.ts';
+
 export interface SpecfitSource {
   name: string;
   version: number;
@@ -20,6 +24,9 @@ const unescape = (s: string) => [...ESCAPES].reverse().reduce((t, [c, e]) => t.s
 export function sourceMacro(name: string, version: number, md: string, _lang: 'en' | 'zh'): string {
   return `<details><summary>Specfit source (design.md, version ${version})</summary><pre data-specfit-source="${escape(name)}" data-version="${version}">${escape(md)}</pre></details>`;
 }
+
+/** The macro for a design as it is exported: its text without the captain's comments, which stay on this machine. */
+export const exportSource = (name: string, version: number, doc: DesignDoc, lang: 'en' | 'zh'): string => sourceMacro(name, version, serializeDoc(withoutComments(doc)), lang);
 
 const SOURCE = /<pre\b[^>]*?\sdata-specfit-source="([^"]*)"[^>]*?\sdata-version="(\d+)"[^>]*>([\s\S]*?)<\/pre>/;
 const FOOTER_LINE = /Specfit design · ([^·<]+?) · version (\d+)/;
