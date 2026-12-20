@@ -207,7 +207,34 @@ function turndown(): TurndownService {
 
 /** HTML (an export or pasted rich text) as Markdown: headings, lists, tables, links and image references. */
 export function htmlToMarkdown(html: string): string {
-  return tidy(turndown().turndown(html));
+  return tidy(turndown().turndown(shortBlanks(html)));
+}
+
+/** The longest run of whitespace passed to turndown, whose own patterns slow down on a longer one. */
+const MAX_BLANKS = 1000;
+
+/**
+ * `html` with every run of whitespace (spaces, tabs, nbsp, newlines) longer than MAX_BLANKS cut to
+ * its first MAX_BLANKS characters. Outside <pre> HTML shows a run as one blank anyway, and no real page
+ * has a run that long inside one.
+ */
+export function shortBlanks(html: string): string {
+  let out = '';
+  let last = 0;
+  for (let i = 0; i < html.length; ) {
+    if (!/\s/.test(html[i]!)) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < html.length && /\s/.test(html[j]!)) j++;
+    if (j - i > MAX_BLANKS) {
+      out += html.slice(last, i + MAX_BLANKS);
+      last = j;
+    }
+    i = j;
+  }
+  return last === 0 ? html : out + html.slice(last);
 }
 
 const tidy = (md: string) => `${dropLineEndBlanks(md).replace(/\n{3,}/g, '\n\n').trim()}\n`;

@@ -846,3 +846,19 @@ describe('review 2: from: marks are read from the parsed blocks', () => {
     expect(paths).toEqual(['openapi:api2#getX=made/up.sql', 'openapi:api2#getX=made/up.sql', 'openapi:api2#getX=', 'erd:extra#refunds=', 'sequence:extra#x1=db/x.sql']);
   });
 });
+
+describe('Round 6 sec: a long run of blanks in HTML', () => {
+  test.each([
+    ['<p>', (w: string) => `<p>a${w}b</p>`],
+    ['<pre>', (w: string) => `<pre>a${w}b</pre>`],
+    ['<pre><code>', (w: string) => `<pre><code>a${w}b</code></pre>`],
+  ])('64 KB of blanks in %s is read in a moment', (_name, html) => {
+    for (const blank of [' ', '\t', '\u00a0', '\n']) {
+      const t0 = performance.now();
+      const md = htmlToMarkdown(html(blank.repeat(64 * 1024)));
+      expect(performance.now() - t0).toBeLessThan(200);
+      expect(md).toContain('a');
+      expect(md).toContain('b');
+    }
+  });
+});
