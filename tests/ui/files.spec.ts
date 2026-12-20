@@ -169,7 +169,8 @@ test('a refused file is named with its reason', async ({ page, app }) => {
   expect(existsSync(join(app.dir, 'files/huge.bin'))).toBe(false);
   // The big one never left the page.
   expect(posts).toHaveLength(2);
-  expect(app.errors.filter(e => !/status of 4\d\d/.test(e))).toEqual([]);
+  // Each refusal is in a 201 answer: no request failed.
+  expect(app.errors).toEqual([]);
 });
 
 test('while the agent works, a dropped folder gives one toast naming every file', async ({ page, app }) => {
@@ -394,4 +395,29 @@ test('a reference shown in the middle is read again when its version moves', asy
   await expect(bar).toContainText('v5');
   await expect(page.locator('.pane.show .content')).toContainText('version 5');
   expect(app.errors).toEqual([]);
+});
+
+test('an open menu closes when its row scrolls out of the tree', async ({ page, app }) => {
+  const many: Record<string, string> = {};
+  for (let i = 0; i < 40; i++) many[`a/f${String(i).padStart(2, '0')}.md`] = 'x';
+  files(app, many);
+  await page.addInitScript(() => localStorage.setItem('sf-tree-open:coffee', JSON.stringify(['refs', 'files', 'files/a'])));
+  await open(page, app, 'prose');
+  await node(page, 'f00.md').locator('.fm').click();
+  await expect(page.locator('#ftree .fmenu')).toBeVisible();
+  await page.locator('#ftree').evaluate(t => (t.scrollTop = t.scrollHeight));
+  await expect(page.locator('#ftree .fmenu')).toHaveCount(0);
+  expect(app.errors).toEqual([]);
+});
+
+test('a move the server never answers gives up after 30 seconds, says so, and the tree goes on', async ({ page, app }) => {
+  files(app, { 'a.md': 'x', 'd/b.md': 'y' });
+  await page.clock.install();
+  await open(page, app, 'prose');
+  await page.route('**/api/files', r => (r.request().method() === 'PATCH' ? new Promise(() => {}) : r.fallback()));
+  await node(page, 'a.md').locator('.fm').click();
+  await page.locator('#ftree .fmenu [data-act="move"]').click();
+  await page.locator('#ftree .fmenu [data-act="to"][data-to="d"]').click();
+  await page.clock.fastForward('00:31');
+  await expect(page.locator('.toast').last()).toHaveText('Specfit 30 秒都沒有回應；重新載入頁面，看看檔案現在在哪裡');
 });

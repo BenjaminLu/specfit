@@ -223,7 +223,14 @@ export function renderTree(): void {
 function placeMenu(): void {
   const m = box?.querySelector<HTMLElement>('.fmenu');
   const row = m?.closest('.fnode')?.getBoundingClientRect();
-  if (!m || !row) return;
+  if (!m || !row || !box) return;
+  // A row scrolled out of the tree takes its menu with it, rather than leave it pinned to the edge of the screen.
+  const seen = box.getBoundingClientRect();
+  if (row.bottom <= seen.top || row.top >= seen.bottom) {
+    menu = null;
+    moving = false;
+    return renderTree();
+  }
   const w = m.offsetWidth;
   const h = m.offsetHeight;
   let left = row.right + 6;
@@ -390,19 +397,31 @@ function moved(from: string, to: string): void {
   if (UI.node) UI.node = re(UI.node, 'file:');
 }
 
+/** A move or remove with no answer after this long is given up: the page goes on, and says so. */
+const CHANGE_WAIT_MS = 30_000;
+
 let changing = 0;
 async function change(method: string, b: Record<string, unknown>, done?: (r: { tree: Node[]; trash?: string }) => void): Promise<void> {
   changing++;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), CHANGE_WAIT_MS);
+  let r: { tree: Node[]; trash?: string };
   try {
-    const r = await api<{ tree: Node[]; trash?: string }>(method, 'api/files', b);
-    if (method === 'PATCH') moved(String(b.from), String(b.to));
-    changing--;
-    setTree(r.tree);
-    done?.(r);
+    r = await api<{ tree: Node[]; trash?: string }>(method, 'api/files', b, stop.signal);
   } catch (e) {
+    toast(
+      stop.signal.aborted
+        ? T('Specfit did not answer in 30 seconds; reload the page to see where the files are', 'Specfit 30 秒都沒有回應；重新載入頁面，看看檔案現在在哪裡')
+        : whyRefused(e, T('The agent is working; change the files when it is done', 'agent 正在處理，等它結束再改檔案')),
+    );
+    return;
+  } finally {
+    clearTimeout(timer);
     changing--;
-    toast(whyRefused(e, T('The agent is working; change the files when it is done', 'agent 正在處理，等它結束再改檔案')));
   }
+  if (method === 'PATCH') moved(String(b.from), String(b.to));
+  setTree(r.tree);
+  done?.(r);
 }
 
 function act(a: HTMLElement): void {

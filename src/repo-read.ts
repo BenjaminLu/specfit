@@ -6,11 +6,12 @@
 
 import { basename } from 'node:path';
 import { git, hasBranch, isWorkTree, linkedPath, readLinksDetailed, type Link } from './link.ts';
+import { DENY } from './names.ts';
 
 const CODE = /\.(ts|tsx|js|mjs|cjs|py|rb|go|java|kt|rs|php|cs|ex|exs|scala|sql)$/i;
 export const SKIP = /(^|\/)(node_modules|vendor|dist|build|\.[^/]+)\/|(\.|_)(test|spec)\.|(^|\/)__tests__\//i;
-/** Never copied, whatever the folder: data and secrets are not the schema. */
-export const DENY = /seed|dump|backup|secret|credential|password|\.env/i;
+/** Never copied, whatever the folder (src/names.ts). */
+export { DENY };
 export const MAX_REPO_FILES = 40;
 export const MAX_REPO_FILE = 100 * 1024;
 export const MAX_REPO_BYTES = 400 * 1024;

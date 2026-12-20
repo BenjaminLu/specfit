@@ -1,6 +1,7 @@
 // What the file tree and the home page's Import form share for adding files: the walk of a drop (a
 // folder keeps its structure, hidden entries stay behind) and the words for a refusal.
 
+import { hidden as dotted } from '../src/names.ts';
 import { T } from './i18n.ts';
 
 /** The page refuses a file over this itself: the server would refuse the request whole. */
@@ -29,7 +30,7 @@ export async function dropped(dt: DataTransfer): Promise<{ path: string; file: F
   // Entries must be taken while the drop event runs.
   const entries = [...dt.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() ?? null);
   // Hidden folders, and hidden files in a folder (.DS_Store, a .git/ tree), stay behind; a hidden file dropped by itself goes, and the server says why not.
-  const hidden = (path: string) => path.includes('/') && path.split('/').some(s => s.startsWith('.'));
+  const hidden = (path: string) => path.includes('/') && dotted(path);
   if (!entries.length || entries.some(e => !e))
     return [...dt.files].map(f => ({ path: f.webkitRelativePath || f.name, file: f })).filter(x => !hidden(x.path));
   const out: { path: string; file: File }[] = [];

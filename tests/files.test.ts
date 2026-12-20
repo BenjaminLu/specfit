@@ -257,3 +257,36 @@ test('a 5 MB .html is named, not read, and neither taskFiles nor fileView conver
   expect(r.left).toEqual(['page.html']);
   expect(v.kind).toBe('binary');
 });
+
+test('replace moves the file it replaces to the trash, as Remove does', () => {
+  addFiles(dir, [item('d/a.md', 'old')]);
+  const r = addFiles(dir, [item('a.md', 'new')], 'd', true, home);
+  expect(r.added).toEqual(['d/a.md']);
+  expect(readFileSync(join(dir, 'files/d/a.md'), 'utf8')).toBe('new');
+  const bins = readdirSync(join(home, '.trash'));
+  expect(bins).toHaveLength(1);
+  expect(bins[0]).toMatch(/^coffee-files-/);
+  expect(readFileSync(join(home, '.trash', bins[0]!, 'd/a.md'), 'utf8')).toBe('old');
+});
+
+/** Whether the temp folder tells a.md from A.md: only there can two names differ only in case. */
+const caseSensitive = (() => {
+  const t = mkdtempSync(join(tmpdir(), 'specfit-case-'));
+  writeFileSync(join(t, 'a'), '');
+  const yes = !existsSync(join(t, 'A'));
+  rmSync(t, { recursive: true, force: true });
+  return yes;
+})();
+
+test.skipIf(!caseSensitive)('a change of case onto a twin that differs only in case is refused, not an overwrite', () => {
+  addFiles(dir, [item('a.md', 'lower')]);
+  writeFileSync(join(dir, 'files', 'A.md'), 'upper');
+  expect(() => moveFile(dir, 'a.md', 'A.md')).toThrow(/case/);
+  expect(readFileSync(join(dir, 'files', 'A.md'), 'utf8')).toBe('upper');
+});
+
+test('a change of case alone still goes', () => {
+  addFiles(dir, [item('a.md', 'x')]);
+  moveFile(dir, 'a.md', 'A.md');
+  expect(readdirSync(join(dir, 'files'))).toEqual(['A.md']);
+});

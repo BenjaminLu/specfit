@@ -668,7 +668,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; change the files when it is done`, 'busy');
   };
   const filesError = (e: unknown): never => {
-    if (e instanceof FilesError) throw new HttpError(e.code === 'none' ? 404 : e.code === 'exists' ? 409 : 400, e.message);
+    if (e instanceof FilesError) throw new HttpError(e.code === 'none' ? 404 : e.code === 'exists' || e.code === 'case' ? 409 : 400, e.message, e.code === 'case' ? 'case' : undefined);
     throw e;
   };
   const filePath = (req: Request): string => {
@@ -687,7 +687,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     const into = form.get('into');
     const replace = form.get('replace');
     filesGuard();
-    const res = addFiles(dir, items, typeof into === 'string' && into ? into : undefined, replace === '1' || replace === 'true');
+    const res = addFiles(dir, items, typeof into === 'string' && into ? into : undefined, replace === '1' || replace === 'true', opts.home);
     return { ...res, tree: filesChanged() };
   };
   const moveUploaded = async (req: Request) => {

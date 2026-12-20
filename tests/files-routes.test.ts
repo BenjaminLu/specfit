@@ -248,3 +248,12 @@ test('dot-files and dot-folders of a dropped folder are refused by name, with a 
   ]);
   expect(existsSync(join(dir, 'files/notes/.git'))).toBe(false);
 });
+
+test('a replace through the page moves the old file to the trash', async () => {
+  start();
+  await upload([['a.md', 'one']]);
+  expect((await upload([['a.md', 'two']], { replace: '1' })).status).toBe(201);
+  expect(readFileSync(join(dir, 'files', 'a.md'), 'utf8')).toBe('two');
+  const bins = readdirSync(join(root, 'design', '.trash'));
+  expect(readFileSync(join(root, 'design', '.trash', bins[0]!, 'a.md'), 'utf8')).toBe('one');
+});

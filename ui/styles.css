@@ -1193,7 +1193,6 @@ button.rf-tag{cursor:pointer}
 .fnode .fm:hover{background:var(--surface-3)}
 .fadd{display:flex;align-items:center;gap:6px;margin-top:6px;border:1px dashed var(--line-strong);background:none;border-radius:8px;padding:5px 8px;font:12px var(--font);color:var(--muted);cursor:pointer;width:100%}
 .fadd:hover{color:var(--fg);border-color:var(--accent-line)}
-.fdrag{position:fixed;z-index:60;pointer-events:none;display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-lg);border-radius:9px;padding:6px 10px;font:12px var(--mono);transform:rotate(-2deg)}
 .fmenu{position:absolute;left:calc(100% + 6px);top:-6px;bottom:auto;width:236px;cursor:default;font-weight:400}
 .fmenu .vitem{display:flex}
 .ro-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted);border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:8px 12px;margin:0 0 18px}

@@ -2,6 +2,7 @@
 // opens at d/<name>/. The server owns every write; the page asks it and goes on to the
 // design it made.
 
+import { DENY, hidden } from '../src/names.ts';
 import { dropped, MAX_BYTES, reason } from './drop-files.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
@@ -34,8 +35,8 @@ const designUrl = (name: string) => `d/${encodeURIComponent(name)}/`;
 async function send<T>(path: string, body: BodyInit, json: boolean): Promise<T & { error?: string }> {
   const r = await fetch(path, { method: 'POST', headers: json ? { 'content-type': 'application/json' } : {}, body });
   const text = await r.text();
-  const j = (text ? JSON.parse(text) : {}) as T & { error?: string };
-  if (!r.ok) throw Object.assign(new Error(j.error ?? String(r.status)), { status: r.status });
+  const j = (text ? JSON.parse(text) : {}) as T & { error?: string; code?: string };
+  if (!r.ok) throw Object.assign(new Error(j.error ?? String(r.status)), { status: r.status, code: j.code });
   return j;
 }
 
@@ -214,15 +215,13 @@ function lock(on: boolean): void {
   }
 }
 
-/** The same list the server refuses names by (src/repo-read.ts DENY); the server still decides on upload. */
-const DENY = /seed|dump|backup|secret|credential|password|\.env/i;
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 /** Why the page will not send this file, in the page's language; null when it will. */
 function refusedHere(path: string, file: File): string | null {
   if (file.size > MAX_BYTES) return reason({ why: 'larger than 20 MB', code: 'size' });
   if (DENY.test(path)) return reason({ why: 'its name looks like data or a secret', code: 'secret' });
-  if (path.split('/').some(s => s.startsWith('.'))) return reason({ why: 'a hidden file or folder', code: 'hidden' });
+  if (hidden(path)) return reason({ why: 'a hidden file or folder', code: 'hidden' });
   return null;
 }
 
@@ -404,17 +403,27 @@ function wire(): void {
       const at = designUrl(r.name);
       // The files go in one by one before the agent stage starts; one that fails stays in the list and the rest go on.
       let failed = false;
-      for (const f of sending) {
+      for (const [i, f] of sending.entries()) {
+        $('#impWait').hidden = false;
+        $('#impWait').textContent = Tf('Sending files… {n} / {all}', '傳送檔案中…{n} / {all}', { n: i + 1, all: sending.length });
         const part = new FormData();
         part.append('file', f.file, f.path);
         try {
           const up = await send<{ refused?: { why: string; code?: string }[] }>(`${at}api/files`, part, false);
           if (up.refused?.length) f.why = reason(up.refused[0]!);
         } catch (e) {
-          f.why = (e as { status?: number }).status === 413 ? reason({ why: 'larger than 20 MB', code: 'size' }) : (e as Error).message;
+          const status = (e as { status?: number }).status;
+          // No status: the request never got an answer (the server stopped, the connection dropped).
+          f.why =
+            status === undefined
+              ? T('Could not send it: the connection failed', '傳不出去：連線失敗')
+              : status === 413
+                ? reason({ why: 'larger than 20 MB', code: 'size' })
+                : reason({ why: (e as Error).message, code: (e as { code?: string }).code });
         }
         failed ||= !!f.why;
       }
+      if (sending.length) $('#impWait').hidden = true;
       drawRelated();
       if (r.held) {
         try {

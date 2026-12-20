@@ -8,7 +8,7 @@ import { basename, dirname, extname, join, sep } from 'node:path';
 import { stamp, TRASH } from './designs.ts';
 import { htmlToMarkdown } from './importer.ts';
 import { nonceFor } from './agent.ts';
-import { DENY } from './repo-read.ts';
+import { DENY, hidden } from './names.ts';
 
 export const FILES_DIR = 'files';
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -26,7 +26,7 @@ export interface Refusal {
 }
 
 export class FilesError extends Error {
-  constructor(message: string, readonly code: 'path' | 'none' | 'exists') {
+  constructor(message: string, readonly code: 'path' | 'none' | 'exists' | 'case') {
     super(message);
   }
 }
@@ -48,9 +48,6 @@ function badPath(p: unknown): string | null {
   if (parts.some(s => s === '..' || s === '.')) return 'the path has . or ..';
   return null;
 }
-
-/** Whether a part of the path is a dot-file or dot-folder (.DS_Store, .git/): never one of the captain's files. */
-const hidden = (p: string) => p.split('/').some(s => s.startsWith('.'));
 
 function mustBeValid(p: string): void {
   const why = badPath(p);
@@ -156,9 +153,10 @@ export function listFiles(dir: string): Node[] {
 
 /**
  * Adds files; each is refused on its own, with the reason, and the rest go in. `into` is a folder to put them
- * in, `replace` lets a file overwrite the one at exactly its path.
+ * in, `replace` lets a file take the place of the one at exactly its path; with `home`, that one goes to the
+ * trash first, as Remove would put it.
  */
-export function addFiles(dir: string, items: { path: string; bytes: Uint8Array }[], into?: string, replace = false): { added: string[]; refused: Refusal[] } {
+export function addFiles(dir: string, items: { path: string; bytes: Uint8Array }[], into?: string, replace = false, home?: string): { added: string[]; refused: Refusal[] } {
   const added: string[] = [];
   const refused: Refusal[] = [];
   for (const item of items) {
@@ -170,6 +168,7 @@ export function addFiles(dir: string, items: { path: string; bytes: Uint8Array }
     }
     try {
       const to = inside(dir, path);
+      if (replace && home && kind(to)?.isFile()) removePath(dir, path, home);
       mkdirSync(dirname(to), { recursive: true });
       writeFileSync(to, item.bytes);
       added.push(path);
@@ -210,6 +209,11 @@ export function moveFile(dir: string, from: string, to: string): void {
   if (!caseOnly) {
     const why = clash(dir, to, false);
     if (why) throw new FilesError(`${to}: ${why.why}`, 'exists');
+  } else if (existsSync(dirname(dest))) {
+    // On a volume that tells case apart, another entry may hold the new name already: never rename onto it.
+    const name = basename(to);
+    const twin = readdirSync(dirname(dest)).find(e => e !== basename(from) && fold(e) === fold(name));
+    if (twin !== undefined) throw new FilesError(`${to}: a name differing only in case exists: ${twin}`, 'case');
   }
   mkdirSync(dirname(dest), { recursive: true });
   renameSync(src, dest);

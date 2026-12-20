@@ -433,6 +433,62 @@ test('while files upload the form is locked: a drop adds nothing and the remove 
   await expect(page.locator('#impFilesList li')).toHaveCount(2);
 });
 
+test('a file whose upload never reaches the server says the connection failed, in the page language', async ({ page, app }) => {
+  useFake(app, 'import', { FAKE_STEP: '300' });
+  await page.route('**/api/files', route => route.abort('connectionfailed'));
+  await page.goto(`${app.url}?lang=zh-TW`);
+  await page.locator('#btnImport').click();
+  await page.locator('#impKind [data-kind=prd]').click();
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
+  await dropRelated(page, ['first.md']);
+  await page.locator('#impForm [type=submit]').click();
+  const row = page.locator('#impFilesList li').first();
+  await expect(row).toHaveClass(/\bno\b/);
+  await expect(row.locator('.fs')).toHaveText('傳不出去：連線失敗');
+});
+
+test('while related files are sent the status line counts them', async ({ page, app }) => {
+  useFake(app, 'import', { FAKE_STEP: '300' });
+  await page.route('**/api/files', async route => {
+    await new Promise(r => setTimeout(r, 700));
+    await route.continue();
+  });
+  await page.goto(`${app.url}?lang=en`);
+  await page.locator('#btnImport').click();
+  await page.locator('#impKind [data-kind=prd]').click();
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
+  await dropRelated(page, ['a.md', 'b.md', 'c.md']);
+  await page.locator('#impForm [type=submit]').click();
+  const wait = page.locator('#impWait');
+  await expect(wait).toHaveText('Sending files… 1 / 3');
+  await expect(wait).toHaveText('Sending files… 2 / 3');
+  await expect(page).toHaveURL(/\/d\/Booking-rules\/$/, { timeout: 15_000 });
+});
+
+test('a folder dropped as entries is walked: nested folders keep their paths, a dot-file inside stays behind', async ({ page, app }) => {
+  await page.goto(`${app.url}?lang=en`);
+  await page.locator('#btnImport').click();
+  await page.evaluate(() => {
+    // FileSystemEntry objects as a browser gives them for a dropped folder.
+    const file = (name: string, full: string) => ({ name, fullPath: full, isFile: true, isDirectory: false, file: (ok: (f: File) => void) => ok(new File(['x'], name)) });
+    const dir = (name: string, full: string, kids: object[]) => ({
+      name,
+      fullPath: full,
+      isFile: false,
+      isDirectory: true,
+      createReader: () => {
+        let given = false;
+        return { readEntries: (ok: (b: object[]) => void) => ok(given ? [] : ((given = true), kids)) };
+      },
+    });
+    const root = dir('docs', '/docs', [file('.DS_Store', '/docs/.DS_Store'), file('a.md', '/docs/a.md'), dir('deep', '/docs/deep', [file('b.md', '/docs/deep/b.md')])]);
+    const dt = { items: [{ kind: 'file', webkitGetAsEntry: () => root }], files: [], types: ['Files'] };
+    const el = document.querySelector<HTMLElement>('#impFilesDrop')!;
+    el.ondrop!({ preventDefault() {}, dataTransfer: dt } as unknown as DragEvent);
+  });
+  await expect(page.locator('#impFilesList li .fp')).toHaveText(['docs/a.md', 'docs/deep/b.md']);
+});
+
 test('an import the server refuses sends no file and leaves the form as it was', async ({ page, app }) => {
   useFake(app, 'import', { FAKE_STEP: '300' });
   const seen = watch(page);
