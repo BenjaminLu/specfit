@@ -449,6 +449,31 @@ describe('POST /api/import and specfit import', () => {
     expect((await fetch(`${server!.url}api/import/go`, { method: 'POST', headers: { origin: originOf(server!.url) } })).status).toBe(409);
   });
 
+  test('go while another round runs is 409 and the hold is kept: a later go works', async () => {
+    env('import', { FAKE_STEP: '600' });
+    startOn('fresh', '# fresh\n');
+    const go = () => fetch(`${server!.url}api/import/go`, { method: 'POST', headers: { origin: originOf(server!.url) } });
+    const held = file('export.html', readFileSync(confluence, 'utf8'));
+    held.append('hold', '1');
+    expect((await post(held)).status).toBe(202);
+    const chat = await fetch(`${server!.url}api/chat`, { method: 'POST', headers: { origin: originOf(server!.url), 'content-type': 'application/json' }, body: JSON.stringify({ text: 'hi', view: 'prose' }) });
+    expect(chat.status).toBe(202);
+    expect((await go()).status).toBe(409);
+    await until(async () => (await go()).status === 202, 20_000);
+  });
+
+  test('a plain import after a hold drops the hold: go is 409 once it is done', async () => {
+    env('import');
+    startOn('fresh', '# fresh\n');
+    const go = () => fetch(`${server!.url}api/import/go`, { method: 'POST', headers: { origin: originOf(server!.url) } });
+    const held = file('export.html', readFileSync(confluence, 'utf8'));
+    held.append('hold', '1');
+    expect((await post(held)).status).toBe(202);
+    expect((await post(file('export.html', readFileSync(confluence, 'utf8')))).status).toBe(202);
+    await until(async () => !((await (await fetch(`${server!.url}api/doc`)).json()) as { import: unknown }).import);
+    expect((await go()).status).toBe(409);
+  });
+
   test('go on a design nothing was held for is 409', async () => {
     env('import');
     startOn('fresh', '# fresh\n');

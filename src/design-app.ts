@@ -1097,6 +1097,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
 
   /** Imports a document into this (empty) design: stage 1 now, the agent stage as the round. See the file comment. */
   const startImport = async (req: Request) => {
+    // A new import replaces whatever was held.
+    heldImport = null;
     const form = await importForm(req);
     const input = await importFormInput(form);
     notClosed();
@@ -1162,9 +1164,10 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; go on when it is done`);
     if (!heldImport) throw new HttpError(409, 'no import is held for this design');
     const prep = heldImport;
-    heldImport = null;
+    if (!importable(store.read().doc) || existsSync(join(dir, PRD_FILE))) throw new HttpError(409, 'the design has changed since the import was held; import again');
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
+    heldImport = null;
     return runImportStage(prep, cfg);
   };
 
