@@ -36,6 +36,11 @@ describe('imported HTML', () => {
     expect(md.length).toBeLessThan(20_000);
   });
 
+  test('what follows a drawing of 120 shapes is all there', () => {
+    const html = `<svg>${'<path d="M0 0"/>'.repeat(120)}</svg><h2>Limits</h2><div>Max 5 seats per user</div><section>Refund in 24h</section><p>End</p>`;
+    expect(htmlToMarkdown(html)).toBe('## Limits\n\nMax 5 seats per user\n\nRefund in 24h\n\nEnd\n');
+  });
+
   test('an ordered list is numbered from its start', () => {
     expect(htmlToMarkdown('<ol start="3"><li>a</li> <li>b</li><li>c</li></ol>')).toBe('3. a\n4. b\n5. c\n');
   });

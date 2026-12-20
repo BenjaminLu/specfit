@@ -8,10 +8,6 @@ import { createRequire } from 'node:module';
 import type TurndownService from 'turndown';
 import { dropEnd } from './text.ts';
 
-// The parser turndown itself depends on, found from where turndown is.
-const ours = createRequire(import.meta.url);
-const domino = createRequire(ours.resolve('turndown'))('@mixmark-io/domino') as { createDocument(html: string): { getElementById(id: string): HtmlNode | null } };
-
 /** A node of the parsed page, with what turndown's rules read from it. */
 export interface HtmlNode {
   nodeType: number;
@@ -32,6 +28,8 @@ export interface HtmlNode {
   /** How many lists' items, quotes and tables are around it. */
   depth?: number;
   edges?: Edges;
+  /** The parser may have put text in it that is not its own (see MAX_OPEN). */
+  over?: boolean;
 }
 
 /** The children, by the links between them: asking for `childNodes` makes each later step a search. */
@@ -49,92 +47,136 @@ const BLOCK = new Set('ADDRESS ARTICLE ASIDE AUDIO BLOCKQUOTE BODY CANVAS CENTER
 const VOID = new Set('AREA BASE BR COL COMMAND EMBED HR IMG INPUT KEYGEN LINK META PARAM SOURCE TRACK WBR'.split(' '));
 const MEANINGFUL = new Set('A TABLE THEAD TBODY TFOOT TH TD IFRAME SCRIPT AUDIO VIDEO'.split(' '));
 
-// ---------------------------------------------------------------- before parsing
+// ---------------------------------------------------------------- parsing
 
-/** The most elements open at once, and of those that only style text: a page has a few dozen, and a few. */
-const MAX_OPEN = 100;
-const MAX_STYLES = 20;
-/** The parser opens a bold never closed again in each paragraph after it: past this many such openings, styles end. */
+// The parser keeps every open element in a list it looks through for a tag, and opens each bold never
+// closed again in every paragraph after it. Both lists are held to a length here, as the parser keeps them,
+// so nothing is guessed from the HTML's text and no tag is taken out of it: all the text is in the tree.
+
+/** The most elements open inside each other: past it, what opens goes beside the one before it. A page has a few dozen. */
+const MAX_OPEN = 200;
+/** The most styles (bold, a link, a font) kept to open again, since the last table cell. */
+const MAX_STYLES = 50;
+/** How often styles are opened again in one page, before they are not any more. */
 const MAX_REOPENED = 50_000;
-const STYLES = new Set('b big code em font i nobr s small strike strong tt u'.split(' '));
-/** Elements that do not go deeper by themselves: no content, or closed by the next of their kind. */
-const FLAT = new Set('a area base br col command dd dt embed hr img input keygen li link meta option p param source tbody td tfoot th thead tr track wbr'.split(' '));
-/** Elements whose content is not tags. */
-const RAW = new Set('script style textarea title xmp iframe noembed noframes'.split(' '));
+const STYLES = new Set('a b big code em font i nobr s small strike strong tt u'.split(' '));
+/** Open elements the parser reads its state from: never taken off its list early. */
+const STAYS = new Set('html head body frameset table caption colgroup tbody thead tfoot tr td th template select'.split(' '));
+const HTML = 'http://www.w3.org/1999/xhtml';
 
-/**
- * `html` without the tags that open more than MAX_OPEN elements inside each other (MAX_STYLES for bold and
- * the like), and their closing tags; the text in them stays. The parser looks through every open element
- * for each tag, and the walk goes one call deeper for each. A page within the limits is left as it is.
- */
-export function capNesting(html: string): string {
-  let out = '';
-  let last = 0;
-  let open = 0;
-  let styles: string[] = [];
-  let reopened = 0;
-  // Left out and not closed yet, by kind.
-  let leftOut = 0;
-  let stylesOut = 0;
-  let lower: string | null = null;
-  for (let i = html.indexOf('<'); i >= 0; i = html.indexOf('<', i)) {
-    if (html.startsWith('<!--', i)) {
-      const e = html.indexOf('-->', i + 4);
-      if (e < 0) break;
-      i = e + 3;
-      continue;
-    }
-    let k = i + 1;
-    const closing = html[k] === '/';
-    if (closing) k++;
-    const from = k;
-    if (!/[a-z]/i.test(html[from] ?? '')) {
-      i++;
-      continue;
-    }
-    while (k < html.length && /[^\s/>]/.test(html[k]!)) k++;
-    const name = html.slice(from, Math.min(k, from + 40)).toLowerCase();
-    // To the tag's end; a `>` in a quoted value is part of it.
-    while (k < html.length && html[k] !== '>') {
-      const q = html[k] === '=' ? /[^\s]/.exec(html.slice(k + 1, k + 40)) : null;
-      if (q && (q[0] === '"' || q[0] === "'")) {
-        const e = html.indexOf(q[0], k + 2 + q.index);
-        if (e < 0) break;
-        k = e + 1;
-      } else k++;
-    }
-    if (html[k] !== '>') break;
-    const end = k + 1;
-    let drop = false;
-    if (RAW.has(name) && !closing) {
-      lower ??= html.toLowerCase();
-      const e = lower.indexOf(`</${name}`, end);
-      if (e < 0) break;
-      i = e;
-      continue;
-    }
-    if (STYLES.has(name)) {
-      if (reopened > MAX_REOPENED) drop = true;
-      else if (!closing) (drop = styles.length >= MAX_STYLES) ? stylesOut++ : styles.push(name);
-      else if (stylesOut) (drop = true), stylesOut--;
-      else styles.pop();
-    } else if (!closing && styles.length && (reopened += styles.length) > MAX_REOPENED) {
-      out += html.slice(last, i) + styles.reverse().map(s => `</${s}>`).join('');
-      last = i;
-      styles = [];
-    }
-    if (!STYLES.has(name) && !FLAT.has(name)) {
-      if (!closing) (drop = open >= MAX_OPEN) ? leftOut++ : open++;
-      else if (leftOut) (drop = true), leftOut--;
-      else if (open) open--;
-    }
-    if (drop) {
-      out += html.slice(last, i);
-      last = end;
-    }
-    i = end;
+interface Open {
+  localName: string;
+  namespaceURI: string;
+  parentNode: Open | null;
+  nextSibling: Open | null;
+  /** insertBefore on `parent`, as the parser adds each element: without a climb to the root to see it is allowed. */
+  _insertOrReplace(parent: Open, before: Open | null, replace: boolean): void;
+  appendChild(e: Open): void;
+  firstChild: Open | null;
+  /** A `template`: what is in it, kept out of the tree. */
+  content?: Open;
+  /** Open when the page passed MAX_OPEN, or opened later: text that is not its own may be in it. */
+  over?: boolean;
+}
+interface Stack {
+  elements: Open[];
+  top: Open;
+  push(e: Open): void;
+  pop(): void;
+  truncate(length: number): void;
+}
+interface Styles {
+  list: Open[];
+  attrs: unknown[];
+  MARKER: Open;
+  push(e: Open, attrs: unknown[]): void;
+}
+interface Parser {
+  new (): { parse(html: string, end: boolean): void; document(): { getElementById(id: string): HtmlNode | null } };
+  ElementStack: new () => Stack;
+  ActiveFormattingElements: new () => Styles;
+}
+// The parser turndown itself depends on, found from where turndown is.
+const HTMLParser = createRequire(createRequire(import.meta.url).resolve('turndown'))('@mixmark-io/domino/lib/HTMLParser') as Parser;
+
+/** The parse that is running (one at a time: nothing in it waits). */
+let now = fresh();
+function fresh() {
+  return { styles: null as Styles | null, reopened: 0, over: false, templates: [] as Open[] };
+}
+
+const keep = (e: Open) => {
+  e.over = true;
+  if (e.content) now.templates.push(e);
+};
+
+class BoundedStack extends HTMLParser.ElementStack {
+  /** One by one: setting a long array's length copies it, at each closing tag of a deep page. */
+  override truncate(length: number): void {
+    while (this.elements.length > length) this.pop();
   }
-  return last === 0 ? html : out + html.slice(last);
+  override push(e: Open): void {
+    const n = this.elements.length;
+    if (n >= MAX_OPEN) {
+      const last = this.top;
+      if (last.namespaceURI !== HTML || !STAYS.has(last.localName)) {
+        this.pop();
+        // Beside it, not in what is now open: that may be a table, which holds no text of its own.
+        if (e.parentNode === last) e._insertOrReplace(last.parentNode!, last.nextSibling, false);
+      }
+    }
+    super.push(e);
+    // From here on a closing tag may be for an element taken off the list, and what it should have closed
+    // stays open: nothing open now or opened later takes the text in it away.
+    if (now.over) keep(e);
+    else if (n >= MAX_OPEN - 1) {
+      now.over = true;
+      this.elements.forEach(keep);
+    }
+    if (STYLES.has(e.localName) && e.namespaceURI === HTML) now.reopened++;
+    else if (now.reopened > MAX_REOPENED) now.styles!.list.length = now.styles!.attrs.length = 0;
+  }
+}
+
+class BoundedStyles extends HTMLParser.ActiveFormattingElements {
+  constructor() {
+    super();
+    now.styles = this;
+  }
+  override push(e: Open, attrs: unknown[]): void {
+    // Opened by a tag of the page, not again.
+    now.reopened--;
+    const first = this.list.length - MAX_STYLES;
+    if (first >= 0 && this.list.lastIndexOf(this.MARKER) < first) {
+      this.list.splice(first, 1);
+      this.attrs.splice(first, 1);
+    }
+    super.push(e, attrs);
+  }
+}
+
+/** A parser with the two lists above: it makes its own as it is made, from what the module holds then. */
+function boundedParser(): InstanceType<Parser> {
+  const { ElementStack, ActiveFormattingElements } = HTMLParser;
+  HTMLParser.ElementStack = BoundedStack;
+  HTMLParser.ActiveFormattingElements = BoundedStyles;
+  try {
+    return new HTMLParser();
+  } finally {
+    HTMLParser.ElementStack = ElementStack;
+    HTMLParser.ActiveFormattingElements = ActiveFormattingElements;
+  }
+}
+
+function parse(html: string): HtmlNode {
+  now = fresh();
+  const parser = boundedParser();
+  parser.parse(`<x-turndown id="turndown-root">${html}</x-turndown>`, true);
+  // What is in a template open past MAX_OPEN goes in the tree; the inner ones first.
+  for (const t of now.templates.reverse()) while (t.content!.firstChild) t.appendChild(t.content!.firstChild);
+  // The page is not held on to.
+  now = fresh();
+  return parser.document().getElementById('turndown-root')!;
 }
 
 // ---------------------------------------------------------------- after parsing
@@ -314,8 +356,8 @@ class Joined {
 
 /** The page `html` as Markdown by the rules of `td`. */
 export function convert(td: TurndownService, html: string): string {
-  const { rules, options } = td as unknown as { rules: { forNode(n: HtmlNode): Rule }; options: object };
-  const root = domino.createDocument(`<x-turndown id="turndown-root">${capNesting(html)}</x-turndown>`).getElementById('turndown-root')!;
+  const { rules, options } = td as unknown as { rules: { forNode(n: HtmlNode): Rule; _remove: Rule[] }; options: object };
+  const root = parse(html);
   cutBlanks(root);
   collapse(root);
 
@@ -370,7 +412,8 @@ export function convert(td: TurndownService, html: string): string {
       }
       if (lead || trail) content = content.trim();
     }
-    return lead + rule.replacement(content, n, options) + trail;
+    const kept = n.over && rules._remove.includes(rule);
+    return lead + (kept ? content : rule.replacement(content, n, options)) + trail;
   };
   const inside = (n: HtmlNode): string => {
     const out = new Joined();
