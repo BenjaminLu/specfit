@@ -6,8 +6,10 @@
 // login or token is involved.
 
 import { isBlock, type ApiBlock, type Block, type DesignDoc, type ErdBlock, type JsonSchema } from '../src/model.ts';
+import { serializeDoc } from '../src/parse/doc.ts';
 import { sampleJson } from '../src/sample.ts';
-import { T } from './i18n.ts';
+import { FOOTER, sourceMacro } from '../src/source-macro.ts';
+import { getLang, T } from './i18n.ts';
 import { blockHTML, codeHTML, inlineHTML } from './markdown.ts';
 import { mermaidPicture } from './mermaid.ts';
 import { type DocView, type RC, viewName, viewOf } from './state.ts';
@@ -25,10 +27,20 @@ export interface Picture {
   /** The height to give the macro, in px: a macro's frame does not grow with what it holds. */
   height: number;
 }
+/** The design's source as an HTML macro: design.md folded, listed after the diagrams. */
+export interface Source {
+  name: string;
+  code: string;
+  height: number;
+}
 export interface ConfluencePage {
   html: string;
   pictures: Picture[];
+  source: Source;
 }
+
+/** Room for a folded `<details>`: one line and the macro's frame. */
+const SOURCE_HEIGHT = 64;
 
 /** What of a drawing's look comes from the stylesheet, which a picture does not have. */
 const STYLES = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'paint-order', 'font-size', 'font-weight', 'letter-spacing', 'text-transform', 'display'];
@@ -257,5 +269,7 @@ export async function confluencePage(d: DocView): Promise<ConfluencePage> {
     }
   });
   plain(root);
-  return { html: root.innerHTML, pictures };
+  add(`<p>${esc(FOOTER(d.name, d.version))}</p>`);
+  const lang = getLang() === 'en' ? 'en' : 'zh';
+  return { html: root.innerHTML, pictures, source: { name: 'Source · design.md', code: sourceMacro(d.name, d.version, serializeDoc(d.doc), lang), height: SOURCE_HEIGHT } };
 }

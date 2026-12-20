@@ -172,13 +172,16 @@ async function renderConfluence(x: Entry): Promise<void> {
     const text = new DOMParser().parseFromString(got.html, 'text/html').body.innerText;
     done(all, await copyRich({ 'text/html': new Blob([got.html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) }));
   };
-  if (!got.pictures.length) return;
+  const tip = T('Goes at the end of the page. The page gets one more line, Specfit design · name · version, and another builder’s Specfit reads this macro to get the whole design.md back', '放在頁尾。頁面會多一行 Specfit design · 名稱 · version，別人的 Specfit 讀這頁時，從這裡拿回整份 design.md');
+  const src = `<div class="cf-pic" style="border-color:var(--accent-line);background:var(--accent-bg)"><span class="cf-pic-name" title="${esc(tip)}"><b>${esc(got.source.name)}</b> <span class="muted">· ${esc(Tf('{h} px high', '高度 {h} px', { h: got.source.height }))}</span></span><button class="btn sm primary" data-source title="${esc(T('For an HTML macro', '給 HTML macro 用'))}">${esc(T('Copy HTML', '複製 HTML'))}</button></div>`;
   $('#cfPics').innerHTML = got.pictures
     .map(
       (p, i) =>
         `<div class="cf-pic"><span class="cf-pic-name">${esc(p.name)} <span class="muted">· ${esc(Tf('{h} px high', '高度 {h} px', { h: p.height }))}</span></span><button class="btn sm primary" data-code="${i}" title="${esc(T('For an HTML macro', '給 HTML macro 用'))}">${esc(T('Copy HTML', '複製 HTML'))}</button><button class="btn sm" data-pic="${i}" title="${esc(T('As a picture, if the page has no HTML macro', '當成圖片：頁面沒有 HTML macro 時用'))}">PNG</button></div>`,
     )
-    .join('');
+    .join('') + src;
+  const sb = $('#cfPics [data-source]');
+  sb.onclick = async () => done(sb, await copyRich({ 'text/plain': new Blob([got.source.code], { type: 'text/plain' }) }));
   $$('#cfPics [data-code]').forEach(b => (b.onclick = async () => done(b, await copyRich({ 'text/plain': new Blob([got.pictures[Number(b.dataset.code)]!.code], { type: 'text/plain' }) }))));
   $$('#cfPics [data-pic]').forEach(b => (b.onclick = async () => done(b, await copyRich({ 'image/png': got.pictures[Number(b.dataset.pic)]!.blob }))));
 }

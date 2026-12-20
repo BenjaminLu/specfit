@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, open, test } from './app.ts';
+import { doc, expect, open, test } from './app.ts';
 
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 const text = (page: Page) => page.locator('#expText');
@@ -127,4 +127,47 @@ test('the page for Confluence is copied as rich text with a marked place per dia
   expect(await page.evaluate(async () => (await navigator.clipboard.read())[0]!.types)).toContain('image/png');
   expect(app.external).toEqual([]);
   expect(app.errors).toEqual([]);
+});
+
+test('the Confluence export lists Source · design.md last, 64 px high', async ({ page, app }) => {
+  await open(page, app, 'flow');
+  await page.keyboard.press('e');
+  await page.locator('[data-exp="confluence"]').click();
+  await expect(page.locator('#copyPage')).toBeEnabled({ timeout: 20_000 });
+  const rows = page.locator('#cfPics .cf-pic');
+  const last = rows.last();
+  await expect(last).toContainText('Source · design.md');
+  await expect(last).toContainText('高度 64 px');
+  await expect(last.locator('[data-pic]')).toHaveCount(0);
+  await expect(last.locator('[data-source]')).toHaveText('複製 HTML');
+});
+
+test('the source macro\'s HTML reads back to the design', async ({ page, app }) => {
+  await open(page, app, 'flow');
+  await page.keyboard.press('e');
+  await page.locator('[data-exp="confluence"]').click();
+  await expect(page.locator('#copyPage')).toBeEnabled({ timeout: 20_000 });
+  await page.locator('[data-source]').click();
+  await expect(page.locator('[data-source]')).toHaveText('已複製 ✓');
+  const code = await page.evaluate(async () => (await (await (await navigator.clipboard.read())[0]!.getType('text/plain')).text()));
+  const { specfitSource } = await import('../../src/source-macro.ts');
+  const v = (await doc(app)).version;
+  const got = specfitSource(code)!;
+  expect(got.md).toBe(app.md());
+  expect(got.version).toBe(v);
+  expect(got.name).toMatch(/\S/);
+});
+
+test('the copied page ends with the footer line', async ({ page, app }) => {
+  await open(page, app, 'flow');
+  await page.keyboard.press('e');
+  await page.locator('[data-exp="confluence"]').click();
+  await expect(page.locator('#copyPage')).toBeEnabled({ timeout: 20_000 });
+  await page.locator('#copyPage').click();
+  await expect(page.locator('#copyPage')).toHaveText('已複製 ✓');
+  const html = await page.evaluate(async () => (await (await (await navigator.clipboard.read())[0]!.getType('text/html')).text()));
+  const { specfitSource } = await import('../../src/source-macro.ts');
+  const v = (await doc(app)).version;
+  expect(html.trimEnd()).toMatch(new RegExp(`<p>Specfit design · [^<·]+ · version ${v}</p>(</body>)?(</html>)?$`));
+  expect(specfitSource(html)).toMatchObject({ version: v, md: null });
 });
