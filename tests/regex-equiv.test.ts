@@ -11,7 +11,7 @@ import { parentPart } from '../src/export/handoff.ts';
 import { atxHeading, looseHeading } from '../src/parse/heading.ts';
 import { pieceLine } from '../src/scope.ts';
 import { dropEnd, dropLineEndBlanks, dropStart, isBlank, isNewline } from '../src/text.ts';
-import { inlineHTML, plainText } from '../ui/markdown.ts';
+import { addressAt, inlineHTML, plainText } from '../ui/markdown.ts';
 import { esc } from '../ui/util.ts';
 
 /** Random strings of up to `max` pieces from `alphabet`, the same every run. */
@@ -48,6 +48,19 @@ const walk = (d: string) => {
 walk(join(import.meta.dir, '..', 'fixtures'));
 const fixtureLines = fixtures.flatMap(t => t.split('\n'));
 const fixtureParas = fixtures.flatMap(t => t.split(/\n\n+/));
+
+test("a link's address", () => {
+  const OLD = /\(\s*<?((?:[^\s()<>]|\([^\s()]*\))*)>?(?:\s+"[^"]*")?\s*\)/y;
+  const old = (s: string) => {
+    OLD.lastIndex = 0;
+    const m = OLD.exec(s);
+    return m && { href: m[1]!, end: m[0].length };
+  };
+  function* inputs() {
+    for (const t of texts(['(', ')', '<', '>', ' ', '\n', '"', 'a', '\u00a0', ']'], 40_000, 12, 11)) yield `(${t})`;
+  }
+  expect(differ(inputs(), old, s => addressAt(s, 0))).toEqual([]);
+});
 
 describe('headings', () => {
   const OLD_ATX = /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;

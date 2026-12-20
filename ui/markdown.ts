@@ -11,7 +11,7 @@ import { esc } from './util.ts';
 // text's length on text written by someone else. The scan below finds the same marks as
 //   \\(PUNCT) | (`+)(?!`)(.+?)(?<!`)\2(?!`) | !\[LABEL\]URL | \[LABEL\]URL
 //   | \*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*) | (?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*]) | (<br\s*/?>| {2,}\n)
-// (flags gs), where LABEL is ((?:\\.|`[^`]*`|[^\]\\`])*) and URL the URL_PART below: at each place
+// (flags gs), where LABEL is ((?:\\.|`[^`]*`|[^\]\\`])*) and URL what addressAt below reads: at each place
 // the first mark that can start there, from left to right. Each end is looked up in a list of where
 // the ends are, never searched for again from each start.
 
@@ -25,8 +25,6 @@ type Mark =
   | { kind: 'br' };
 
 const PUNCT = /[!-/:-@[-`{-~]/;
-// A link's address, from its `(`: read once from each `]`, so it is a pattern.
-const URL_PART = /\(\s*<?((?:[^\s()<>]|\([^\s()]*\))*)>?(?:\s+"[^"]*")?\s*\)/y;
 const BR = /<br\s*\/?>/y;
 const SPACE = /\s/;
 const WORD = /\w/;
@@ -40,6 +38,46 @@ function ends(n: number, test: (i: number) => boolean) {
     while (k < at.length && at[k]! < from) k++;
     return at[k];
   };
+}
+
+/**
+ * A link's address from its `(` at `i`, and where it ends, the same as
+ * /\(\s*<?((?:[^\s()<>]|\([^\s()]*\))*)>?(?:\s+"[^"]*")?\s*\)/y, where the two runs of blanks tried every way
+ * to share one run between them.
+ */
+export function addressAt(text: string, i: number): { href: string; end: number } | null {
+  if (text[i] !== '(') return null;
+  const blanks = (k: number) => {
+    while (k < text.length && SPACE.test(text[k]!)) k++;
+    return k;
+  };
+  /** From the end of the address: a title, if there is one, and the `)`. */
+  const close = (k: number) => {
+    let e = blanks(k);
+    if (e > k && text[e] === '"') {
+      const q = text.indexOf('"', e + 1);
+      if (q < 0) return -1;
+      e = blanks(q + 1);
+    }
+    return text[e] === ')' ? e + 1 : -1;
+  };
+  const start = blanks(i + 1);
+  const from = text[start] === '<' ? start + 1 : start;
+  let k = from;
+  for (; k < text.length; k++) {
+    const ch = text[k]!;
+    if (ch === '(') {
+      let q = k + 1;
+      while (q < text.length && text[q] !== '(' && text[q] !== ')' && !SPACE.test(text[q]!)) q++;
+      if (text[q] !== ')') break;
+      k = q;
+    } else if (ch === ')' || ch === '<' || ch === '>' || SPACE.test(ch)) break;
+  }
+  const end = close(text[k] === '>' ? k + 1 : k);
+  if (end >= 0) return { href: text.slice(from, k), end };
+  // A title alone, with blanks in it: read above as an address.
+  const alone = start > i + 1 && text[start] === '"' ? close(i + 1) : -1;
+  return alone >= 0 ? { href: '', end: alone } : null;
 }
 
 function* marks(text: string): Generator<{ index: number; end: number; mark: Mark }> {
@@ -87,19 +125,16 @@ function* marks(text: string): Generator<{ index: number; end: number; mark: Mar
     for (const v of seen) labelStop[v] = stop;
     return stop;
   };
-  const urls = new Map<number, RegExpExecArray | null>();
+  const urls = new Map<number, ReturnType<typeof addressAt>>();
   const urlAt = (i: number) => {
-    if (!urls.has(i)) {
-      URL_PART.lastIndex = i;
-      urls.set(i, URL_PART.exec(text));
-    }
+    if (!urls.has(i)) urls.set(i, addressAt(text, i));
     return urls.get(i)!;
   };
   const linkAt = (from: number) => {
     const e = labelEnd(from);
     if (c(e) !== ']') return null;
     const u = urlAt(e + 1);
-    return u ? { label: text.slice(from, e), href: u[1]!, end: e + 1 + u[0].length } : null;
+    return u ? { label: text.slice(from, e), href: u.href, end: u.end } : null;
   };
 
   for (let i = 0; i < n; ) {
@@ -153,8 +188,14 @@ const unpad = (t: string) => (t.length >= 3 && t[0] === ' ' && t[t.length - 1] =
 const link = (href: string, html: string) =>
   /^(https?:\/\/|mailto:)/i.test(href) ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${html}</a>` : html;
 
+/** Marks inside marks past this many are shown as written: each level reads its text again, one call deeper. */
+const MAX_MARKS = 10;
+
 /** One run of text. */
-export function inlineHTML(text: string): string {
+export const inlineHTML = (text: string): string => inlineAt(text, 0);
+
+function inlineAt(text: string, depth: number): string {
+  if (depth > MAX_MARKS) return esc(text);
   let out = '';
   let last = 0;
   for (const { index, end, mark: m } of marks(text)) {
@@ -162,10 +203,10 @@ export function inlineHTML(text: string): string {
     last = end;
     if (m.kind === 'char') out += esc(m.ch);
     else if (m.kind === 'code') out += `<code>${esc(unpad(m.code))}</code>`;
-    else if (m.kind === 'picture') out += link(m.href, `${inlineHTML(m.alt) || esc(m.href)}`);
-    else if (m.kind === 'link') out += link(m.href, inlineHTML(m.label));
-    else if (m.kind === 'bold') out += `<b>${inlineHTML(m.text)}</b>`;
-    else if (m.kind === 'em') out += `<em>${inlineHTML(m.text)}</em>`;
+    else if (m.kind === 'picture') out += link(m.href, inlineAt(m.alt, depth + 1) || esc(m.href));
+    else if (m.kind === 'link') out += link(m.href, inlineAt(m.label, depth + 1));
+    else if (m.kind === 'bold') out += `<b>${inlineAt(m.text, depth + 1)}</b>`;
+    else if (m.kind === 'em') out += `<em>${inlineAt(m.text, depth + 1)}</em>`;
     else out += '<br>';
   }
   return out + esc(text.slice(last));
@@ -208,17 +249,20 @@ function dropListMarks(text: string): string {
 }
 
 /** The same text with no marks, for a label. */
-export const plainText = (text: string): string =>
-  ((t: string) => {
-    let out = '';
-    let last = 0;
-    for (const { index, end, mark: m } of marks(t)) {
-      out += t.slice(last, index);
-      last = end;
-      out += m.kind === 'char' ? m.ch : m.kind === 'code' ? m.code : m.kind === 'picture' ? plainText(m.alt) : m.kind === 'link' ? plainText(m.label) : m.kind === 'bold' || m.kind === 'em' ? plainText(m.text) : ' ';
-    }
-    return out + t.slice(last);
-  })(dropListMarks(text));
+export const plainText = (text: string): string => plainAt(text, 0);
+
+function plainAt(text: string, depth: number): string {
+  if (depth > MAX_MARKS) return text;
+  const t = dropListMarks(text);
+  let out = '';
+  let last = 0;
+  for (const { index, end, mark: m } of marks(t)) {
+    out += t.slice(last, index);
+    last = end;
+    out += m.kind === 'char' ? m.ch : m.kind === 'code' ? m.code : m.kind === 'br' ? ' ' : plainAt(m.kind === 'picture' ? m.alt : m.kind === 'link' ? m.label : m.text, depth + 1);
+  }
+  return out + t.slice(last);
+}
 
 const ITEM = /^(\s*)(?:([-*+])|(\d{1,9}[.)]))\s+(.*)$/;
 /** A table's divider row, as /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/ tests it, cell by cell. */
@@ -238,8 +282,16 @@ const cells = (line: string) =>
     .split(/(?<!\\)\|/)
     .map(c => c.trim().replace(/\\\|/g, '|'));
 
+/** Quotes inside quotes past this many are text. */
+const MAX_QUOTES = 20;
+/** A row of more cells than this starts no table, and past this many cells a table's rows are text: every row is filled up to the width of the first. */
+const MAX_COLUMNS = 200;
+const MAX_CELLS = 20_000;
+
 /** A paragraph of the document, which may be a list, a table or a quote. */
-export function blockHTML(text: string): string {
+export const blockHTML = (text: string): string => blockAt(text, 0);
+
+function blockAt(text: string, depth: number): string {
   const lines = text.split('\n');
   let out = '';
   let para: string[] = [];
@@ -254,12 +306,13 @@ export function blockHTML(text: string): string {
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (line.includes('|') && lines[i + 1]?.includes('|') && isDivider(lines[i + 1]!)) {
+    if (line.includes('|') && lines[i + 1]?.includes('|') && isDivider(lines[i + 1]!) && cells(line).length <= MAX_COLUMNS) {
       flush();
       const head = cells(line);
+      const last = i + 1 + Math.floor(MAX_CELLS / head.length);
       const row = (tag: string, cs: string[]) => `<tr>${head.map((_, c) => `<${tag}>${inlineHTML(cs[c] ?? '')}</${tag}>`).join('')}</tr>`;
       out += `<div class="tbl"><table><thead>${row('th', head)}</thead><tbody>`;
-      for (i += 2; i < lines.length && lines[i]!.includes('|'); i++) out += row('td', cells(lines[i]!));
+      for (i += 2; i < lines.length && i <= last && lines[i]!.includes('|'); i++) out += row('td', cells(lines[i]!));
       out += '</tbody></table></div>';
       i--;
       continue;
@@ -269,11 +322,11 @@ export function blockHTML(text: string): string {
       out += '<hr>';
       continue;
     }
-    if (/^\s*>/.test(line)) {
+    if (depth < MAX_QUOTES && /^\s*>/.test(line)) {
       flush();
       const from = i;
       while (i + 1 < lines.length && /^\s*>/.test(lines[i + 1]!)) i++;
-      out += `<blockquote>${blockHTML(lines.slice(from, i + 1).map(l => l.replace(/^\s*> ?/, '')).join('\n'))}</blockquote>`;
+      out += `<blockquote>${blockAt(lines.slice(from, i + 1).map(l => l.replace(/^\s*> ?/, '')).join('\n'), depth + 1)}</blockquote>`;
       continue;
     }
     const li = ITEM.exec(line);

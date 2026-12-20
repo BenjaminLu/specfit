@@ -5,12 +5,13 @@
 // Esc closes the popover, a second Esc leaves the mode. Numbered dots sit
 // beside an arrow's label or at an element's top-right corner.
 
+import { dropEnd } from '../src/text.ts';
 import { T, Tf } from './i18n.ts';
 import { api, editable, fullLabel, hooks, liveComments, points, REG, S, statusOf, UI, viewName } from './state.ts';
 import { $, $$, isEnter, toast } from './util.ts';
 
 /** c7 → 7 */
-export const numOf = (id: string) => /\d+$/.exec(id)?.[0] ?? id;
+export const numOf = (id: string) => id.slice(dropEnd(id, c => c >= '0' && c <= '9').length) || id;
 
 export const curPane = () => $(`.pane[data-view="${UI.view}"]`);
 export const innerOf = (pane: Element) => $('.pane-inner', pane);
