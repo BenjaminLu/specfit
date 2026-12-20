@@ -421,7 +421,7 @@ function wire(): void {
           await send(`${at}api/import/go`, '{}', true);
         } catch (e) {
           failed = true;
-          $('#impErr').textContent = Tf('The design was made, but the agent did not start: {why}', '設計已建立，但 agent 沒有開始：{why}', { why: (e as Error).message });
+          $('#impErr').textContent = Tf('The design was made, but the agent did not start: {why}. To go on, drop the document on the design page to import it again (its files are kept).', '設計已建立，但 agent 沒有開始：{why}。要繼續，請把文件拖到 design 頁面重新匯入（檔案都還在）。', { why: (e as Error).message });
         }
       }
       // The design opens on its import: the converted text now, the agent's blocks as they come.

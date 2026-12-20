@@ -246,3 +246,14 @@ test('the names of files not read are capped, the rest counted: in the files blo
   expect(m).toContain('and 5 more');
   expect(m).not.toContain('p21.png');
 });
+
+test('a 5 MB .html is named, not read, and neither taskFiles nor fileView converts it', () => {
+  addFiles(dir, [{ path: 'page.html', bytes: new TextEncoder().encode('<p>' + 'word '.repeat(1_000_000) + '</p>') }, item('note.md', 'hi')]);
+  const t0 = performance.now();
+  const r = taskFiles(dir, { files: 40, bytes: 100 * 1024 });
+  const v = fileView(dir, 'page.html');
+  expect(performance.now() - t0).toBeLessThan(500);
+  expect([...r.files.keys()]).toEqual(['files/note.md']);
+  expect(r.left).toEqual(['page.html']);
+  expect(v.kind).toBe('binary');
+});

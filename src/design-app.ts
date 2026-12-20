@@ -1097,8 +1097,6 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
 
   /** Imports a document into this (empty) design: stage 1 now, the agent stage as the round. See the file comment. */
   const startImport = async (req: Request) => {
-    // A new import replaces whatever was held.
-    heldImport = null;
     const form = await importForm(req);
     const input = await importFormInput(form);
     notClosed();
@@ -1137,6 +1135,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
       throw e;
     }
+    // A new import that went through replaces whatever was held.
+    heldImport = null;
     if (prep.prd) {
       // No agent stage: the captain picks their part of the PRD first.
       changed();

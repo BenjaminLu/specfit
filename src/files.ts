@@ -229,12 +229,17 @@ export function removePath(dir: string, path: string, home: string): string {
   return to;
 }
 
+/** An HTML file over this is not converted to Markdown. */
+const MAX_HTML_VIEW_BYTES = 2 * 1024 * 1024;
+
 /** A file as the page shows it: text (HTML turned to Markdown) or just its size. */
 export function fileView(dir: string, path: string): { kind: 'text'; md: string } | { kind: 'binary'; size: number } {
   const at = inside(dir, path);
   const st = kind(at);
   if (!st?.isFile()) throw new FilesError(`there is no ${path}`, 'none');
   if (!isText(path)) return { kind: 'binary', size: st.size };
+  // Turning a big page into Markdown takes seconds and blocks the server: past this, it is shown as a download.
+  if (isHtml(path) && st.size > MAX_HTML_VIEW_BYTES) return { kind: 'binary', size: st.size };
   const text = new TextDecoder().decode(readFileSync(at));
   return { kind: 'text', md: isHtml(path) ? htmlToMarkdown(text) : text };
 }
@@ -250,8 +255,17 @@ export function taskFiles(dir: string, budget: { files: number; bytes: number })
       left.push(path);
       continue;
     }
+    // A file far over what is left is named without being read (an HTML one would be converted first).
+    if (fileSize(dir, path) > 10 * Math.max(0, budget.bytes - bytes)) {
+      left.push(path);
+      continue;
+    }
     const v = fileView(dir, path);
-    const data = new TextEncoder().encode(v.kind === 'text' ? v.md : '');
+    if (v.kind !== 'text') {
+      left.push(path);
+      continue;
+    }
+    const data = new TextEncoder().encode(v.md);
     if (bytes + data.length > budget.bytes) {
       left.push(path);
       continue;

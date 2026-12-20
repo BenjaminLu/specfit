@@ -474,6 +474,17 @@ describe('POST /api/import and specfit import', () => {
     expect((await go()).status).toBe(409);
   });
 
+  test('an invalid import does not drop a valid hold', async () => {
+    env('import');
+    startOn('fresh', '# fresh\n');
+    const go = () => fetch(`${server!.url}api/import/go`, { method: 'POST', headers: { origin: originOf(server!.url) } });
+    const held = file('export.html', readFileSync(confluence, 'utf8'));
+    held.append('hold', '1');
+    expect((await post(held)).status).toBe(202);
+    expect((await post(file('x.docx', 'PK'))).status).toBe(415);
+    expect((await go()).status).toBe(202);
+  });
+
   test('go on a design nothing was held for is 409', async () => {
     env('import');
     startOn('fresh', '# fresh\n');
