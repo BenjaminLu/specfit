@@ -410,6 +410,16 @@ test.describe('zh-CN', () => {
   });
 });
 
+test('a Mermaid diagram too long to draw says so, above its source', async ({ page, app }) => {
+  app.write(`${app.md()}\n\`\`\`mermaid\nflowchart LR\n  a --> b\n%% ${'x'.repeat(50_000)}\n\`\`\`\n`);
+  await open(page, app, 'prose');
+  const fig = page.locator('.pane.show figure.mmd');
+  await expect(fig.locator('.mmd-no')).toBeVisible();
+  await expect(fig.locator('.mmd-no')).toContainText('50000');
+  await expect(fig.locator('pre')).toBeVisible();
+  await expect(fig.locator('svg')).toHaveCount(0);
+});
+
 test("the document's own Mermaid diagrams are drawn in place; one that does not parse stays as its source", async ({ page, app }) => {
   app.write(`${app.md()}\n\`\`\`mermaid\nflowchart LR\n  a["One<br/>two"] --> b{"Three?"}\n\`\`\`\n\n\`\`\`mermaid\nnot a diagram\n\`\`\`\n`);
   await open(page, app, 'prose');

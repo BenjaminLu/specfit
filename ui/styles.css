@@ -467,6 +467,7 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .doc .code figcaption{font-size:11px;color:var(--muted);padding:6px 12px;border-bottom:1px solid var(--line)}
 .doc .mmd-svg{overflow-x:auto;padding:14px 12px}
 .doc .mmd-svg:empty{display:none}
+.doc .mmd-no{margin:0;padding:10px 12px;font-size:12px}
 .doc .mmd-svg svg{display:block;margin:0 auto;height:auto}
 .doc .mmd summary{font-size:11px;color:var(--muted);padding:6px 12px;cursor:pointer}
 .doc .mmd-svg:not(:empty)+details{border-top:1px solid var(--line)}
