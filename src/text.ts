@@ -21,13 +21,18 @@ export const isBlank = (c: string) => c === ' ' || c === '\t';
 
 /** `s` without the spaces and tabs before each line end, where any of \n \r \u2028 \u2029 ends a line (as `$` does with the m flag). */
 export function dropLineEndBlanks(s: string): string {
-  let out = '';
-  let from = 0;
-  for (let i = 0; i <= s.length; i++) {
-    const c = s[i];
-    if (i < s.length && c !== '\n' && c !== '\r' && c !== '\u2028' && c !== '\u2029') continue;
-    out += dropEnd(s.slice(from, i), isBlank) + (c ?? '');
-    from = i + 1;
-  }
-  return out;
+  const out: string[] = [];
+  let last = 0;
+  const cut = (at: number) => {
+    let e = at;
+    while (e > last && isBlank(s[e - 1]!)) e--;
+    if (e === at) return;
+    out.push(s.slice(last, e));
+    last = at;
+  };
+  // Nearly always only \n ends a line; then there is no match to build for each.
+  if (/[\r\u2028\u2029]/.test(s)) for (const m of s.matchAll(/[\n\r\u2028\u2029]/g)) cut(m.index);
+  else for (let i = s.indexOf('\n'); i >= 0; i = s.indexOf('\n', i + 1)) cut(i);
+  cut(s.length);
+  return last === 0 ? s : out.join('') + s.slice(last);
 }

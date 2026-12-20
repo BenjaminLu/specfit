@@ -25,6 +25,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import TurndownService from 'turndown';
+import { convert, kids, type HtmlNode } from './html-dom.ts';
 import { addLink, readLinks, type Link } from './link.ts';
 import { writePrd } from './prd.ts';
 import { addRef, readRefs, referencesMarkdown, setSeen, withReferences, type NewRef, type Seen } from './refs.ts';
@@ -57,6 +58,7 @@ import { budgetLeft, FILES_BUDGET, FILES_SENTENCE, leftNames, taskFiles } from '
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
 import { FENCE_RE, isSafeId, parseDoc, serializeDoc } from './parse/doc.ts';
+import { atxHeading } from './parse/heading.ts';
 import { ID_LINE, safeIdFrom } from './parse/safe-id.ts';
 import { liveHolder, SERVER_LOCK, takeRoundLock } from './round-lock.ts';
 import { DesignStore, recordWrite } from './store.ts';
@@ -95,8 +97,9 @@ function checkType(filename: string): 'markdown' | 'html' {
 
 /** An address kept in the Markdown: http(s), mailto, or relative. Anything with another scheme is dropped. */
 function safeUrl(raw: string | null): string | null {
-  // Browsers ignore tabs, newlines and other controls in a URL: `java\tscript:` is javascript:.
-  const u = (raw ?? '').replace(/[\u0000- \u007f]+/g, '');
+  // Browsers ignore tabs, newlines and other controls in a URL: `java\tscript:` is javascript:. The blanks
+  // of Unicode go too: an address has none.
+  const u = (raw ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, '');
   if (!u) return null;
   const scheme = /^([a-z][a-z\d+.-]*):/i.exec(u)?.[1]?.toLowerCase();
   if (scheme && !['http', 'https', 'mailto'].includes(scheme)) return null;
@@ -105,18 +108,11 @@ function safeUrl(raw: string | null): string | null {
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-interface DomNode {
-  nodeName: string;
-  nodeValue?: string | null;
-  childNodes: ArrayLike<DomNode>;
-  getAttribute?(name: string): string | null;
-}
-
 /** The `tr`s of a table, not those of a table nested in it. */
-function rowsOf(table: DomNode): DomNode[] {
-  const out: DomNode[] = [];
-  const walk = (n: DomNode) => {
-    for (const c of Array.from(n.childNodes)) {
+function rowsOf(table: HtmlNode): HtmlNode[] {
+  const out: HtmlNode[] = [];
+  const walk = (n: HtmlNode) => {
+    for (const c of kids(n)) {
       if (c.nodeName === 'TR') out.push(c);
       else if (c.nodeName !== 'TABLE') walk(c);
     }
@@ -126,7 +122,18 @@ function rowsOf(table: DomNode): DomNode[] {
 }
 
 /** The text of a `pre`, line breaks written as `<br>` included. */
-const preText = (n: DomNode): string => (n.nodeName === 'BR' ? '\n' : n.nodeName === '#text' ? (n.nodeValue ?? '') : Array.from(n.childNodes).map(preText).join(''));
+const preText = (n: HtmlNode): string => (n.nodeName === 'BR' ? '\n' : n.nodeName === '#text' ? (n.nodeValue ?? '') : [...kids(n)].map(preText).join(''));
+
+/** The lengths of the runs of backticks in `text`. */
+const tickRuns = (text: string) => new Set((text.match(/`+/g) ?? []).map(r => r.length));
+
+/** Lists, quotes and tables inside each other past this many stay as text: each one writes its content again, a mark or an indent before every line. */
+const MAX_LEVELS = 10;
+/** A table of more cells than this, counting the empty ones that fill up short rows, is written without those. */
+const MAX_FILLED = 50_000;
+
+/** Each table cell's content on one line, kept from where it was converted until its table is. */
+const cellText = new WeakMap<HtmlNode, string>();
 
 let service: TurndownService | undefined;
 function turndown(): TurndownService {
@@ -136,11 +143,12 @@ function turndown(): TurndownService {
   td.remove(['script', 'style', 'noscript', 'template', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'head', 'title', 'link', 'meta', 'base', 'svg', 'math', 'canvas', 'audio', 'video', 'source', 'track', 'input', 'select', 'textarea', 'button'] as TurndownService.Filter);
   // Text that would read as HTML or a Specfit marker (`<!-- @sf-comment`) stays text; `a < b` stays as it is.
   const escape = td.escape.bind(td);
-  td.escape = (s: string) => escape(s).replace(/<(?=[!/?A-Za-z])/g, '\\<');
+  // Most text has none of the characters any of it is about.
+  td.escape = (s: string) => (/[\\*+=#`~[\]<>_\d-]/.test(s) ? escape(s).replace(/<(?=[!/?A-Za-z])/g, '\\<') : s);
   td.addRule('image', {
     filter: 'img',
     replacement: (_c, node) => {
-      const el = node as unknown as DomNode;
+      const el = node as unknown as HtmlNode;
       // Alt text is text: escaped like any other, so it cannot open a marker, a fence or a link.
       const alt = td.escape(oneLine(el.getAttribute?.('alt') ?? ''));
       const src = safeUrl(el.getAttribute?.('src') ?? null);
@@ -150,7 +158,7 @@ function turndown(): TurndownService {
   td.addRule('link', {
     filter: node => node.nodeName === 'A',
     replacement: (content, node) => {
-      const href = safeUrl((node as unknown as DomNode).getAttribute?.('href') ?? null);
+      const href = safeUrl((node as unknown as HtmlNode).getAttribute?.('href') ?? null);
       const text = content.trim();
       if (!href || !text) return content;
       return `[${text}](${href})`;
@@ -160,14 +168,14 @@ function turndown(): TurndownService {
   td.addRule('barePre', {
     filter: node => node.nodeName === 'PRE' && node.firstChild?.nodeName !== 'CODE',
     replacement: (_c, node) => {
-      const text = dropStart(preText(node as unknown as DomNode), isNewline).trimEnd();
+      const text = dropStart(preText(node as unknown as HtmlNode), isNewline).trimEnd();
       if (!text) return '';
-      const el = node as unknown as DomNode;
+      const el = node as unknown as HtmlNode;
       const lang = /\bbrush:\s*([\w+#-]+)/.exec(el.getAttribute?.('data-syntaxhighlighter-params') ?? '')?.[1] ?? /(?:^|\s)(?:(?:language|lang)-([\w+#-]+)|(mermaid)(?=\s|$))/.exec(el.getAttribute?.('class') ?? '')?.slice(1).find(Boolean) ?? '';
       // A cell is one line, where a fence reads as inline code: the language would be read as part of it.
       let up = node.parentNode;
       while (up && up.nodeName !== 'TD' && up.nodeName !== 'TH') up = up.parentNode;
-      const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map(r => r.length + 1)));
+      const fence = '`'.repeat([...tickRuns(text)].reduce((n, r) => Math.max(n, r + 1), 3));
       return `\n\n${fence}${up || ['plain', 'text', 'none'].includes(lang) ? '' : lang}\n${text}\n${fence}\n\n`;
     },
   });
@@ -175,30 +183,57 @@ function turndown(): TurndownService {
   td.addRule('listItem', {
     filter: 'li',
     replacement: (content, node) => {
-      const parent = node.parentNode as unknown as (DomNode & { children: ArrayLike<unknown> }) | null;
+      const li = node as unknown as HtmlNode;
+      if (li.depth! >= MAX_LEVELS) return `\n${content}\n`;
+      const parent = li.parentNode;
       let prefix = '- ';
       if (parent?.nodeName === 'OL') {
         const start = Number(parent.getAttribute?.('start') ?? 1) || 1;
-        prefix = `${start + Array.prototype.indexOf.call(parent.children, node)}. `;
+        prefix = `${start + li.place!}. `;
       }
       const lead = content.replace(/^\n+/, '');
       const body = (lead.endsWith('\n') ? `${dropEnd(lead, isNewline)}\n` : lead).replace(/\n(?=.)/g, `\n${' '.repeat(prefix.length)}`);
       return `${prefix}${body}${node.nextSibling && !body.endsWith('\n') ? '\n' : ''}`;
     },
   });
+  td.addRule('quote', {
+    filter: node => node.nodeName === 'BLOCKQUOTE' && (node as unknown as HtmlNode).depth! >= MAX_LEVELS,
+    replacement: content => `\n\n${content}\n\n`,
+  });
+  // Turndown's rule, without its pattern for the blanks, which reads a long text again from each place in it.
+  td.addRule('code', {
+    filter: node => node.nodeName === 'CODE' && !(node.parentNode?.nodeName === 'PRE' && !node.previousSibling && !node.nextSibling),
+    replacement: content => {
+      if (!content) return '';
+      const text = content.replace(/\r?\n|\r/g, ' ');
+      const pad = text.startsWith('`') || text.endsWith('`') || (text.startsWith(' ') && text.endsWith(' ') && /[^ ]/.test(text)) ? ' ' : '';
+      const runs = tickRuns(text);
+      let n = 1;
+      while (runs.has(n)) n++;
+      return `${'`'.repeat(n)}${pad}${text}${pad}${'`'.repeat(n)}`;
+    },
+  });
+  // A cell is converted once, where it stands; its table puts the cells together.
+  td.addRule('cell', {
+    filter: ['td', 'th'],
+    replacement: (content, node) => {
+      cellText.set(node as unknown as HtmlNode, oneLine(content));
+      return '';
+    },
+  });
   td.addRule('table', {
     filter: 'table',
     replacement: (_c, node) => {
-      const rows = rowsOf(node as unknown as DomNode).map(tr =>
-        Array.from(tr.childNodes)
-          .filter(c => c.nodeName === 'TD' || c.nodeName === 'TH')
-          .map(c => oneLine(td.turndown(c as unknown as HTMLElement)).replace(/\|/g, '\\|')),
-      );
-      const width = Math.max(0, ...rows.map(r => r.length));
+      const table = node as unknown as HtmlNode;
+      const rows = rowsOf(table).map(tr => [...kids(tr)].filter(c => c.nodeName === 'TD' || c.nodeName === 'TH').map(c => cellText.get(c) ?? ''));
+      // A cell is one line and cannot hold a table: one in it is its text.
+      for (let up = table.parentNode; up; up = up.parentNode) if (up.nodeName === 'TD' || up.nodeName === 'TH') return ` ${rows.flat().filter(Boolean).join(' ')} `;
+      const width = rows.reduce((n, r) => Math.max(n, r.length), 0);
       if (!width) return '';
-      const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |`;
+      const filled = width * rows.length <= MAX_FILLED;
+      const line = (cells: string[]) => `| ${(filled ? Array.from({ length: width }, (_, i) => cells[i] ?? '') : cells).map(c => c.replace(/\|/g, '\\|')).join(' | ')} |`;
       const [head, ...body] = rows;
-      return `\n\n${[line(head!), line(Array(width).fill('---')), ...body.map(line)].join('\n')}\n\n`;
+      return `\n\n${[line(filled ? head! : [...head!, ...Array<string>(width - head!.length).fill('')]), line(Array<string>(width).fill('---')), ...body.map(line)].join('\n')}\n\n`;
     },
   });
   service = td;
@@ -207,50 +242,7 @@ function turndown(): TurndownService {
 
 /** HTML (an export or pasted rich text) as Markdown: headings, lists, tables, links and image references. */
 export function htmlToMarkdown(html: string): string {
-  return tidy(turndown().turndown(shortBlanks(html)));
-}
-
-/** The longest run of whitespace passed to turndown, whose own patterns slow down on a longer one. */
-const MAX_BLANKS = 1000;
-
-// A no-break space spelled as an entity: one unit of a run, like the character.
-const NBSP_ENTITY = /&(?:nbsp|#0*160|#x0*a0);/iy;
-
-/** How long the blank at `i` is (a whitespace character or a no-break space entity), or 0. */
-function blankAt(html: string, i: number): number {
-  if (/\s/.test(html[i]!)) return 1;
-  if (html[i] !== '&') return 0;
-  NBSP_ENTITY.lastIndex = i;
-  return NBSP_ENTITY.test(html) ? NBSP_ENTITY.lastIndex - i : 0;
-}
-
-/**
- * `html` with every run of blanks (spaces, tabs, nbsp, newlines, and nbsp written as `&nbsp;`,
- * `&#160;` or `&#xa0;`) longer than MAX_BLANKS cut to its first MAX_BLANKS. Outside <pre> HTML shows a
- * run as one blank anyway, and no real page has a run that long inside one.
- */
-export function shortBlanks(html: string): string {
-  let out = '';
-  let last = 0;
-  for (let i = 0; i < html.length; ) {
-    if (!blankAt(html, i)) {
-      i++;
-      continue;
-    }
-    let j = i;
-    let units = 0;
-    let keep = i;
-    for (let w = blankAt(html, j); w; w = j < html.length ? blankAt(html, j) : 0) {
-      j += w;
-      if (++units === MAX_BLANKS) keep = j;
-    }
-    if (units > MAX_BLANKS) {
-      out += html.slice(last, keep);
-      last = j;
-    }
-    i = j;
-  }
-  return last === 0 ? html : out + html.slice(last);
+  return tidy(convert(turndown(), html));
 }
 
 const tidy = (md: string) => `${dropLineEndBlanks(md).replace(/\n{3,}/g, '\n\n').trim()}\n`;
@@ -313,15 +305,25 @@ export function asIsMarkdown(filename: string, given: string): string {
   const opens = new Map<number, { id: string; at: number } | undefined>();
   const fenced = new Set<number>();
   let mark: string | null = null;
+  /** In an HTML comment of more than one line: its lines are read as nothing, as in parseDoc. */
+  let comment = false;
   lines.forEach((line, i) => {
     const b = line.replace(/\r?\n$/, '').trimEnd();
+    if (comment) {
+      fenced.add(i);
+      comment = !line.includes('-->');
+      return;
+    }
     if (mark) {
       fenced.add(i);
       if (b.length >= mark.length && b[0] === mark[0] && /^(`+|~+)$/.test(b)) mark = null;
       return;
     }
     const open = FENCE_RE.exec(b);
-    if (!open) return;
+    if (!open) {
+      comment = line.startsWith('<!--') && !line.includes('-->');
+      return;
+    }
     mark = open[1]!;
     // The id and where it sits in the line, so a rename touches that token and nothing else.
     const m = /(^|\s)id=(\S+)/.exec(open[2]!);
@@ -332,15 +334,24 @@ export function asIsMarkdown(filename: string, given: string): string {
     const m = !fenced.has(i) && !opens.has(i) ? ID_LINE.exec(line.replace(/\r?\n$/, '')) : null;
     if (m && isSafeId(m[1]!)) taken.add(m[1]!);
   }
+  /** The next number to try after each name. */
+  const tried = new Map<string, number>();
   const rename = (id: string, fallback: string) => {
     const base = safeIdFrom(id, fallback);
     let safe = base;
-    for (let n = 2; taken.has(safe); n++) safe = `${base}-${n}`;
+    let n = tried.get(base) ?? 2;
+    for (; taken.has(safe); n++) safe = `${base}-${n}`;
+    tried.set(base, n);
     taken.add(safe);
     return safe;
   };
-  // The first heading of level 1 is the design's title (see parseDoc).
-  const titleAt = lines.findIndex((l, i) => !fenced.has(i) && !opens.has(i) && /^#[ \t]/.test(l));
+  // The design's title as parseDoc finds it: the first heading of level 1 with text, and no safe id on the line above.
+  const titleAt = lines.findIndex((l, i) => {
+    const h = fenced.has(i) || opens.has(i) ? null : atxHeading(l.replace(/\r?\n$/, ''));
+    if (h?.depth !== 1 || !h.text) return false;
+    const above = i && !fenced.has(i - 1) && !opens.has(i - 1) ? ID_LINE.exec(lines[i - 1]!.replace(/\r?\n$/, '')) : null;
+    return !above || !isSafeId(above[1]!);
+  });
   const out: string[] = [];
   lines.forEach((line, i) => {
     const open = opens.get(i);
