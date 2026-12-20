@@ -92,3 +92,26 @@ test('while a round runs, references cannot change: 409 and design.md as it was'
   expect(md()).toBe(before);
   expect((await get('/api/doc')).refs.pages).toEqual([]);
 });
+
+test('PATCH sets a role and whether a page is followed', async () => {
+  start();
+  await send('POST', '/api/refs', { url: PRD });
+  await send('POST', '/api/refs', { url: FIG });
+  expect((await send('PATCH', '/api/refs', { url: PRD, role: 'design' })).status).toBe(200);
+  expect((await get('/api/doc')).refs.pages[0].role).toBe('design');
+  expect(md()).toContain('- Design: ');
+  expect((await send('PATCH', '/api/refs', { url: PRD, follow: false })).status).toBe(200);
+  expect((await get('/api/doc')).refs.pages[0].follow).toBe(false);
+});
+
+test('PATCH refuses what cannot be: a Figma file followed or given a role, nothing to change, an unknown address', async () => {
+  start();
+  await send('POST', '/api/refs', { url: PRD });
+  await send('POST', '/api/refs', { url: FIG });
+  expect((await send('PATCH', '/api/refs', { url: FIG, follow: true })).status).toBe(400);
+  expect((await send('PATCH', '/api/refs', { url: FIG, role: 'design' })).status).toBe(400);
+  expect((await send('PATCH', '/api/refs', { url: PRD })).status).toBe(400);
+  expect((await send('PATCH', '/api/refs', {})).status).toBe(400);
+  expect((await send('PATCH', '/api/refs', { url: 'https://acme.atlassian.net/wiki/spaces/X/pages/9/Z', follow: true })).status).toBe(404);
+  expect((await get('/api/doc')).refs.pages[1].role).toBeUndefined();
+});

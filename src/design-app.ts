@@ -508,7 +508,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     } else if (method === 'PATCH') {
       const role = b.role === 'prd' || b.role === 'design' || b.role === null ? b.role : typeof b.prd === 'boolean' ? (b.prd ? 'prd' : null) : undefined;
       if (!u || (role === undefined && typeof b.follow !== 'boolean')) throw new HttpError(400, 'give a url and a role (prd, design or null), prd: true or false, or follow: true or false');
-      if (role === undefined && b.follow === true && refKind(u) === 'figma') throw new HttpError(400, 'a Figma file is only a link; it is not followed');
+      if (refKind(u) === 'figma' && (role || (role === undefined && b.follow === true))) throw new HttpError(400, 'a Figma file is only a link; it has no role and is not followed');
       const ok = role !== undefined ? setRole(dir, u, role) : setFollow(dir, u, b.follow as boolean);
       if (!ok) throw new HttpError(404, `${u} is not a reference`);
     } else if (u) {
