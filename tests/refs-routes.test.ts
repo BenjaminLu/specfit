@@ -134,3 +134,18 @@ test('POST /api/refs/check answers 202, shows its results, and a second one whil
   for (let i = 0; i < 100 && (await get('/api/doc')).refs.checking; i++) await Bun.sleep(20);
   expect((await get('/api/doc')).refs.results).toEqual([{ url: PRD, state: 'same', version: 2 }]);
 });
+
+test('stopping the design stops a running check: nothing is written after it', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(r => (release = r));
+  const page = { title: 'A', input: { filename: 'confluence-1.html', bytes: Buffer.from('<p>a</p>') }, images: 0, macros: [], version: 2, design: null };
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: { read: async () => { await gate; return page; }, version: async () => 2 } });
+  await send('POST', '/api/refs', { url: PRD });
+  const stopped = server.stop();
+  release();
+  await stopped;
+  server = undefined;
+  await Bun.sleep(100);
+  expect(JSON.parse(readFileSync(join(dir, '.local.json'), 'utf8')).refs[0].seen).toBeUndefined();
+  expect(() => readFileSync(join(dir, 'source', 'confluence-1-v2.html'))).toThrow();
+});

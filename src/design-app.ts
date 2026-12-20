@@ -481,6 +481,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   /** The check of the followed pages that is running, and what the last one found. It writes no design.md, so it never takes the round. */
   let checking = false;
   let results: CheckResult[] = [];
+  const checkStop = new AbortController();
+  let checkDone: Promise<unknown> = Promise.resolve();
   const refsView = () => ({
     pages: readRefs(dir),
     checking,
@@ -493,10 +495,10 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     checking = true;
     results = [];
     broadcast('refs:changed', refsView());
-    void checkRefs(dir, opts.pages ?? livePages, only, r => {
+    checkDone = checkRefs(dir, opts.pages ?? livePages, only, r => {
       results = [...results, r];
       if (!closed) broadcast('refs:changed', refsView());
-    }).catch(e => console.error('specfit:', e)).finally(() => {
+    }, checkStop.signal).catch(e => console.error('specfit:', e)).finally(() => {
       checking = false;
       if (!closed) broadcast('refs:changed', refsView());
     });
@@ -1325,6 +1327,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       closed = true;
       discuss.close();
       proposal.stop?.abort(new Error('Specfit is stopping'));
+      checkStop.abort();
+      await within(checkDone, STOP_WAIT_MS);
       if (!gone && round) {
         // Before the page's stream closes, so it hears how the round ended: agent killed, working dir removed, lock released.
         round.stop.abort(new Error('Specfit is stopping'));

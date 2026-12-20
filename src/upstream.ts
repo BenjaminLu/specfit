@@ -26,18 +26,34 @@ const quiet = () => {};
 /** The page's own filename with the version in it: confluence-<id>.html becomes confluence-<id>-v<version>.html. */
 const versioned = (filename: string, version: number) => filename.replace(/(\.[^.]*)?$/, `-v${version}$1`);
 
-async function checkOne(dir: string, pages: Pages, ref: PageRef): Promise<CheckResult> {
+const stopped = (signal?: AbortSignal) => {
+  if (signal?.aborted) throw new DOMException('the check was stopped', 'AbortError');
+};
+
+/** The reference as it is now, when it is still a followed page: what a write may go ahead on. */
+function stillFollowed(dir: string, url: string): PageRef {
+  const ref = readRefs(dir).find(r => r.url === url);
+  if (!ref || ref.kind !== 'page' || !ref.follow) throw new Error('the page was removed or is no longer followed while it was read');
+  return ref;
+}
+
+async function checkOne(dir: string, pages: Pages, ref: PageRef, signal?: AbortSignal): Promise<CheckResult> {
   if (!ref.seen) {
     const page = await pages.read(ref.url, quiet);
     const version = page.version ?? (await pages.version(ref.url, quiet));
+    stopped(signal);
+    const now = stillFollowed(dir, ref.url);
     const source = saveSource(dir, versioned(page.input.filename, version), page.input.bytes);
+    // The role first: a throw between the two never leaves a page seen without its role.
+    if (page.design && !now.role) setRole(dir, ref.url, 'design');
     setSeen(dir, ref.url, { version, source, ...(page.design ? { design: page.design.version } : {}) });
-    if (page.design && !ref.role) setRole(dir, ref.url, 'design');
     return { url: ref.url, state: 'baseline', version };
   }
   const latest = await pages.version(ref.url, quiet);
-  if (latest > ref.seen.version) {
-    setSeen(dir, ref.url, ref.seen, latest);
+  stopped(signal);
+  const now = stillFollowed(dir, ref.url);
+  if (latest > now.seen!.version) {
+    setSeen(dir, ref.url, now.seen!, latest);
     return { url: ref.url, state: 'updated', version: latest };
   }
   return { url: ref.url, state: 'same', version: latest };
@@ -46,19 +62,26 @@ async function checkOne(dir: string, pages: Pages, ref: PageRef): Promise<CheckR
 /**
  * Goes through the followed pages one after another (only `only`, when given); a page that fails is
  * reported and writes nothing, and the others still go. `after` hears each result as it comes.
+ * `signal` stops it between pages and before each write; a stopped check reports nothing more.
  */
-export async function checkRefs(dir: string, pages: Pages, only?: string, after: (r: CheckResult) => void = quiet): Promise<CheckResult[]> {
+export async function checkRefs(dir: string, pages: Pages, only?: string, after: (r: CheckResult) => void = quiet, signal?: AbortSignal): Promise<CheckResult[]> {
   const out: CheckResult[] = [];
   for (const ref of readRefs(dir)) {
+    if (signal?.aborted) break;
     if (ref.kind !== 'page' || !ref.follow || (only && ref.url !== only)) continue;
     let r: CheckResult;
     try {
-      r = await checkOne(dir, pages, ref);
+      r = await checkOne(dir, pages, ref, signal);
     } catch (e) {
+      if (signal?.aborted) break;
       r = { url: ref.url, state: 'failed', error: e instanceof Error ? e.message : String(e) };
     }
     out.push(r);
-    after(r);
+    try {
+      after(r);
+    } catch (e) {
+      console.error('specfit:', e);
+    }
   }
   return out;
 }

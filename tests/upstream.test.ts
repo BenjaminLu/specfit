@@ -87,3 +87,49 @@ test('a page that is not on Confluence fails with its message', async () => {
   const r = await checkRefs(dir, { read: async () => { throw new Error('only Confluence pages'); }, version: async () => 1 });
   expect(r[0]).toMatchObject({ state: 'failed', error: 'only Confluence pages' });
 });
+
+test('a throwing `after` does not stop the other pages', async () => {
+  addRef(dir, { url: A, kind: 'page' });
+  addRef(dir, { url: B, kind: 'page' });
+  const heard: string[] = [];
+  const r = await checkRefs(dir, fakePages({ [A]: 1, [B]: 2 }), undefined, x => {
+    heard.push(x.url);
+    throw new Error('listener broke');
+  });
+  expect(heard).toEqual([A, B]);
+  expect(readRefs(dir).map(x => x.seen?.version)).toEqual([1, 2]);
+  expect(r.map(x => x.state)).toEqual(['baseline', 'baseline']);
+});
+
+test('a page removed or unfollowed while it is read is failed, and no source is left', async () => {
+  addRef(dir, { url: A, kind: 'page' });
+  const pages: Pages = { read: async a => { setFollow(dir, a, false); return pageOf('11', 1); }, version: async () => 1 };
+  const r = await checkRefs(dir, pages);
+  expect(r[0]!.state).toBe('failed');
+  expect(readRefs(dir)[0]!.seen).toBeUndefined();
+  expect(existsSync(join(dir, 'source'))).toBe(false);
+});
+
+test('an aborted check writes nothing and reports nothing more', async () => {
+  addRef(dir, { url: A, kind: 'page' });
+  addRef(dir, { url: B, kind: 'page' });
+  const ctl = new AbortController();
+  let release!: () => void;
+  const gate = new Promise<void>(r => (release = r));
+  const pages: Pages = { read: async a => { await gate; return pageOf(idOf(a), 1); }, version: async () => 1 };
+  const run = checkRefs(dir, pages, undefined, undefined, ctl.signal);
+  ctl.abort();
+  release();
+  expect(await run).toEqual([]);
+  expect(readRefs(dir).every(x => !x.seen)).toBe(true);
+  expect(existsSync(join(dir, 'source'))).toBe(false);
+});
+
+test('the source kept is the one saveSource wrote, named by the real page reader', async () => {
+  const { pageHtml, parsePageUrl } = await import('../src/confluence.ts');
+  addRef(dir, { url: A, kind: 'page' });
+  const pages: Pages = { read: async a => pageHtml(parsePageUrl(a), 'A', '<p>x</p>', null), version: async () => 4 };
+  await checkRefs(dir, pages);
+  expect(readRefs(dir)[0]!.seen).toEqual({ version: 4, source: 'source/confluence-11-v4.html' });
+  expect(existsSync(join(dir, 'source', 'confluence-11-v4.html'))).toBe(true);
+});
