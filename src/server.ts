@@ -23,7 +23,7 @@ import { escHtml, fail, FONT_PATH, fontFile, IMPORT_STATUS, importForm, importFo
 import type { OpenChatSession } from './chat-session.ts';
 import type { Pages } from './upstream.ts';
 import type { DiscussAgent } from './discuss/controller.ts';
-import { HttpError } from './http.ts';
+import { HttpError, jsonObject } from './http.ts';
 import { deriveName, ImportError, type ImportInput } from './importer.ts';
 import { readPage } from './confluence.ts';
 import { isDesignName, NAME_RULE, realPath, tildePath } from './home.ts';
@@ -33,7 +33,7 @@ import { folderId } from './store.ts';
 export const DEFAULT_PORT = 4870;
 /** How many ports from the first one it tries, here and in a second `specfit` looking for the first. */
 export const PORT_TRIES = 20;
-/** A file of MAX_FILE_BYTES (src/files.ts) and the multipart around it fit: the margin. Bun answers an over-cap request 413 itself, with no body, before any route: the page refuses a file over 20 MB on its own and reads a bodyless 413 as "larger than 20 MB". */
+/** A file of MAX_FILE_BYTES (src/files.ts) and the multipart around it fit: the margin. Bun answers an over-cap request 413 itself, with no body, before any route: the page refuses a file over 20 MB on its own and reads a bodyless 413 as "larger than 20 MB". A JSON body is held to 1 MB by its route (src/http.ts). */
 const MAX_BODY_BYTES = 20 * 1024 * 1024 + 64 * 1024;
 const HOST = '127.0.0.1';
 
@@ -176,16 +176,7 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     );
   };
 
-  const jsonBody = async (req: Request): Promise<Record<string, unknown>> => {
-    let b: unknown;
-    try {
-      b = await req.json();
-    } catch {
-      throw new HttpError(400, 'body is not JSON');
-    }
-    if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'body is not a JSON object');
-    return b as Record<string, unknown>;
-  };
+  const jsonBody = jsonObject;
   const badName = (name: string) => new HttpError(400, `"${name}" is not a design name: ${NAME_RULE}`);
 
   const stub = (name: string) => `# ${name}\n`;

@@ -29,11 +29,21 @@ export function withoutComments(doc: DesignDoc): string {
 const MARKER = /<!-- @sf-(comment|question)\b[\s\S]*?<!-- \/@sf-\1 -->/g;
 const MARKER_LINE = new RegExp(`^(?:<!-- @id \\S+ -->|${REFS_START}|${REFS_END})[ \\t]*$`);
 
-/** Markdown with its marker comments gone (ids, comments, questions, the References markers), a line that held only one with it. */
+/** Markdown with its marker comments gone (ids, comments, questions, the References markers), a line that held only one with it. Fenced code is text, and stays as it is. */
 export function withoutMarkers(md: string): string {
+  let fence: string | null = null;
   return md
     .split('\n')
     .flatMap(l => {
+      const f = /^\s*(`{3,}|~{3,})/.exec(l)?.[1];
+      if (fence) {
+        if (f && f[0] === fence[0] && f.length >= fence.length) fence = null;
+        return [l];
+      }
+      if (f) {
+        fence = f;
+        return [l];
+      }
       if (MARKER_LINE.test(l)) return [];
       const left = l.replace(MARKER, '');
       return left === l || left.trim() ? [left] : [];

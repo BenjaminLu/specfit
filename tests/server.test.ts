@@ -97,6 +97,17 @@ async function exitsWithin(child: ReturnType<typeof spawn>, ms: number): Promise
 }
 
 describe('server', () => {
+  test('a JSON body over 1 MB is refused 413 with a reason, on a design and on the home', async () => {
+    start();
+    const big = { target: 'erd:core#bookings', text: 'x'.repeat(1024 * 1024 + 10) };
+    const r = await send('POST', '/api/comments', big);
+    expect(r.status).toBe(413);
+    expect(r.body.error).toMatch(/1 MB/);
+    const h = await fetch(`${origin()}/api/designs`, { method: 'POST', headers: { origin: origin(), 'content-type': 'application/json' }, body: JSON.stringify({ name: 'x'.repeat(1024 * 1024 + 10) }) });
+    expect(h.status).toBe(413);
+    expect(((await h.json()) as { error: string }).error).toMatch(/1 MB/);
+  });
+
   test('GET /api/doc returns the parsed fixture with 1 issue', async () => {
     start();
     const { status, body } = await get('/api/doc');

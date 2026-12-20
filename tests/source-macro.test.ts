@@ -47,6 +47,13 @@ test('Markdown shown read-only drops marker comments: ids, comments, questions a
   expect(withoutMarkers(md)).toBe('# D\n\nText.\n\n## References\n');
 });
 
+test('marker-shaped lines inside fenced code are text, and stay', async () => {
+  const { withoutMarkers } = await import('../src/parse/comments.ts');
+  const code = '```md\n<!-- @id p-1 -->\n<!-- @sf-comment id=c1 target="x" at=x status=open -->kept<!-- /@sf-comment -->\n```';
+  const md = `# D\n\n<!-- @id p-2 -->\nHow ids look:\n\n${code}\n\n~~~\n<!-- specfit:references -->\n~~~\n`;
+  expect(withoutMarkers(md)).toBe(`# D\n\nHow ids look:\n\n${code}\n\n~~~\n<!-- specfit:references -->\n~~~\n`);
+});
+
 test("the page's bundle stays without the block parsers the export code could pull in", async () => {
   const r = await Bun.build({ entrypoints: [new URL('../ui/main.ts', import.meta.url).pathname], target: 'browser', minify: true });
   expect(r.success).toBe(true);

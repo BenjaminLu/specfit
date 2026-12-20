@@ -70,7 +70,7 @@ import { addFiles, FilesError, fileSize, fileView, inside, listFiles, moveFile, 
 import { discussController, type DiscussAgent } from './discuss/controller.ts';
 import { EXPORT_KINDS, ExportPathError, exportText, isExportKind, writeExports } from './export/index.ts';
 import { diffDocs } from './diff.ts';
-import { HttpError } from './http.ts';
+import { HttpError, jsonObject } from './http.ts';
 import { targetsOf } from './ids.ts';
 import { isBlock, type DesignDoc, type Prose } from './model.ts';
 import { tildePath } from './home.ts';
@@ -179,16 +179,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body, toJson), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
 export const fail = (status: number, error: string, code?: string) => json(code ? { error, code } : { error }, status);
 
-async function body(req: Request): Promise<Record<string, unknown>> {
-  let b: unknown;
-  try {
-    b = await req.json();
-  } catch {
-    throw new HttpError(400, 'body is not JSON');
-  }
-  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'body is not a JSON object');
-  return b as Record<string, unknown>;
-}
+const body = jsonObject;
 
 const nonEmptyText = (v: unknown, field: string): string => {
   if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `${field} must be a non-empty string`);
