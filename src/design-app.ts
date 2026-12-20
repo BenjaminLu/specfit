@@ -83,7 +83,7 @@ import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, se
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
 import { decisionRecords } from './discuss/log.ts';
-import { exportedDesign, ImportError, importStage, prepareImport, type ImportErrorCode, type ImportInput } from './importer.ts';
+import { exportedDesign, ImportError, importStage, prepareImport, seenOf, type ImportErrorCode, type ImportInput } from './importer.ts';
 import { sdkState } from './sdk.ts';
 import { atomicWrite, DesignStore, folderId, StaleError, type VersionEntry } from './store.ts';
 
@@ -1153,7 +1153,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     // The Confluence version the page was read at, when it came from an address.
     const read = Number(form.get('version'));
     const role = refKind(typeof ref === 'string' ? ref : '') !== 'page' ? undefined : asIs ? ('design' as const) : kind === 'prd' ? ('prd' as const) : undefined;
-    const seen = asIs && Number.isInteger(read) && read > 0 ? { seen: { version: read, design: asIs.version, name: asIs.name } } : {};
+    // Followed from the version it was read at, whatever the page is: else the first check takes the page as it is then.
+    const seen = refKind(typeof ref === 'string' ? ref : '') === 'page' ? seenOf(read, asIs) : {};
     const refs = typeof ref === 'string' && /^https?:\/\//.test(ref) ? [{ url: ref, kind: refKind(ref), ...(role ? { role } : {}), ...seen }] : [];
     let prep: ReturnType<typeof prepareImport>;
     try {

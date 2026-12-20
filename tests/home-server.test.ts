@@ -247,6 +247,25 @@ describe('POST /api/designs/import with a Confluence address', () => {
     expect(readdirSync(join(home, name, 'source'))).toEqual(['confluence-123.html']);
   });
 
+  test('R4 a page whose version is known is kept as that version, and followed from it', async () => {
+    mkdirSync(home);
+    const fake = join(import.meta.dir, 'fake-agent.ts');
+    writeFileSync(join(home, 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import-nothing', process.execPath, fake, '--restricted'] } }));
+    globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
+      const url = String(u instanceof Request ? u.url : u);
+      if (!url.startsWith('https://acme.atlassian.net/')) return realFetch(u as string, init);
+      return Response.json({ id: '123', title: 'Booking rules', version: { number: 7 }, body: { export_view: { value: '<p>A class holds 8.</p>' } } });
+    }) as typeof fetch;
+    start();
+    const address = 'https://acme.atlassian.net/wiki/spaces/AE/pages/123/Booking+rules';
+    const r = await send({ address });
+    expect(r.status).toBe(202);
+    const { name } = (await r.json()) as { name: string };
+    expect(readdirSync(join(home, name, 'source'))).toEqual(['confluence-123-v7.html']);
+    const local = JSON.parse(readFileSync(join(home, name, '.local.json'), 'utf8')) as { refs: { url: string; seen?: unknown }[] };
+    expect(local.refs.find(x => x.url === address)?.seen).toEqual({ version: 7, source: 'source/confluence-123-v7.html' });
+  });
+
   test('an address that is not a Confluence page is refused, and nothing is made', async () => {
     start();
     const r = await send({ address: 'https://example.com/doc', name: 'prd' });

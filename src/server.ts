@@ -25,7 +25,7 @@ import type { OpenChatSession } from './chat-session.ts';
 import type { Pages } from './upstream.ts';
 import type { DiscussAgent } from './discuss/controller.ts';
 import { HttpError, jsonObject } from './http.ts';
-import { deriveName, ImportError, type ImportInput } from './importer.ts';
+import { deriveName, ImportError, versioned, type ImportInput } from './importer.ts';
 import { readPage } from './confluence.ts';
 import { isDesignName, NAME_RULE, realPath, tildePath } from './home.ts';
 import { SERVER_LOCK, takeServerLock, type LockHolder } from './round-lock.ts';
@@ -209,8 +209,8 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
         const page = await (opts.pages?.read ?? readPage)(address.trim(), () => {});
         input = page.input;
         version = page.version;
-        // A Specfit design's page is kept as that version's source, as a check keeps it: confluence-<id>-v<version>.html.
-        if (page.design?.md != null && version !== null) input = { ...input, filename: input.filename.replace(/(\.[^.]*)?$/, `-v${version}$1`) };
+        // The page is kept as that version's source, as a check keeps it: confluence-<id>-v<version>.html.
+        if (version !== null) input = { ...input, filename: versioned(input.filename, version) };
       } else input = await importFormInput(form);
     } catch (e) {
       if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);

@@ -244,6 +244,18 @@ export function toMarkdown(filename: string, bytes: Uint8Array): string {
   return md;
 }
 
+/** A page's file name for one Confluence version, as a check keeps it: confluence-<id>-v<version>.html. */
+export const versioned = (filename: string, version: number) => filename.replace(/(\.[^.]*)?$/, `-v${version}$1`);
+
+/**
+ * What an import from a Confluence page records as seen, so the design follows the page from the
+ * version it was read at: every page whose version is known, a Specfit design's with its own version.
+ */
+export function seenOf(version: number | null | undefined, asIs: { name: string; version: number } | null): { seen?: Omit<Seen, 'source'> } {
+  if (version == null || !Number.isInteger(version) || version <= 0) return {};
+  return { seen: { version, ...(asIs ? { design: asIs.version, name: asIs.name } : {}) } };
+}
+
 /** An `@id` line with an id that is not a safe id (see SAFE_ID). */
 const UNSAFE_ID_LINE = /^<!-- @id (?![A-Za-z0-9_.:-]+ -->)\S+ -->[ \t]*$/;
 

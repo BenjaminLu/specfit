@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { outsideWarning } from '../src/agent.ts';
 import { isUrl, readPage, type Page } from '../src/confluence.ts';
-import { exportedDesign, importStage, prepareImport, readSourceFile, type ImportResult, type Prepared } from '../src/importer.ts';
+import { exportedDesign, importStage, prepareImport, readSourceFile, seenOf, versioned, type ImportResult, type Prepared } from '../src/importer.ts';
 import { EXPORT_KINDS, isExportKind, writeExports, type ExportKind } from '../src/export/index.ts';
 import { moveNestedDetailed, trashDesign, TrashError } from '../src/designs.ts';
 import { ignoreChatLogs } from '../src/chat.ts';
@@ -247,9 +247,10 @@ async function importCommand(argv: string[]): Promise<never> {
     let input = page?.input ?? readSourceFile(resolve(file));
     // A page exported from Specfit is its design.md, imported as it is: no PRD question, no agent stage.
     asIs = exportedDesign(input);
-    if (asIs && page?.version != null) input = { ...input, filename: input.filename.replace(/(\.[^.]*)?$/, `-v${page.version}$1`) };
+    // A page is kept as the version read, and followed from it, as a check keeps one.
+    if (page?.version != null) input = { ...input, filename: versioned(input.filename, page.version) };
     const role = refKind(file) !== 'page' ? undefined : asIs ? ('design' as const) : prd ? ('prd' as const) : undefined;
-    const seen = asIs && page?.version != null ? { seen: { version: page.version, design: asIs.version, name: asIs.name } } : {};
+    const seen = page && refKind(file) === 'page' ? seenOf(page.version, asIs) : {};
     const refs = page ? [{ url: file, kind: refKind(file), ...(role ? { role } : {}), ...seen }] : [];
     if (links.length) ignoreLocal(home);
     prep = prepareImport(input, { home, name, force, kind: prd && !asIs ? 'prd' : 'design', refs, links, ...(asIs ? { md: asIs.md } : {}) });

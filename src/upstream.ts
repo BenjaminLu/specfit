@@ -7,7 +7,7 @@
 import { importRound, LANG_NAME, nonceFor, PENDING_PREFIX, PENDING_RE, promptBudget, skillText, tooLongWhy, WORKING_FILE, type AgentConfig, type Lang, type RoundOpts } from './agent.ts';
 import { readPage, readPageVersion, type Page } from './confluence.ts';
 import { ownFields } from './diff.ts';
-import { readSourceFile, saveSource, toMarkdown } from './importer.ts';
+import { readSourceFile, saveSource, toMarkdown, versioned } from './importer.ts';
 import { parseDoc } from './parse/doc.ts';
 import { readLinks } from './link.ts';
 import { readRefs, referencesMarkdown, setRole, setSeen, withReferences, type PageRef, type Seen } from './refs.ts';
@@ -32,7 +32,6 @@ export interface CheckResult {
 const quiet = () => {};
 
 /** The page's own filename with the version in it: confluence-<id>.html becomes confluence-<id>-v<version>.html. */
-const versioned = (filename: string, version: number) => filename.replace(/(\.[^.]*)?$/, `-v${version}$1`);
 
 const stopped = (signal?: AbortSignal) => {
   if (signal?.aborted) throw new DOMException('the check was stopped', 'AbortError');
