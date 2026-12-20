@@ -91,10 +91,20 @@ function inline(text: string, known: Set<string>, find: ReturnType<typeof target
 }
 
 /** `links`: the targets that resolve. */
+/** The last set of targets and its finder: a page shows many replies against the same set. */
+let lastFinder: { links: string[]; known: Set<string>; find: ReturnType<typeof targetFinder> } | null = null;
+function finderFor(links: string[]) {
+  const same = lastFinder && lastFinder.links.length === links.length && lastFinder.links.every((l, i) => l === links[i]);
+  if (!same) {
+    const known = new Set(links);
+    lastFinder = { links: [...links], known, find: targetFinder(known) };
+  }
+  return lastFinder!;
+}
+
 export function replyHTML(text: string, links: string[]): string {
-  const known = new Set(links);
-  // One finder for the whole reply: building it costs as much as the design has targets.
-  const find = targetFinder(known);
+  // One finder per set of targets: building it costs as much as the design has targets.
+  const { known, find } = finderFor(links);
   const lines = text.replace(/[\r]/g, '').split('\n');
   // For each line, whether the next line with text on it is a list item (looked up once, back to front).
   const nextIsItem: boolean[] = [];
@@ -106,7 +116,7 @@ export function replyHTML(text: string, links: string[]): string {
   let para: string[] = [];
   let items: { sub: boolean; text: string }[] = [];
   const flush = () => {
-    const p = para.join('\n').replace(/^(?:[ \t]*\n)+|\s+$/g, '');
+    const p = para.join('\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
     if (p) out += `<p>${inline(p, known, find)}</p>`;
     if (items.length) out += `<ul>${items.map(i => `<li${i.sub ? ' class="sub"' : ''}>${inline(i.text, known, find)}</li>`).join('')}</ul>`;
     para = [];

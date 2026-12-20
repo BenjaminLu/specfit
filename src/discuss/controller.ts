@@ -7,7 +7,7 @@
 // Until `confirm` adds comments, nothing here writes design.md, and the round lock is
 // neither taken nor looked at: a discussion goes on while comments are applied.
 
-import { capText } from '../text-cap.ts';
+import { capDetail, capText, MAX_REPLY_CHARS } from '../text-cap.ts';
 import { cliName, defaultConfig, replyLang, sentLang, skillText, type AgentConfig, type Lang } from '../agent.ts';
 import { checkDoc } from '../check.ts';
 import { HttpError } from '../http.ts';
@@ -54,6 +54,8 @@ interface Turn {
   stopped: boolean;
   notes: string[];
   text: string[];
+  /** How long the text is, joined. */
+  size: number;
 }
 /**
  * The open session. `native`: the id of its last good turn; `seen`: the design's version the agent has;
@@ -108,7 +110,7 @@ export function discussController(o: {
   const failure = (reason: NonNullable<DiscussState['error']>['reason'], detail: string) => {
     const a = o.config().agent;
     // Always Claude Code, whatever agent applies the comments.
-    return { reason, detail, loginHint: (cliName(a.command) === 'claude' ? a : defaultConfig('claude').agent).loginHint };
+    return { reason, detail: capDetail(detail), loginHint: (cliName(a.command) === 'claude' ? a : defaultConfig('claude').agent).loginHint };
   };
   const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -158,7 +160,11 @@ export function discussController(o: {
           }),
         onText: text => {
           if (live !== me) return;
-          running?.text.push(text);
+          // Past what the page shows, more text is not kept: an agent could write without end.
+          if (running && running.size <= MAX_REPLY_CHARS) {
+            running.text.push(text);
+            running.size += text.length + 2;
+          }
           announce();
         },
       },
@@ -249,7 +255,7 @@ export function discussController(o: {
   // ---------------------------------------------------------------- the person's side
 
   const go = (want: Want): DiscussState => {
-    const t: Turn = { want, version: 0, asked: false, stopped: false, notes: [], text: [] };
+    const t: Turn = { want, version: 0, asked: false, stopped: false, notes: [], text: [], size: 0 };
     const wait = running ? ended : null;
     turn = t;
     error = undefined;

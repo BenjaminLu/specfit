@@ -57,6 +57,8 @@
 // one round, 202 at once: `review:start`, `review:line`, `review:preview`, then `review:done`
 // (with how many "to confirm" comments it added) or `review:error`, and `refs:changed`.
 
+import { dropEnd, isNewline } from './text.ts';
+import { capDetail } from './text-cap.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -234,7 +236,7 @@ function editProse(doc: DesignDoc, id: string, input: string): string {
   const i = doc.parts.findIndex(p => p.type === 'node' && !isBlock(p.node) && p.node.id === id);
   if (!id || i < 0) throw new HttpError(404, `no heading or paragraph ${id}`);
   const node = (doc.parts[i] as { node: Prose }).node;
-  const text = input.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  const text = dropEnd(input.replace(/\r\n?/g, '\n'), isNewline);
   if (!text.trim()) throw new HttpError(400, 'text is empty');
   const idLine = /^<!-- @id \S+ -->[ \t]*\r?\n/.exec(node.raw)?.[0] ?? '';
   const eol = /\r?\n$/.exec(node.raw)?.[0] ?? '';
@@ -392,7 +394,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     announcePrd();
     void proposeScope(dir, cfg, { lang: lang ?? cfg.lang, signal: stop.signal })
       .then(r => {
-        proposal = { running: false, error: r.ok ? null : { reason: r.reason, detail: r.detail } };
+        proposal = { running: false, error: r.ok ? null : { reason: r.reason, detail: capDetail(r.detail) } };
       })
       .catch((e: unknown) => {
         console.error('specfit: the scope proposal failed:', e);
@@ -452,8 +454,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
           warnOutside(res.outside);
           endRound(r, 'generate:done', { version: res.version, pending: res.pending, blocks: res.blocks, errors: res.errors, note });
         } else {
-          proposal = { running: false, error: { reason: res.reason, detail: res.detail } };
-          endRound(r, 'generate:error', { reason: res.reason, detail: res.detail, loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command) });
+          proposal = { running: false, error: { reason: res.reason, detail: capDetail(res.detail) } };
+          endRound(r, 'generate:error', { reason: res.reason, detail: capDetail(res.detail), loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command) });
         }
       })
       .catch((e: unknown) => {
@@ -646,7 +648,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
         broadcast('review:line', { line });
       },
     })
-      .then(res => endRound(r, res.ok ? 'review:done' : 'review:error', res.ok ? { url, version: res.version, added: res.added } : { reason: res.reason, detail: res.detail, ...fail }))
+      .then(res => endRound(r, res.ok ? 'review:done' : 'review:error', res.ok ? { url, version: res.version, added: res.added } : { reason: res.reason, detail: capDetail(res.detail), ...fail }))
       .catch((e: unknown) => {
         console.error('specfit: the review round failed:', e);
         endRound(r, 'review:error', { reason: 'internal', detail: e instanceof Error ? e.message : String(e), ...fail });
@@ -912,7 +914,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
           warnOutside(res.outside);
           end('apply:done', res, res);
         } else {
-          end('apply:error', { reason: res.reason, detail: res.detail, loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), timing: res.timing }, res);
+          end('apply:error', { reason: res.reason, detail: capDetail(res.detail), loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command), timing: res.timing }, res);
         }
       })
       .catch((e: unknown) => {

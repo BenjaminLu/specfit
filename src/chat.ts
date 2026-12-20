@@ -24,7 +24,7 @@ import { diffDocs } from './diff.ts';
 import { FILES_BUDGET, FILES_DIR, FILES_SENTENCE, leftNames, taskFiles } from './files.ts';
 import { targetsOf } from './ids.ts';
 import { targetsIn } from './reply-targets.ts';
-import { capText, cut, MAX_LINKS, MAX_OWN_CHARS } from './text-cap.ts';
+import { capDetail, capText, cut, MAX_LINKS, MAX_OWN_CHARS } from './text-cap.ts';
 import type { DesignDoc } from './model.ts';
 import { atomicWrite, type DesignStore } from './store.ts';
 
@@ -151,7 +151,7 @@ function cleanLine(v: unknown): ChatLine | null {
   if (typeof j.asked === 'number' && Number.isInteger(j.asked)) l.asked = j.asked;
   for (const k of ['steps', 'links', 'ids'] as const) {
     const a = strs(j[k]);
-    if (a) l[k] = k === 'links' ? a.slice(0, MAX_LINKS) : a;
+    if (a) l[k] = k === 'links' ? a.slice(0, MAX_LINKS) : k === 'steps' ? steps(a) : a;
   }
   if (Array.isArray(j.changes)) {
     l.changes = j.changes.flatMap(c => {
@@ -163,7 +163,7 @@ function cleanLine(v: unknown): ChatLine | null {
   // It goes into a command's arguments.
   if (n && typeof n === 'object' && isStr(n.id) && /^\w[\w-]{0,99}$/.test(n.id)) l.session = { id: n.id, ...(isStr(n.seen) ? { seen: n.seen } : {}) };
   const e = j.error as Record<string, unknown> | undefined;
-  if (e && typeof e === 'object' && isStr(e.reason) && isStr(e.detail)) l.error = { reason: e.reason, detail: e.detail };
+  if (e && typeof e === 'object' && isStr(e.reason) && isStr(e.detail)) l.error = { reason: e.reason, detail: capDetail(e.detail) };
   return l;
 }
 
@@ -214,7 +214,12 @@ export function appendChat(dir: string, conversation: string, line: ChatLine): v
   mkdirSync(join(dir, CHAT_DIR), { recursive: true });
   const f = chatFile(dir, conversation);
   const before = existsSync(f) ? readFileSync(f, 'utf8') : '';
-  const kept: ChatLine = { ...line, text: capped(line.role, line.text), ...(line.links ? { links: line.links.slice(0, MAX_LINKS) } : {}) };
+  const kept: ChatLine = {
+    ...line,
+    text: capped(line.role, line.text),
+    ...(line.links ? { links: line.links.slice(0, MAX_LINKS) } : {}),
+    ...(line.error ? { error: { ...line.error, detail: capDetail(line.error.detail) } } : {}),
+  };
   atomicWrite(f, `${before}${before && !before.endsWith('\n') ? '\n' : ''}${JSON.stringify(kept)}\n`);
 }
 

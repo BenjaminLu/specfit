@@ -9,6 +9,11 @@ export const MAX_LINKS = 500;
 /** `t`, cut to MAX_REPLY_CHARS with a visible note. */
 export const capText = (t: string) => cut(t, MAX_REPLY_CHARS);
 
+/** The longest error detail kept: it may end with what an agent wrote. */
+export const MAX_DETAIL = 4096;
+/** An error's detail, cut to MAX_DETAIL. */
+export const capDetail = (t: string) => cut(t, MAX_DETAIL);
+
 /** The longest text of the person's own kept: far larger, only so a log cannot fill memory. */
 export const MAX_OWN_CHARS = 1024 * 1024;
 

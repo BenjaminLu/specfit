@@ -7,7 +7,7 @@
 // check decides what `append` may write, so what is on disk always folds the same way
 // it did when it was written.
 
-import { capText } from '../text-cap.ts';
+import { capText, cut, MAX_OWN_CHARS } from '../text-cap.ts';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWrite } from '../store.ts';
@@ -55,11 +55,14 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 const strs = (v: unknown): string[] | null => (Array.isArray(v) && v.every(isStr) ? [...v] : null);
 const idOf = (v: unknown): v is string => isStr(v) && v.length > 0 && v.length <= 200;
+/** The longest question, option or reason kept: the agent writes them, and the page shows them all. */
+const MAX_FIELD = 4096;
+const field = (s: string) => cut(s, MAX_FIELD);
 
 function cleanOption(v: unknown): Option | null {
   if (!isObj(v) || !idOf(v.key) || !isStr(v.label) || !isStr(v.consequence) || (v.cost !== undefined && !isStr(v.cost))) return null;
   const targets = strs(v.targets);
-  return targets && { key: v.key, label: v.label, consequence: v.consequence, ...(v.cost ? { cost: v.cost } : {}), targets };
+  return targets && { key: v.key, label: field(v.label), consequence: field(v.consequence), ...(v.cost ? { cost: field(v.cost) } : {}), targets };
 }
 
 function cleanQuestion(v: unknown): Question | null {
@@ -71,13 +74,13 @@ function cleanQuestion(v: unknown): Question | null {
   if (options.length < 2 || options.length > 4 || options.some(o => !o)) return null;
   const opts = options as Option[];
   if (new Set(opts.map(o => o.key)).size !== opts.length) return null;
-  return { id: v.id, title: v.title, question: v.question, why: v.why, targets, options: opts, dependsOn };
+  return { id: v.id, title: field(v.title), question: field(v.question), why: field(v.why), targets, options: opts, dependsOn };
 }
 
 function cleanAnswer(v: unknown): Answer | null {
   if (!isObj(v)) return null;
   if (isStr(v.pick) && v.pick) return { pick: v.pick };
-  if (isStr(v.own) && v.own.trim()) return { own: v.own };
+  if (isStr(v.own) && v.own.trim()) return { own: cut(v.own, MAX_OWN_CHARS) };
   if (v.skip === true) return { skip: true };
   return null;
 }
@@ -87,7 +90,7 @@ function cleanDraft(v: unknown): Draft | null {
   const decisions = strs(v.decisions);
   const targets = strs(v.targets);
   if (!decisions || !decisions.length || !targets) return null;
-  return { id: v.id, decisions, targets, text: v.text };
+  return { id: v.id, decisions, targets, text: capText(v.text) };
 }
 
 function cleanNoChange(v: unknown): { decision: string; reason: string }[] | null {
@@ -95,7 +98,7 @@ function cleanNoChange(v: unknown): { decision: string; reason: string }[] | nul
   const out: { decision: string; reason: string }[] = [];
   for (const x of v) {
     if (!isObj(x) || !idOf(x.decision) || !isStr(x.reason)) return null;
-    out.push({ decision: x.decision, reason: x.reason });
+    out.push({ decision: x.decision, reason: field(x.reason) });
   }
   return out;
 }
