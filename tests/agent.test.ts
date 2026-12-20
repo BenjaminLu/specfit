@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyRound, confined, defaultConfig, loadConfig, reviewProblems, unrestricted, type AgentConfig } from '../src/agent.ts';
@@ -566,6 +566,59 @@ describe('applyRound', () => {
     if (r.ok) return;
     expect(r.reason).toBe('contract');
     expect(r.detail).toContain('design/stray.txt');
+  });
+
+  test('R1 a file the captain drops into files/ during a round, and a .DS_Store, stay; the round commits', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const v0 = s.read().version;
+    const p = run('comment-meanwhile', s, { FAKE_WAIT: '800' });
+    await Bun.sleep(300);
+    mkdirSync(join(dir, 'files'), { recursive: true });
+    writeFileSync(join(dir, 'files', 'notes.md'), 'my notes\n');
+    writeFileSync(join(dir, '.DS_Store'), 'x');
+    const r = await p;
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(r.version).toBe(v0 + 1);
+    expect(readFileSync(join(dir, 'files', 'notes.md'), 'utf8')).toBe('my notes\n');
+    expect(existsSync(join(dir, '.DS_Store'))).toBe(true);
+  });
+
+  test('R1 a new file an unconfined agent writes in the design dir goes to .trash/, named, never deleted', async () => {
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const r = await run('stray-file', s);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('contract');
+    expect(r.detail).toContain('stray.txt');
+    expect(existsSync(join(dir, 'stray.txt'))).toBe(false);
+    const where = /moved to (\S+?)\/?(?:;|$| )/.exec(r.detail)?.[1];
+    expect(where).toBeTruthy();
+    const trashed = readdirSync(join(dir, '.trash'), { recursive: true }).map(String).filter(f => f.endsWith('stray.txt'));
+    expect(trashed.length).toBe(1);
+    expect(readFileSync(join(dir, '.trash', trashed[0]!), 'utf8')).toBe('agent was here\n');
+  });
+
+  test('R1 a confined agent: a change the captain makes in the design dir during the round is kept, and the round commits', async () => {
+    mkdirSync(join(dir, 'source'));
+    writeFileSync(join(dir, 'source', 'a.md'), 'old\n');
+    const s = new DesignStore(dir);
+    s.addComment(['sequence:booking#m4'], '送出前要先確認還有名額，滿了回 409');
+    const v0 = s.read().version;
+    process.env.FAKE_AGENT = 'comment-meanwhile';
+    process.env.FAKE_WAIT = '800';
+    const lines: string[] = [];
+    const p = applyRound(s, claudeCfg(), { timeoutMs: 10_000, onLine: l => lines.push(l) });
+    await Bun.sleep(300);
+    writeFileSync(join(dir, 'source', 'a.md'), 'the captain\'s\n');
+    writeFileSync(join(dir, 'source', 'b.md'), 'new\n');
+    const r = await p;
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    expect(r.version).toBe(v0 + 1);
+    expect(readFileSync(join(dir, 'source', 'a.md'), 'utf8')).toBe("the captain's\n");
+    expect(readFileSync(join(dir, 'source', 'b.md'), 'utf8')).toBe('new\n');
+    expect(lines.join('\n')).toContain('source/a.md');
   });
 
   test('#6 Claude gets the prompt on stdin: no argument carries it, and a prompt over 128 KB goes through', async () => {

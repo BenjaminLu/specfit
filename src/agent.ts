@@ -12,19 +12,23 @@
 // DesignStore.writeMd with the hash it started from, or throws it away. A change
 // to design.md during the run is the captain's (by hand or through Specfit): the
 // commit sees it through that hash, keeps it, and reports the round as stale.
-// Every other file in the design dir, its own `.git` aside, is compared before and
-// after the run; a change the store did not make is the agent's, and is undone. So a
-// failed round leaves no version behind and never overwrites the captain's work.
+// Every other file in the design dir (its own `.git`, `files/` and dot-entries aside) is
+// compared before and after the run. For an agent without a sandbox, a change the store
+// did not make is the agent's, and is undone: what it wrote goes to the design's `.trash/`.
+// A confined agent cannot reach the design dir, so a change there is the captain's: kept,
+// and named in the round's output. So a failed round leaves no version behind and never
+// overwrites or deletes the captain's work.
 
 import { REFS_END, REFS_START } from './refs-markers.ts';
 import { readLinks } from './link.ts';
 import { readRefs, referencesMarkdown, withReferences } from './refs.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { checkDoc, relatedOf, type Issue } from './check.ts';
 import { diffDocs } from './diff.ts';
+import { stamp, TRASH } from './designs.ts';
 import { tildePath } from './home.ts';
 import { HttpError } from './http.ts';
 import { assignIds, targetsOf } from './ids.ts';
@@ -803,7 +807,8 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
       const since = Date.now();
       const gitBefore = gitState(store.dir);
       const siblings = new Set(running);
-      const filesBefore = designFiles(store.dir);
+      // A confined agent cannot reach the design dir: a change there is the captain's, reported and kept.
+      const filesBefore = designFiles(store.dir, !confined(config));
       opts.onStart?.(work);
 
       const run = await runAgent({ dir: applyDir, skill: spec.skill, prompt, config, timeoutMs: opts.timeoutMs, onLine: opts.onLine, signal: opts.signal });
@@ -815,8 +820,13 @@ async function workingRound(store: DesignStore, config: AgentConfig, spec: Round
       // A contract failure of an agent that also exited non-zero says how it exited: often the reason.
       const exited = run.exitCode !== 0 && !run.missing && !run.timedOut ? ` (${cmd} exited with code ${run.exitCode}${(run.stderrTail || run.lines.join('\n')).trim() ? `: ${lastLines(run.stderrTail || run.lines.join('\n'))}` : ''})` : '';
       const contract = (detail: string) => fail('contract', `${detail}${exited}`);
-      const touched = undoForeignChanges(store.dir, filesBefore);
-      if (touched.length) return contract(`the agent changed ${touched.join(', ')} outside ${APPLY_DIR}/; undone`);
+      if (confined(config)) {
+        const changed = foreignChanges(store.dir, filesBefore);
+        if (changed.length) opts.onLine?.(`files in the design dir changed during the round, not by the agent, which cannot reach them; kept: ${changed.join(', ')}`);
+      } else {
+        const { undone, trash } = undoForeignChanges(store.dir, filesBefore);
+        if (undone.length) return contract(`the agent changed ${undone.join(', ')} outside ${APPLY_DIR}/; undone${trash ? `, what it wrote moved to ${trash}/` : ''}`);
+      }
       // Before anything else: an answer (copy untouched) or a failed run must not hide a write past the design dir.
       // A confined agent cannot have made it: the round goes on, and the change is reported.
       const outside = gitChanges(gitBefore, gitState(store.dir), { dir: store.dir, since, siblings });
@@ -1362,42 +1372,82 @@ function gitChanges(before: GitState | null, after: GitState | null, { dir, sinc
 /** What the page and the CLI say about repo files that changed during a round (see confined()). */
 export const outsideWarning = (dir: string, paths: string[]) => `files outside ${tildePath(dir)}/ changed during the round, by you or the agent: ${paths.join(', ')}`;
 
+/** A design-dir file as it was before a round: how lstat saw it, and its bytes when the round may have to put them back. */
+interface FileMark {
+  size: number;
+  mtimeMs: number;
+  ino: number;
+  bytes?: Buffer;
+}
+
 /**
- * Every file in the design dir, with its bytes, except `.apply/`, the locks and the design's own
- * `.git`. The locks (`.round.lock`, `.server.lock` and their temp files) may be released on a
- * signal mid-round, or taken by another process. `.git` (a folder, or a file in a worktree or
- * submodule) a round never puts back: undoing a commit the captain makes meanwhile could corrupt
- * their repository. An agent without a sandbox that writes there therefore goes unreported,
- * which is the lesser harm.
+ * The design dir's files a round compares before and after the run, by lstat. Left out: `.apply/`, the
+ * locks, the design's own `.git`, `files/` and every dot-file and dot-folder (`.history/`, `.chat/`,
+ * `.trash/`, `.local.json`, a Finder `.DS_Store`). The locks may be released on a signal mid-round, or
+ * taken by another process. `.git` (a folder, or a file in a worktree or submodule) a round never puts
+ * back: undoing a commit the captain makes meanwhile could corrupt their repository. `files/` is the
+ * captain's, who may drop files there at any time; the agent reads copies of them in `.apply/`. The
+ * dot entries are Specfit's own state and the system's: Specfit writes them during a round. An agent
+ * without a sandbox that writes in those places therefore goes unreported, which is the lesser harm.
+ * `keep`: also read each file's bytes, so that a change can be put back.
  */
-function designFiles(dir: string, rel = ''): Map<string, Buffer> {
-  const out = new Map<string, Buffer>();
+function designFiles(dir: string, keep: boolean, rel = ''): Map<string, FileMark> {
+  const out = new Map<string, FileMark>();
   for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
     const p = rel ? `${rel}/${e.name}` : e.name;
-    if (p === APPLY_DIR || p === '.git' || (!rel && LOCK_FILE.test(e.name))) continue;
-    if (e.isDirectory()) for (const [k, v] of designFiles(dir, p)) out.set(k, v);
-    else if (e.isFile()) out.set(p, readFileSync(join(dir, p)));
+    if (e.name.startsWith('.') || p === 'files' || (!rel && LOCK_FILE.test(e.name))) continue;
+    if (e.isDirectory()) for (const [k, v] of designFiles(dir, keep, p)) out.set(k, v);
+    else if (e.isFile()) {
+      const st = lstatSync(join(dir, p));
+      out.set(p, { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino, ...(keep ? { bytes: readFileSync(join(dir, p)) } : {}) });
+    }
   }
   return out;
 }
 
-/**
- * Puts back every design-dir file that changed during the run and was not last
- * written by the store (the store's writes are the captain's, through Specfit).
- * design.md is left alone: the agent cannot reach it from `.apply/`, so a change
- * there is the captain's hand edit, and the commit's expectHash reports it as stale.
- * Returns the paths it put back.
- */
-function undoForeignChanges(dir: string, before: Map<string, Buffer>): string[] {
-  const after = designFiles(dir);
-  const undone: string[] = [];
+const sameMark = (a: FileMark, b: FileMark) => a.size === b.size && a.mtimeMs === b.mtimeMs && a.ino === b.ino;
+
+/** The paths whose lstat changed during the run, and were not last written by the store (the store's writes are the captain's, through Specfit). design.md is not one: see undoForeignChanges. */
+function foreignChanges(dir: string, before: Map<string, FileMark>): string[] {
+  const after = designFiles(dir, false);
+  const out: string[] = [];
   for (const p of new Set([...before.keys(), ...after.keys()])) {
     const [a, b] = [before.get(p), after.get(p)];
-    if (p === 'design.md' || (a && b && a.equals(b))) continue;
-    if (b && storeWrote(join(dir, p), createHash('sha256').update(b).digest('hex'))) continue;
-    if (a) writeFileSync(join(dir, p), a);
-    else rmSync(join(dir, p), { force: true });
-    undone.push(p);
+    if (p === 'design.md' || (a && b && sameMark(a, b))) continue;
+    if (b) {
+      const bytes = readFileSync(join(dir, p));
+      if (a?.bytes?.equals(bytes) || storeWrote(join(dir, p), createHash('sha256').update(bytes).digest('hex'))) continue;
+    }
+    out.push(p);
   }
-  return undone.sort();
+  return out.sort();
+}
+
+/**
+ * Puts back every design-dir file that changed during the run and was not last written by the store.
+ * design.md is left alone: the agent cannot reach it from `.apply/`, so a change there is the captain's
+ * hand edit, and the commit's expectHash reports it as stale. Nothing is deleted: what the agent wrote
+ * (a new file, or its version of a changed one) is moved to `.trash/round-<date>/<path>` in the design dir.
+ * Returns the paths it put back, and where their trash is (empty when nothing was moved there).
+ */
+function undoForeignChanges(dir: string, before: Map<string, FileMark>): { undone: string[]; trash: string } {
+  const undone = foreignChanges(dir, before);
+  if (!undone.length) return { undone, trash: '' };
+  let bin = join(dir, TRASH, `round-${stamp(new Date())}`);
+  for (let n = 2; existsSync(bin); n++) bin = join(dir, TRASH, `round-${stamp(new Date())}-${n}`);
+  let moved = false;
+  for (const p of undone) {
+    const at = join(dir, p);
+    if (lstatSync(at, { throwIfNoEntry: false })?.isFile()) {
+      mkdirSync(dirname(join(bin, p)), { recursive: true });
+      renameSync(at, join(bin, p));
+      moved = true;
+    }
+    const a = before.get(p)?.bytes;
+    if (a) {
+      mkdirSync(dirname(at), { recursive: true });
+      writeFileSync(at, a);
+    }
+  }
+  return { undone, trash: moved ? relative(dir, bin) : '' };
 }

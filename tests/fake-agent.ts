@@ -213,6 +213,11 @@ switch (prdMode) {
     await Bun.sleep(Number(process.env.FAKE_WAIT ?? 300));
     write(editM4(dropMarkers(read())));
     break;
+  case 'stray-file':
+    // Writes a new file in the design dir, past its working dir.
+    writeFileSync('../stray.txt', 'agent was here\n');
+    write(editM4(dropMarkers(read())));
+    break;
   case 'outside':
     writeFileSync('../../stray.txt', 'agent was here\n');
     write(editM4(dropMarkers(read())));
