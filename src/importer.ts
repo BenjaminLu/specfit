@@ -20,6 +20,7 @@
 // v1.1 (deferred): `.docx` (mammoth) and Confluence's `.doc` (HTML in MIME). Both are
 // refused for now with a hint to paste the text instead.
 
+import { dropEnd, dropLineEndBlanks, dropStart, isBlank, isNewline } from './text.ts';
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
@@ -159,7 +160,7 @@ function turndown(): TurndownService {
   td.addRule('barePre', {
     filter: node => node.nodeName === 'PRE' && node.firstChild?.nodeName !== 'CODE',
     replacement: (_c, node) => {
-      const text = preText(node as unknown as DomNode).replace(/^\n+|\s+$/g, '');
+      const text = dropStart(preText(node as unknown as DomNode), isNewline).trimEnd();
       if (!text) return '';
       const el = node as unknown as DomNode;
       const lang = /\bbrush:\s*([\w+#-]+)/.exec(el.getAttribute?.('data-syntaxhighlighter-params') ?? '')?.[1] ?? /(?:^|\s)(?:(?:language|lang)-([\w+#-]+)|(mermaid)(?=\s|$))/.exec(el.getAttribute?.('class') ?? '')?.slice(1).find(Boolean) ?? '';
@@ -180,7 +181,8 @@ function turndown(): TurndownService {
         const start = Number(parent.getAttribute?.('start') ?? 1) || 1;
         prefix = `${start + Array.prototype.indexOf.call(parent.children, node)}. `;
       }
-      const body = content.replace(/^\n+/, '').replace(/\n+$/, '\n').replace(/\n(?=.)/g, `\n${' '.repeat(prefix.length)}`);
+      const lead = content.replace(/^\n+/, '');
+      const body = (lead.endsWith('\n') ? `${dropEnd(lead, isNewline)}\n` : lead).replace(/\n(?=.)/g, `\n${' '.repeat(prefix.length)}`);
       return `${prefix}${body}${node.nextSibling && !body.endsWith('\n') ? '\n' : ''}`;
     },
   });
@@ -208,7 +210,7 @@ export function htmlToMarkdown(html: string): string {
   return tidy(turndown().turndown(html));
 }
 
-const tidy = (md: string) => `${md.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()}\n`;
+const tidy = (md: string) => `${dropLineEndBlanks(md).replace(/\n{3,}/g, '\n\n').trim()}\n`;
 
 /** The charset an HTML file declares, when it is one TextDecoder knows; else UTF-8. */
 function decodeHtml(bytes: Uint8Array): string {
@@ -307,7 +309,7 @@ export function asIsMarkdown(filename: string, given: string): string {
     } else if (idLine && !isSafeId(idLine[1]!)) {
       // An @id line with an unsafe id is renamed in place, as a block id is.
       // The line is written anew, keeping only what ends it: its id may hold anything, `<!--` included.
-      out.push(`<!-- @id ${rename(idLine[1]!, 'p')} -->${/[ \t]*\r?\n?$/.exec(line)![0]}`);
+      out.push(`<!-- @id ${rename(idLine[1]!, 'p')} -->${line.slice(dropEnd(line.replace(/\r?\n?$/, ''), isBlank).length)}`);
     } else out.push(line);
   });
   const md = out.join('');
@@ -323,14 +325,16 @@ export function asIsMarkdown(filename: string, given: string): string {
  * one `-`. At most 60 characters, and never starting or ending with `-` or `.`.
  * Whitespace becomes `-`, and Chinese characters stay. Empty when nothing is left.
  */
+const isDashDot = (c: string) => c === '-' || c === '.';
+
 export function slugName(text: string): string {
   const s = text
     .normalize('NFC')
     .replace(/[^\p{L}\p{N}\p{M}_.-]+/gu, '-')
     .replace(/-{2,}/g, '-')
     .replace(/\.{2,}/g, '.')
-    .replace(/^[-.]+|[-.]+$/g, '');
-  return [...s].slice(0, 60).join('').replace(/[-.]+$/, '');
+    .replace(/^[-.]+/, '');
+  return dropEnd([...dropEnd(s, isDashDot)].slice(0, 60).join(''), isDashDot);
 }
 
 /** The source file's name in source/: the original's base name, made one safe path segment. */
@@ -339,7 +343,8 @@ function sourceBase(filename: string): string {
   const stem = basename(filename.replace(/\\/g, '/'), extname(filename))
     .normalize('NFC')
     .replace(/[^\p{L}\p{N}\p{M} _.()[\]-]+/gu, '_')
-    .replace(/^[.\s]+|\s+$/g, '');
+    .replace(/^[.\s]+/, '')
+    .trimEnd();
   return `${[...stem].slice(0, 80).join('') || 'source'}${ext}`;
 }
 

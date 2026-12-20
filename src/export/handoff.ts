@@ -13,6 +13,7 @@
 // handoff): each change once, under the comment that caused it, the criteria those
 // changes touch, and the blocks that changed.
 
+import { dropEnd, isNewline } from '../text.ts';
 import { createHash, createHmac } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { Lang } from '../agent.ts';
@@ -72,7 +73,7 @@ function walkSeq(items: SeqItem[], fn: (it: SeqItem) => void): void {
 function fenced(lang: string, text: string): string {
   const run = Math.max(0, ...[...text.matchAll(/`+/g)].map(m => m[0].length));
   const f = '`'.repeat(Math.max(3, run + 1));
-  return `${f}${lang}\n${text.replace(/\n+$/, '')}\n${f}`;
+  return `${f}${lang}\n${dropEnd(text, isNewline)}\n${f}`;
 }
 
 // ---------------------------------------------------------------- criteria
@@ -527,7 +528,7 @@ function locationLines(ctx: HandoffCtx, w: Words): string[] {
   ];
 }
 
-const tidy = (L: string[]) => `${L.join('\n').replace(/\n{3,}/g, '\n\n').replace(/\n+$/, '')}\n`;
+const tidy = (L: string[]) => `${dropEnd(L.join('\n').replace(/\n{3,}/g, '\n\n'), isNewline)}\n`;
 
 // ---------------------------------------------------------------- full
 
@@ -606,9 +607,23 @@ const blockKey = (b: Block) => `${b.kind}:${b.id}`;
 const blockOf = (t: string) => (t.includes('#') ? t.slice(0, t.indexOf('#')) : t);
 /** `erd:core#bookings.status` → `erd:core#bookings`; `openapi:api#op@409` → `openapi:api#op`. */
 const parentOf = (t: string) => {
-  const m = /^(.*#[^.@]+)[.@][^#]*$/.exec(t);
-  return m && !t.slice(t.indexOf('#') + 1).startsWith('rel:') ? m[1]! : undefined;
+  const p = parentPart(t);
+  return p !== undefined && !t.slice(t.indexOf('#') + 1).startsWith('rel:') ? p : undefined;
 };
+
+/** What /^(.*#[^.@]+)[.@][^#]*$/ takes as its group, in one pass: up to the `.` or `@` after the last `#`. */
+export function parentPart(t: string): string | undefined {
+  const sep = (c: string | undefined) => c === '.' || c === '@';
+  const h = t.lastIndexOf('#');
+  if (h < 0 || h + 1 >= t.length) return undefined;
+  if (!sep(t[h + 1])) {
+    for (let i = h + 2; i < t.length; i++) if (sep(t[i])) return t.slice(0, i);
+    return undefined;
+  }
+  // `#` then `.` or `@` at once: an earlier `#` may start the part, this `#` inside it.
+  for (let k = h - 1; k >= 0 && !sep(t[k]); k--) if (t[k] === '#') return t.slice(0, h + 1);
+  return undefined;
+}
 
 export function handoffDelta(doc: DesignDoc, base: DesignDoc, ctx: DeltaCtx): string {
   const w = words(ctx.lang);

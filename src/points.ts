@@ -3,6 +3,7 @@
 // options. Until then it is not a change to make, so no round gets it: an agent
 // could only ask again, or make the answer up.
 
+import { dropEnd } from './text.ts';
 import type { DesignDoc } from './model.ts';
 
 /** How a comment the import agent leaves starts, in any of the languages. */
@@ -21,7 +22,11 @@ export interface Point {
 /** In the order of their numbers: an import puts the most important first. */
 export function openPoints(doc: DesignDoc): Point[] {
   const asked = new Map(doc.questions.map(q => [q.for, q.text]));
-  const n = (p: Point) => Number(/\d+$/.exec(p.id)?.[0] ?? Infinity);
+  // The number the id ends with, read from the end (an id may be long).
+  const n = (p: Point) => {
+    const head = dropEnd(p.id, c => c >= '0' && c <= '9');
+    return head.length < p.id.length ? Number(p.id.slice(head.length)) : Infinity;
+  };
   return doc.comments.flatMap((c): Point[] => {
     if (c.status !== 'open') return [];
     const own = c.text.replace(PENDING_RE, '');

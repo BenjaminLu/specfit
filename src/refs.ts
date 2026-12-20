@@ -4,6 +4,7 @@
 // marker comments, so a handed-off design carries them; only what lies between the markers is
 // ever rewritten.
 
+import { dropEnd, isNewline } from './text.ts';
 import { basename } from 'node:path';
 import { linkedPath, readLocal, writeLocalKey, type Link } from './link.ts';
 import { REFS_END, REFS_START } from './refs-markers.ts';
@@ -147,8 +148,8 @@ export function withReferences(md: string, section: string): string {
     const tail = md.slice(b + REFS_END.length);
     if (section) return head + section + tail;
     // Removed: the blank line before it goes with it.
-    return head.replace(/\n+$/, '\n') + (tail.trim() ? tail.replace(/^\n+/, '\n') : '');
+    return (head.endsWith('\n') ? `${dropEnd(head, isNewline)}\n` : head) + (tail.trim() ? tail.replace(/^\n+/, '\n') : '');
   }
   if (!section) return md;
-  return `${md.replace(/\n*$/, '')}\n\n${section}\n`;
+  return `${dropEnd(md, isNewline)}\n\n${section}\n`;
 }

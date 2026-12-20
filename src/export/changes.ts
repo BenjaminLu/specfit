@@ -6,6 +6,7 @@
 // A chat round's note carries the start of the captain's message; the conversation
 // stays on this machine, so nothing here ever quotes a note.
 
+import { dropEnd, isNewline } from '../text.ts';
 import { relatedOf } from '../check.ts';
 import { diffDocs } from '../diff.ts';
 import { targetsOf } from '../ids.ts';
@@ -166,5 +167,5 @@ export function changesMd(src: HistorySource, current: number, w: Words): string
     for (const it of g.items) L.push(changeLine(it, w, r.after, r.before));
     L.push('');
   }
-  return `${L.join('\n').replace(/\n+$/, '')}\n`;
+  return `${dropEnd(L.join('\n'), isNewline)}\n`;
 }

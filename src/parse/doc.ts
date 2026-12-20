@@ -80,7 +80,7 @@ function parseBlockUnguarded(kind: BlockKind, id: string, raw: string): Block {
 
 function attrs(openTag: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const m of openTag.matchAll(/([\w-]+)=(?:"([^"]*)"|(\S+))/g)) out.set(m[1]!, m[2] ?? m[3]!);
+  for (const m of openTag.matchAll(/(?<![\w-])([\w-]+)=(?:"([^"]*)"|(\S+))/g)) out.set(m[1]!, m[2] ?? m[3]!);
   return out;
 }
 

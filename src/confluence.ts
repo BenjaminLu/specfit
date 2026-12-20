@@ -233,8 +233,9 @@ interface AdfNode {
 /** The HTML an author wrote in an app's macro: as it is, or in base64 (HTML Macro Pro). Null when the macro holds no HTML. */
 function macroHtml(body: unknown): string | null {
   if (typeof body !== 'string') return null;
-  const html = /^[A-Za-z0-9+/\s]+=*\s*$/.test(body) ? Buffer.from(body, 'base64').toString('utf8') : body;
-  return /<[a-z!][^>]*>/i.test(html) ? html : null;
+  const html = isBase64(body) ? Buffer.from(body, 'base64').toString('utf8') : body;
+  // A tag: `<` and a letter or `!`, with a `>` after it.
+  return /<[a-z!]/i.test(html.slice(0, Math.max(0, html.lastIndexOf('>')))) ? html : null;
 }
 
 /** The app macros of a page, in the order they stand in. */
@@ -267,7 +268,18 @@ export interface Page {
   design: SpecfitSource | null;
 }
 
-const TAG = /<(?:a|img)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+// No `<` inside a tag, quoted or not: a run of unclosed tags is not read to its end from each one.
+/** As /^[A-Za-z0-9+/\s]+=*\s*$/ tests it: base64 text, perhaps padded with `=`, in one pass. */
+export function isBase64(body: string): boolean {
+  let e = body.length;
+  while (e > 0 && /\s/.test(body[e - 1]!)) e--;
+  // Blanks alone are base64 text too: the pattern's class holds \s.
+  if (e === 0) return body.length > 0;
+  while (e > 0 && body[e - 1] === '=') e--;
+  return e > 0 && /^[A-Za-z0-9+/\s]+$/.test(body.slice(0, e));
+}
+
+const TAG = /<(?:a|img)\b(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/gi;
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`, 'i').exec(tag)?.[1] ?? '';
 
 /** The two bodies as one HTML document the importer takes: the title as a heading, macros in place, pictures named, links absolute. */

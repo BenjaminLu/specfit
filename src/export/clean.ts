@@ -10,13 +10,48 @@ import { partSource } from '../parse/doc.ts';
 import { cleanMermaid } from './clean-mermaid.ts';
 
 const PROSE_ID_LINE = /^<!-- @id \S+ -->[ \t]*\r?\n/gm;
-/** A marker the parser did not take as one (e.g. in the middle of a paragraph), or a stray half of one. */
-const LEFTOVER_MARKER = /[ \t]*<!-- @sf-(comment|question)\b[\s\S]*?<!-- \/@sf-\1 -->|[ \t]*<!-- \/?@sf-(?:comment|question)\b[\s\S]*?-->/g;
+const MARKER_START = /<!-- (\/?)@sf-(comment|question)\b/g;
+
+/** Where each of `needle` starts in `s`, in order. */
+function starts(s: string, needle: string): number[] {
+  const out: number[] = [];
+  for (let i = s.indexOf(needle); i >= 0; i = s.indexOf(needle, i + 1)) out.push(i);
+  return out;
+}
 
 export { cleanMermaid };
 
-/** Prose text without any comment or question marker left in it. */
-export const stripMarkers = (text: string) => text.replace(LEFTOVER_MARKER, '');
+/**
+ * Prose text without any comment or question marker left in it: a marker the parser did not take as one
+ * (in the middle of a paragraph), with what it holds up to its closing tag, or a stray half of one up to
+ * its `-->`; and the blanks before it. The same as
+ * /[ \t]*<!-- @sf-(comment|question)\b[\s\S]*?<!-- \/@sf-\1 -->|[ \t]*<!-- \/?@sf-(?:comment|question)\b[\s\S]*?-->/g,
+ * in one pass: each end is looked up in a list of where they are, never searched for from each marker.
+ */
+export function stripMarkers(text: string): string {
+  const ends = { comment: starts(text, '<!-- /@sf-comment -->'), question: starts(text, '<!-- /@sf-question -->'), arrow: starts(text, '-->') };
+  const at = { comment: 0, question: 0, arrow: 0 };
+  const next = (k: keyof typeof ends, from: number) => {
+    const list = ends[k];
+    while (at[k] < list.length && list[at[k]]! < from) at[k]++;
+    return list[at[k]];
+  };
+  let out = '';
+  let last = 0;
+  for (const m of text.matchAll(MARKER_START)) {
+    if (m.index < last) continue;
+    const from = m.index + m[0].length;
+    const kind = m[2] as 'comment' | 'question';
+    const close = m[1] ? undefined : next(kind, from);
+    const end = close !== undefined ? close + `<!-- /@sf-${kind} -->`.length : ((a: number | undefined) => (a === undefined ? undefined : a + 3))(next('arrow', from));
+    if (end === undefined) continue;
+    let start = m.index;
+    while (start > last && (text[start - 1] === ' ' || text[start - 1] === '\t')) start--;
+    out += text.slice(last, start);
+    last = end;
+  }
+  return out + text.slice(last);
+}
 
 /** A block's text as it goes into an export. */
 export const cleanBlock = (b: Block) => (b.kind === 'flow' || b.kind === 'sequence' ? cleanMermaid(b.raw) : b.raw);
