@@ -569,7 +569,12 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     referencesStale = false;
     try {
       const cur = store.read();
-      if (withReferences(cur.md, referencesMarkdown(readRefs(dir), readLinks(dir))) !== cur.md) syncReferences();
+      const section = referencesMarkdown(readRefs(dir), readLinks(dir));
+      // Only when the list changed since the section was last written, in the newest version: design.md
+      // undone past a reference change differs from the list, and stays undone (redo keeps working).
+      const newest = store.history().at(-1);
+      if (newest && withReferences(store.readVersion(newest.v), section) === store.readVersion(newest.v)) return;
+      if (withReferences(cur.md, section) !== cur.md) syncReferences();
     } catch (e) {
       console.error('specfit: could not write the References section:', e);
     }

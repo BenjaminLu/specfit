@@ -346,3 +346,49 @@ test('a baseline taken during a round rides the round: one version, with the Ref
   expect(d.history.at(-1).note).not.toBe('references');
   expect(md()).toContain(`(${PRD}) · v2`);
 });
+
+test('R2 undo past a reference change, then a check and a failed review: no version is written, and redo still works', async () => {
+  const { addRef, setSeen } = await import('../src/refs.ts');
+  addRef(dir, { url: PRD, kind: 'page' });
+  setSeen(dir, PRD, { version: 1, source: 'source/confluence-1-v1.html' }, 2);
+  writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=review', process.execPath, fake], loginHint: 'fake login' }, lang: 'en' }));
+  start();
+  await send('POST', '/api/refs', { url: FIG });
+  expect(md()).toContain(FIG);
+  const before = (await get('/api/doc')).history.map((h: any) => h.note);
+  expect((await send('POST', '/api/undo')).status).toBe(200);
+  const undone = (await get('/api/doc')).version;
+  expect(md()).not.toContain(FIG);
+  expect((await send('POST', '/api/refs/check', {})).status).toBe(202);
+  for (let i = 0; i < 200 && (await get('/api/doc')).refs.checking; i++) await Bun.sleep(25);
+  // A review that fails (Confluence cannot be read) ends as one that succeeds does.
+  expect((await send('POST', '/api/refs/review', { url: PRD })).status).toBe(202);
+  for (let i = 0; i < 200 && (await get('/api/doc')).review; i++) await Bun.sleep(25);
+  await Bun.sleep(150);
+  const d = await get('/api/doc');
+  expect(d.history.map((h: any) => h.note)).toEqual(before);
+  expect(d.version).toBe(undone);
+  expect(md()).not.toContain(FIG);
+  expect((await send('POST', '/api/redo')).status).toBe(200);
+  expect(md()).toContain(FIG);
+});
+
+test('R3 a check that finds an update during an apply round: the round is one version, and the page diffs against it', async () => {
+  mkdirSync(join(dir, 'source'));
+  writeFileSync(join(dir, 'source', 'confluence-1-v1.html'), '<h1>A</h1>');
+  writeFileSync(join(dir, '.local.json'), JSON.stringify({ refs: [{ url: PRD, kind: 'page', follow: true, seen: { version: 1, source: 'source/confluence-1-v1.html' } }] }));
+  writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=comment-meanwhile', 'FAKE_WAIT=1500', process.execPath, fake], loginHint: 'x' }, lang: 'en' }));
+  const pages = { read: async () => { throw new Error('no'); }, version: async () => { await Bun.sleep(300); return 2; } };
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages });
+  await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: 'retry' });
+  const v0 = (await get('/api/doc')).version;
+  expect((await send('POST', '/api/apply')).status).toBe(202);
+  expect((await send('POST', '/api/refs/check', {})).status).toBe(202);
+  for (let i = 0; i < 200 && (await get('/api/doc')).apply; i++) await Bun.sleep(25);
+  await Bun.sleep(300);
+  const d = await get('/api/doc');
+  expect(d.refs.pages[0].latest).toBe(2);
+  expect(d.version).toBe(v0 + 1);
+  expect(d.history.at(-1).note).not.toBe('references');
+  expect(Object.keys(d.diff)).toContain('sequence:booking#m4');
+});
