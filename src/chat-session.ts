@@ -14,7 +14,7 @@ import { MAX_WORKING_BYTES, newErrors, nonceFor, skillText, textRound, type Agen
 import { appendChat, chatMessage, endChat, noteOf, readChat, turnsOf, TURNS, userLine, type ChatLine, type ChatMessage, type ChatResult } from './chat.ts';
 import { checkDoc, type Issue } from './check.ts';
 import { diffDocs } from './diff.ts';
-import { filesBlock } from './files.ts';
+import { filesBlock, filesKey } from './files.ts';
 import { assignIds } from './ids.ts';
 import { isBlock, type DesignDoc } from './model.ts';
 import { parseDoc, partSource, serializeDoc } from './parse/doc.ts';
@@ -160,9 +160,9 @@ export const openChatSession: OpenChatSession = ({ system, model, resume, handle
     ],
   });
 
-/** The design's open session, if any: for one conversation and one model at a time. */
+/** The design's open session, if any: for one conversation, one model and one files block at a time. */
 export function chatSessions(open: OpenChatSession = openChatSession) {
-  let live: { session: ChatSession; conversation: string; model: string | undefined } | null = null;
+  let live: { session: ChatSession; conversation: string; model: string | undefined; files: string } | null = null;
   let turn: ChatHandlers | null = null;
   let gone: string | null = null;
   const close = () => {
@@ -173,11 +173,14 @@ export function chatSessions(open: OpenChatSession = openChatSession) {
     /** The native session Claude Code said it does not have any more. */
     gone: () => gone,
     /** Sends a message, in the open session or in one that goes on from `resume`. */
-    async send(text: string, o: { conversation: string; model: string | undefined; resume: string | null; handlers: ChatHandlers; files?: string }): Promise<TurnEnd> {
-      if (live && (live.conversation !== o.conversation || live.model !== o.model)) close();
+    async send(text: string, o: { conversation: string; model: string | undefined; resume: string | null; handlers: ChatHandlers; files?: string; filesKey?: string }): Promise<TurnEnd> {
+      // The files are in the system text: other files (`filesKey`) reopen the session, which goes on from `resume`.
+      const files = o.filesKey ?? '';
+      if (live && (live.conversation !== o.conversation || live.model !== o.model || live.files !== files)) close();
       live ??= {
         conversation: o.conversation,
         model: o.model,
+        files,
         session: open({
           system: o.files ? `${skillText('design-chat-session')}\n\n${o.files}` : skillText('design-chat-session'),
           model: o.model,
@@ -273,7 +276,7 @@ export async function chatTurn(
             : 'The conversation so far, oldest first, one JSON object per line:',
           designIs: !known ? `The design, version v${start.version}:` : turns.length || known.seen !== sha(start.md) ? `The design is now this, version v${start.version}. It replaces the text you have:` : null,
         });
-        return sessions.send(text, { conversation: msg.conversation, model: config.agent.model, resume: known?.id ?? null, handlers, files: filesBlock(store.dir) });
+        return sessions.send(text, { conversation: msg.conversation, model: config.agent.model, resume: known?.id ?? null, handlers, files: filesBlock(store.dir), filesKey: filesKey(store.dir) });
       };
 
       const stop = () => sessions.stop();

@@ -2,6 +2,7 @@
 // too), moved, removed to the trash, shown and handed to the agent. They stay on this machine, like `.chat/`.
 // Every path that comes in is a relative path inside files/; anything else is refused and nothing is written.
 
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, sep } from 'node:path';
 import { stamp, TRASH } from './designs.ts';
@@ -272,6 +273,14 @@ export function budgetLeft(budget: { files: number; bytes: number }, used: Map<s
   let bytes = 0;
   for (const b of used.values()) bytes += b.byteLength;
   return { files: Math.max(0, budget.files - used.size), bytes: Math.max(0, budget.bytes - bytes) };
+}
+
+/** What `filesBlock` would say, without its nonce: the same key, the same files. */
+export function filesKey(dir: string, budget: { files: number; bytes: number } = FILES_BUDGET): string {
+  const { files, left } = taskFiles(dir, budget);
+  const h = createHash('sha256');
+  for (const [k, v] of files) h.update(`${k}\0${v.byteLength}\0`).update(v);
+  return h.update(JSON.stringify(left)).digest('hex');
 }
 
 /** The design's files as text for a prompt, fenced as data with a nonce; '' when the design has none. */

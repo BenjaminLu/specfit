@@ -33,11 +33,29 @@ beforeEach(() => {
   cpSync(fixture, join(dir, 'design.md'));
 });
 afterEach(() => {
-  for (const k of ['FAKE_AGENT', 'FAKE_RECORD', 'FAKE_WAIT', 'FAKE_ARGV', 'FAKE_STEP']) delete process.env[k];
+  for (const k of ['FAKE_AGENT', 'FAKE_RECORD', 'FAKE_WAIT', 'FAKE_ARGV', 'FAKE_STEP', 'FAKE_FILES']) delete process.env[k];
   rmSync(root, { recursive: true, force: true });
 });
 
 describe('chatRound', () => {
+  test("the design's files go beside the working copy and are named in the prompt; a PDF is named, not read", async () => {
+    mkdirSync(join(dir, 'files'), { recursive: true });
+    writeFileSync(join(dir, 'files/brief.md'), 'Seats are held for ten minutes.');
+    writeFileSync(join(dir, 'files/spec.pdf'), '%PDF-1.4');
+    const rec = join(root, 'prompt.txt');
+    const seen = join(root, 'files.json');
+    env('chat-answer', { FAKE_RECORD: rec, FAKE_FILES: seen });
+    const r = await chat(new DesignStore(dir), '座位保留多久？');
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    const prompt = readFileSync(rec, 'utf8');
+    expect(prompt).toContain('Files the captain added to this design, as background:');
+    expect(prompt).toContain('files/brief.md');
+    expect(prompt).toContain('files/spec.pdf (not read');
+    expect(prompt).not.toContain('%PDF');
+    expect(JSON.parse(readFileSync(seen, 'utf8'))).toEqual({ 'files/brief.md': 'Seats are held for ten minutes.' });
+    expect(existsSync(join(dir, 'files/brief.md'))).toBe(true);
+  });
+
   test('question: the fake replies without editing → ok, version null, the log has the user and agent lines', async () => {
     const s = new DesignStore(dir);
     const before = s.read();

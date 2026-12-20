@@ -31,8 +31,9 @@ Leave the References section as it is: everything from `<!-- specfit:references 
 
 ## The one file you may edit
 
-Edit only the file named on the "File to edit" line. It is in the current directory, which holds nothing else. Do not
-create, edit or delete any other file, here or anywhere else. Do not run commands. Make your edits with small,
+Edit only the file named on the "File to edit" line. It is in the current directory; anything else there (the
+captain's files, under `files/`) is background to read. Do not create, edit or delete any other file, here or anywhere
+else. Do not run commands. Make your edits with small,
 targeted replacements, and stop.
 
 Change only:

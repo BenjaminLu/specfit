@@ -18,6 +18,13 @@ const prompt = piped || process.argv[process.argv.length - 1]!;
 if (process.env.FAKE_RECORD) writeFileSync(process.env.FAKE_RECORD, prompt);
 if (process.env.FAKE_ARGV) writeFileSync(process.env.FAKE_ARGV, JSON.stringify(process.argv.slice(2, piped ? undefined : -1)));
 if (process.env.FAKE_VIA) writeFileSync(process.env.FAKE_VIA, piped ? 'stdin' : 'argv');
+// FAKE_FILES receives the files under files/ in the working dir, with their text.
+if (process.env.FAKE_FILES) {
+  const { existsSync, readdirSync, statSync } = await import('node:fs');
+  const seen: Record<string, string> = {};
+  if (existsSync('files')) for (const f of readdirSync('files', { recursive: true }) as string[]) if (statSync(`files/${f}`).isFile()) seen[`files/${f}`] = readFileSync(`files/${f}`, 'utf8');
+  writeFileSync(process.env.FAKE_FILES, JSON.stringify(seen));
+}
 
 const file = /^File to edit: (\S+)$/m.exec(prompt)?.[1];
 const mode = process.env.FAKE_AGENT ?? 'happy';

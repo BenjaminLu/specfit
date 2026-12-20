@@ -227,6 +227,22 @@ describe('chatTurn', () => {
     expect(system).not.toContain('%PDF');
   });
 
+  test('files added while the session is open: the next message reopens it, going on from the same session, with the files', async () => {
+    start(says('First.'), says('Second.'), says('Third.'));
+    await turn('one');
+    expect(fake.opened[0]!.system).not.toContain('Files the captain added');
+    mkdirSync(join(dir, 'files'), { recursive: true });
+    writeFileSync(join(dir, 'files/brief.md'), 'Seats are held for ten minutes.');
+    await turn('two');
+    expect(fake.opened).toHaveLength(2);
+    expect(fake.opened[1]!.resume).toBe('fake-1');
+    expect(fake.opened[1]!.system).toContain('Seats are held for ten minutes.');
+    // The same files again: the session stays open.
+    await turn('three');
+    expect(fake.opened).toHaveLength(2);
+    expect(fake.closed).toBe(1);
+  });
+
   test('a design with no files adds nothing to the system text', async () => {
     start(says('ok'));
     await turn('hello');

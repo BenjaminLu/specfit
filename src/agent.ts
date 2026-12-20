@@ -940,6 +940,8 @@ export async function editRound(
     prompt(start: Snapshot): string | { tooLong: string };
     /** Targets a delete-intent message may remove. */
     deletable: string[];
+    /** More files for the agent to read, beside the working copy (the design's own, under files/). */
+    files?: Map<string, Uint8Array>;
     onStart?(workPath: string): void;
   },
 ): Promise<(RoundOk | Fail) & { timing: Timing }> {
@@ -953,7 +955,7 @@ export async function editRound(
       prepare: start => {
         const prompt = opts.prompt(start);
         if (typeof prompt !== 'string') return { stop: { ok: false, reason: 'contract', detail: prompt.tooLong } };
-        return { workMd: start.md, prompt };
+        return { workMd: start.md, prompt, files: opts.files };
       },
       check: (work, end) => [...markersKept(work, end), ...idProblems(work, end, opts.deletable)],
       finish: end => assignIds(end).doc,
