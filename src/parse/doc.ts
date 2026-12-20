@@ -14,19 +14,9 @@ const BLOCK_KINDS = ['flow', 'sequence', 'erd', 'openapi'] as const;
 type BlockKind = (typeof BLOCK_KINDS)[number];
 
 export const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
+import { ID_LINE, isSafeId } from './safe-id.ts';
 const HEADING_RE = /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
-/**
- * What an id may hold: letters and digits of any script, and `_ . : -`. Block, prose and marker ids reach
- * the page's HTML attributes and selectors, so anything else (a quote, `<`, `>`) is never taken as an id.
- * A block with another id is an error block.
- */
-export const SAFE_ID = /^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{M}_.:-]+$/u;
-/**
- * Whether `id` is a safe id: SAFE_ID, and in NFC, so an id and a twin that looks the same but is
- * spelled with other code points are never two ids (nor is one with an invisible character in it).
- */
-export const isSafeId = (id: string) => SAFE_ID.test(id) && id === id.normalize('NFC');
-const ID_LINE_RE = /^<!-- @id ([\p{L}\p{N}\p{M}_.:-]+) -->[ \t]*$/u;
+export { isSafeId, SAFE_ID } from './safe-id.ts';
 const MARKER_RE = /^<!-- @sf-(comment|question)[\s-]/;
 const STATUSES: readonly CommentStatus[] = ['open', 'applying', 'applied'];
 
@@ -208,8 +198,9 @@ export function parseDoc(md: string): DesignDoc {
       }
     }
 
-    // An @id line whose id is not a safe one is not an @id line: it stays text.
-    const idLine = ((m: RegExpExecArray | null) => (m && isSafeId(m[1]!) ? m : null))(ID_LINE_RE.exec(b));
+    // An @id line whose id is not a safe one still belongs to what follows, with no id: the next
+    // write gives it one in that line's place.
+    const idLine = ((m: RegExpExecArray | null) => (m ? ([m[0], isSafeId(m[1]!) ? m[1]! : ''] as const) : null))(ID_LINE.exec(b));
     const head = idLine ? i + 1 : i;
     const headLine = lines[head];
     const heading = headLine === undefined ? null : HEADING_RE.exec(bare(headLine));

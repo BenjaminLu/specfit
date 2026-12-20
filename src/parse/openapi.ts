@@ -7,6 +7,7 @@
 // existing code.
 
 import { isMap, isScalar, parseDocument, type Document, type YAMLMap } from 'yaml';
+import { isSafeId } from './safe-id.ts';
 import type { ApiBlock, ApiField, ApiHeader, ApiOp, ApiParam, ApiResponse, ApiSignature, BlockError, JsonSchema } from '../model.ts';
 
 type ApiFields = Pick<ApiBlock, 'ops' | 'error' | 'fromCode' | 'fromPaths' | 'title' | 'version' | 'server' | 'schemas' | 'signature'>;
@@ -143,7 +144,8 @@ export function parseOpenapi(raw: string): ApiFields {
       const op = obj(pathItem[method]);
       if (!op) continue;
       const xTable = op['x-table'];
-      const id = str(op.operationId);
+      // An operationId that is not a safe id is taken as missing.
+      const id = ((v: string) => (isSafeId(v) ? v : ''))(str(op.operationId));
       const b = body(root, op.requestBody);
       const entry: ApiOp = {
         id,

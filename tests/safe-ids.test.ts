@@ -173,3 +173,46 @@ describe('Round 3: invisible characters and non-NFC twins are not ids', () => {
     expect(escHtml(`a'b"<>&`)).toBe('a&#39;b&quot;&lt;&gt;&amp;');
   });
 });
+
+describe('Round 4 lows', () => {
+  test('N2 a sequence %% @id or an operationId that is not a safe id is taken as missing', () => {
+    const seq = parseDoc('# T\n\n```sequence id=s\nsequenceDiagram\n  participant a\n  participant b\n  %% @id m\u034F1\n  a->>b: hi\n```\n').nodes.filter(isBlock)[0]!;
+    expect(JSON.stringify(seq)).not.toContain('m\u034F1"');
+    const api = parseDoc(`# T\n\n\`\`\`openapi id=api\n${spec('x').replace('"operationId":"', '"operationId":"x\u200B')}\n\`\`\`\n`).nodes.filter(isBlock)[0] as ApiBlock;
+    expect(api.error).toBeFalsy();
+    expect(api.ops.every(o => isSafeId(o.id) || o.id === '')).toBe(true);
+  });
+
+  test('N3 a prose @id line with an unsafe id is replaced by the new id, not left beside it', () => {
+    const doc = parseDoc('# T\n\n<!-- @id a\u034Fb -->\nA paragraph.\n');
+    expect(doc.nodes[0]!.id).toBe('');
+    const md = serializeDoc(assignIds(doc).doc);
+    expect(md).not.toContain('a\u034Fb');
+    expect(md.match(/<!-- @id /g)?.length).toBe(1);
+  });
+
+  test('N3 an as-is import renames an unsafe @id line in place, like a block id', () => {
+    const out = asIsMarkdown('x.html', '# T\n\n<!-- @id e\u0301x -->\nA paragraph.\n');
+    expect(out).toContain('<!-- @id \u00E9x -->\nA paragraph.');
+  });
+
+  test('N4 a zero-width joiner or non-joiner between letters is part of an id; at an edge it is not', () => {
+    expect(isSafeId('\u0915\u094D\u200D\u0937')).toBe(true);
+    expect(isSafeId('\u0645\u200C\u0646')).toBe(true);
+    expect(isSafeId('\u200Dab')).toBe(false);
+    expect(isSafeId('ab\u200C')).toBe(false);
+    expect(isSafeId('a\u200D\u200Db')).toBe(false);
+    expect(isSafeId('a\u200Bb')).toBe(false);
+  });
+
+  for (const name of ['design-apply', 'design-chat', 'design-chat-session', 'design-import'])
+    test(`N5 ${name} says ERD table and field names are ASCII`, () => {
+      const text = readFileSync(join(import.meta.dir, `../skills/${name}/SKILL.md`), 'utf8').replace(/\s+/g, ' ');
+      expect(text).toContain('ERD table and field names are ASCII letters, digits and `_` only');
+    });
+
+  test('the importer renames the id it matched, not the first "id=" in the line', () => {
+    const out = asIsMarkdown('x.html', '# T\n\n```flow note=xid=a"b id=a"b\nflowchart LR\n  a --> b\n```\n');
+    expect(out).toContain('```flow note=xid=a"b id=a-b\n');
+  });
+});

@@ -99,7 +99,8 @@ export function assignIds(doc: DesignDoc): { doc: DesignDoc; added: string[] } {
       if (n.id) return n.raw;
       const id = nextNumbered(`${n.type}-`, proseIds);
       added.push(targetOf('prose', PROSE_BLOCK_ID, id));
-      return `<!-- @id ${id} -->\n${n.raw}`;
+      // An @id line with an unsafe id (the node has none) gives its place to the new one.
+      return `<!-- @id ${id} -->\n${n.raw.replace(/^<!-- @id \S+ -->[ \t]*\r?\n/u, '')}`;
     }
     if (n.kind === 'sequence' && !n.error) {
       const taken = new Set(blockElements(n).map(([id]) => id));

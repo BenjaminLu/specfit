@@ -6,6 +6,7 @@
 // else, or an element id used twice, sets `error` on its line.
 
 import type { BlockError, SeqActor, SeqBlock, SeqItem } from '../model.ts';
+import { isSafeId } from './safe-id.ts';
 
 type SeqFields = Pick<SeqBlock, 'actors' | 'items' | 'error' | 'fromCode' | 'fromPaths'>;
 
@@ -69,7 +70,8 @@ export function scanSeq(raw: string): { fields: SeqFields; idless: Idless[] } {
       if (!tagged) continue;
       const tag = tagged[1]!;
       const rest = tagged[2]!.trim();
-      if (tag === 'id') pending = { ...pending, id: rest, idLine: i + 1 };
+      // An id that is not a safe one is taken as missing.
+      if (tag === 'id') pending = isSafeId(rest) ? { ...pending, id: rest, idLine: i + 1 } : pending;
       else if (tag === 'from') pending.from = rest;
       else {
         const m = /^([A-Za-z]+)\s+(\S+)$/.exec(rest);

@@ -56,6 +56,7 @@ import { budgetLeft, FILES_BUDGET, FILES_SENTENCE, leftNames, taskFiles } from '
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
 import { FENCE_RE, isSafeId, parseDoc, serializeDoc } from './parse/doc.ts';
+import { ID_LINE, safeIdFrom } from './parse/safe-id.ts';
 import { liveHolder, SERVER_LOCK, takeRoundLock } from './round-lock.ts';
 import { DesignStore, recordWrite } from './store.ts';
 
@@ -256,22 +257,15 @@ export function seenOf(version: number | null | undefined, asIs: { name: string;
   return { seen: { version, ...(asIs ? { design: asIs.version, name: asIs.name } : {}) } };
 }
 
-/** An `@id` line with an id that is not a safe id (see isSafeId). */
-const unsafeIdLine = (line: string) => {
-  const m = /^<!-- @id (\S+) -->[ \t]*$/u.exec(line);
-  return !!m && !isSafeId(m[1]!);
-};
-
 /**
  * design.md from a page exported from Specfit, made safe to write as it is: whoever made the page may
  * have planted more than the export holds. Markers are made inert (an export carries none), a block id
- * that is not a safe id gets one, an `@id` line with an unsafe id is dropped (the paragraph gets a new
- * id), and the text is held to the working-copy cap like a converted document.
+ * that is not a safe id gets one, so does an `@id` line with an unsafe id (in place), and the text is held to the working-copy cap like a converted document.
  */
 export function asIsMarkdown(filename: string, given: string): string {
   // The lines, which of them open a fence (with the id it names, if any), and which are inside one.
   const lines = inertMarkers(given).split(/(?<=\n)/);
-  const opens = new Map<number, string | undefined>();
+  const opens = new Map<number, { id: string; at: number } | undefined>();
   const fenced = new Set<number>();
   let mark: string | null = null;
   lines.forEach((line, i) => {
@@ -284,26 +278,31 @@ export function asIsMarkdown(filename: string, given: string): string {
     const open = FENCE_RE.exec(b);
     if (!open) return;
     mark = open[1]!;
-    opens.set(i, /(?:^|\s)id=(\S+)/.exec(open[2]!)?.[1]);
+    // The id and where it sits in the line, so a rename touches that token and nothing else.
+    const m = /(^|\s)id=(\S+)/.exec(open[2]!);
+    opens.set(i, m ? { id: m[2]!, at: line.indexOf(open[2]!) + m.index + m[1]!.length + 3 } : undefined);
   });
-  const taken = new Set([...opens.values()].filter((id): id is string => !!id && isSafeId(id)));
+  const taken = new Set([...opens.values()].flatMap(o => (o && isSafeId(o.id) ? [o.id] : [])));
+  for (const [i, line] of lines.entries()) {
+    const m = !fenced.has(i) && !opens.has(i) ? ID_LINE.exec(line.replace(/\r?\n$/, '')) : null;
+    if (m && isSafeId(m[1]!)) taken.add(m[1]!);
+  }
+  const rename = (id: string, fallback: string) => {
+    const base = safeIdFrom(id, fallback);
+    let safe = base;
+    for (let n = 2; taken.has(safe); n++) safe = `${base}-${n}`;
+    taken.add(safe);
+    return safe;
+  };
   const out: string[] = [];
   lines.forEach((line, i) => {
-    const id = opens.get(i);
-    if (id && !isSafeId(id)) {
-      // NFC first, so a decomposed letter stays a letter; an invisible character, like anything else, becomes -.
-      const base =
-        id
-          .normalize('NFC')
-          .replace(/\p{Default_Ignorable_Code_Point}|[^\p{L}\p{N}\p{M}_.:-]/gu, '-')
-          .replace(/-{2,}/g, '-')
-          .replace(/^-+|-+$/g, '') || 'block';
-      let safe = base;
-      for (let n = 2; taken.has(safe); n++) safe = `${base}-${n}`;
-      taken.add(safe);
-      out.push(line.replace(`id=${id}`, `id=${safe}`));
-    } else if (!fenced.has(i) && !opens.has(i) && unsafeIdLine(line.replace(/\r?\n$/, ''))) {
-      // An @id line whose id is not a safe one: dropped, and the paragraph gets a new id.
+    const open = opens.get(i);
+    const idLine = !fenced.has(i) && !opens.has(i) ? ID_LINE.exec(line.replace(/\r?\n$/, '')) : null;
+    if (open && !isSafeId(open.id)) {
+      out.push(line.slice(0, open.at) + rename(open.id, 'block') + line.slice(open.at + open.id.length));
+    } else if (idLine && !isSafeId(idLine[1]!)) {
+      // An @id line with an unsafe id is renamed in place, as a block id is.
+      out.push(line.replace(idLine[1]!, rename(idLine[1]!, 'p')));
     } else out.push(line);
   });
   const md = out.join('');
