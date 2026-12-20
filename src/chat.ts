@@ -322,7 +322,8 @@ const flaggedOf = (start: Snapshot) =>
 export function linksIn(reply: string, doc: DesignDoc): string[] {
   const known = targetsOf(doc);
   const out = new Set<string>();
-  for (const m of reply.matchAll(/(?<![\w-])(?:prose|flow|sequence|erd|openapi|scenario):[\w-]+#[\w.@:>-]+/g)) {
+  // Ids may be letters and digits of any script (see SAFE_ID).
+  for (const m of reply.matchAll(/(?<![\p{L}\p{N}\p{M}_-])(?:prose|flow|sequence|erd|openapi|scenario):[\p{L}\p{N}\p{M}_.:-]+#[\p{L}\p{N}\p{M}_.@:>-]+/gu)) {
     let t = m[0];
     while (!known.has(t) && /[.:@>-]$/.test(t)) t = t.slice(0, -1);
     if (known.has(t)) out.add(t);

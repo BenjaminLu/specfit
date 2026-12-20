@@ -7,7 +7,8 @@ import { esc } from './util.ts';
 
 /** Words with code, links and bold. */
 function inline(text: string, known: Set<string>): string {
-  const re = /`([^`\n]+)`|(?<![\w-])((?:prose|flow|sequence|erd|openapi|scenario):[\w-]+#[\w.@:>-]+)/g;
+  // A target's ids may be letters and digits of any script (see SAFE_ID).
+  const re = /`([^`\n]+)`|(?<![\p{L}\p{N}\p{M}_-])((?:prose|flow|sequence|erd|openapi|scenario):[\p{L}\p{N}\p{M}_.:-]+#[\p{L}\p{N}\p{M}_.@:>-]+)/gu;
   const quote = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const link = (t: string, label: string) => `<button class="tlink" data-jump="${esc(t)}" title="${esc(fullLabel(t))}">${esc(label)}</button>`;
   // Finished pieces wait behind a mark, so bold is looked for around them and never inside.
@@ -45,7 +46,7 @@ function inline(text: string, known: Set<string>): string {
     } else {
       // `POST /bookings`(`openapi:api#postBookings`), also with the first in bold: a code span that is the label of the target right after it.
       const bold = before.endsWith('**') && text.startsWith('**', end);
-      const next = code !== undefined ? /^\s*[（(]\s*(`?)((?:prose|flow|sequence|erd|openapi|scenario):[\w-]+#[\w.@:>-]+)\1\s*[)）]/.exec(text.slice(bold ? end + 2 : end)) : null;
+      const next = code !== undefined ? /^\s*[（(]\s*(`?)((?:prose|flow|sequence|erd|openapi|scenario):[\p{L}\p{N}\p{M}_.:-]+#[\p{L}\p{N}\p{M}_.@:>-]+)\1\s*[)）]/u.exec(text.slice(bold ? end + 2 : end)) : null;
       const n = next?.[2];
       if (n && known.has(n) && (REG.get(n)?.label ?? n) === code) {
         out += esc(bold ? before.slice(0, -2) : before) + put(link(n, code));
