@@ -7,6 +7,7 @@
 // Until `confirm` adds comments, nothing here writes design.md, and the round lock is
 // neither taken nor looked at: a discussion goes on while comments are applied.
 
+import { capText } from '../text-cap.ts';
 import { cliName, defaultConfig, replyLang, sentLang, skillText, type AgentConfig, type Lang } from '../agent.ts';
 import { checkDoc } from '../check.ts';
 import { HttpError } from '../http.ts';
@@ -98,7 +99,7 @@ export function discussController(o: {
 
   const writable = () => !closed && o.intact();
   const state = (): DiscussState => {
-    const text = installing ? installing.line : running ? [...running.notes, ...running.text].join('\n\n') : '';
+    const text = installing ? installing.line : running ? capText([...running.notes, ...running.text].join('\n\n')) : '';
     return { state: agent.state(), discussion: currentDiscussion(o.dir), busy: !!turn || !!installing, ...(text ? { live: text } : {}), ...(error ? { error } : {}) };
   };
   const announce = () => {

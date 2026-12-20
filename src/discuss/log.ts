@@ -7,6 +7,7 @@
 // check decides what `append` may write, so what is on disk always folds the same way
 // it did when it was written.
 
+import { capText } from '../text-cap.ts';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWrite } from '../store.ts';
@@ -131,7 +132,9 @@ function cleanEvent(v: unknown): Event | null {
     case 'say': {
       if ((v.role !== 'agent' && v.role !== 'captain') || !isStr(v.text)) return null;
       if (v.question !== undefined && !isStr(v.question)) return null;
-      return v.question === undefined ? { t: 'say', role: v.role, text: v.text } : { t: 'say', role: v.role, text: v.text, question: v.question };
+      // Cut on append and on read (the file may have been written by another hand).
+      const text = capText(v.text);
+      return v.question === undefined ? { t: 'say', role: v.role, text } : { t: 'say', role: v.role, text, question: v.question };
     }
     case 'reopen':
       return idOf(v.id) ? { t: 'reopen', id: v.id } : null;

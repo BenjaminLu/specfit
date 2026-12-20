@@ -1,8 +1,12 @@
 // Round 4: targets in an agent's reply are found by their ASCII kind prefix and the longest known target
 // that starts there, so a target glued to Chinese text still links, and no reply text, however long or
 // odd, takes more than a moment (the reply is the agent's, and not to be trusted).
-import { describe, expect, test } from 'bun:test';
-import { linksIn, MAX_REPLY_CHARS, replyText } from '../src/chat.ts';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { appendChat, linksIn, MAX_REPLY_CHARS, readChat, replyText } from '../src/chat.ts';
+import { append, readDiscussion, startDiscussion } from '../src/discuss/log.ts';
 import { parseDoc } from '../src/parse/doc.ts';
 import { replyHTML } from '../ui/reply.ts';
 
@@ -114,5 +118,42 @@ describe('Round 5: replyHTML stays quick on big replies and big designs', () => 
     expect(replyHTML('a **b c** d', [])).toBe('<p>a <b>b c</b> d</p>');
     expect(replyHTML('**x** and **y**', [])).toBe('<p><b>x</b> and <b>y</b></p>');
     expect(replyHTML('2 ** 3 is not bold **', [])).not.toContain('<b>');
+  });
+});
+
+describe('Round 5: the 64 KB cap holds for every agent text kept, written or read', () => {
+  const big = 'a'.repeat(MAX_REPLY_CHARS + 5000);
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'specfit-cap-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test('a chat line is cut when written, and its links held to 500', () => {
+    appendChat(dir, 'c1', { role: 'agent', text: big, links: Array.from({ length: 900 }, (_, i) => `flow:a#n${i}`), at: '2026-01-01T00:00:00Z' });
+    const [l] = readChat(dir, 'c1');
+    expect(l!.text.endsWith('…(cut)')).toBe(true);
+    expect(l!.text.length).toBeLessThan(MAX_REPLY_CHARS + 20);
+    expect(l!.links!.length).toBe(500);
+  });
+
+  test('a chat line written by another hand is cut when read', () => {
+    mkdirSync(join(dir, '.chat'), { recursive: true });
+    const f = join(dir, '.chat', 'c2.jsonl');
+    writeFileSync(f, `${JSON.stringify({ role: 'agent', text: big, links: Array.from({ length: 900 }, (_, i) => `flow:a#n${i}`), at: '2026-01-01T00:00:00Z' })}\n`);
+    const [l] = readChat(dir, 'c2');
+    expect(l!.text.endsWith('…(cut)')).toBe(true);
+    expect(l!.links!.length).toBe(500);
+  });
+
+  test('a discussion say is cut when appended and when read; the appendix talk too', () => {
+    const d = startDiscussion(dir, null);
+    append(dir, d.id, { t: 'say', role: 'agent', text: big });
+    const said = readDiscussion(dir, d.id)!.said;
+    expect(said.at(-1)!.text.endsWith('…(cut)')).toBe(true);
+    // Written by another hand: the file holds the whole text, the reader still cuts it.
+    const f = join(dir, '.discuss', `${d.id}.jsonl`);
+    writeFileSync(f, `${readFileSync(f, 'utf8')}${JSON.stringify({ t: 'say', role: 'agent', text: big })}\n`);
+    expect(readDiscussion(dir, d.id)!.said.at(-1)!.text.length).toBeLessThan(MAX_REPLY_CHARS + 20);
   });
 });

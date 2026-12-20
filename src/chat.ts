@@ -24,6 +24,7 @@ import { diffDocs } from './diff.ts';
 import { FILES_BUDGET, FILES_DIR, FILES_SENTENCE, leftNames, taskFiles } from './files.ts';
 import { targetsOf } from './ids.ts';
 import { targetsIn } from './reply-targets.ts';
+import { capText, MAX_LINKS } from './text-cap.ts';
 import type { DesignDoc } from './model.ts';
 import { atomicWrite, type DesignStore } from './store.ts';
 
@@ -139,14 +140,15 @@ function cleanLine(v: unknown): ChatLine | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const j = v as Record<string, unknown>;
   if ((j.role !== 'user' && j.role !== 'agent') || !isStr(j.text) || !isStr(j.at)) return null;
-  const l: ChatLine = { role: j.role, text: j.text, at: j.at };
+  // Cut as when it was written: the file may have been written by another hand.
+  const l: ChatLine = { role: j.role, text: capText(j.text), at: j.at };
   if (j.kind === 'apply') l.kind = 'apply';
   for (const k of ['target', 'view', 'model', 'agent'] as const) if (isStr(j[k])) l[k] = j[k];
   if (j.version === null || (typeof j.version === 'number' && Number.isInteger(j.version))) l.version = j.version;
   if (typeof j.asked === 'number' && Number.isInteger(j.asked)) l.asked = j.asked;
   for (const k of ['steps', 'links', 'ids'] as const) {
     const a = strs(j[k]);
-    if (a) l[k] = a;
+    if (a) l[k] = k === 'links' ? a.slice(0, MAX_LINKS) : a;
   }
   if (Array.isArray(j.changes)) {
     l.changes = j.changes.flatMap(c => {
@@ -209,7 +211,8 @@ export function appendChat(dir: string, conversation: string, line: ChatLine): v
   mkdirSync(join(dir, CHAT_DIR), { recursive: true });
   const f = chatFile(dir, conversation);
   const before = existsSync(f) ? readFileSync(f, 'utf8') : '';
-  atomicWrite(f, `${before}${before && !before.endsWith('\n') ? '\n' : ''}${JSON.stringify(line)}\n`);
+  const kept: ChatLine = { ...line, text: capText(line.text), ...(line.links ? { links: line.links.slice(0, MAX_LINKS) } : {}) };
+  atomicWrite(f, `${before}${before && !before.endsWith('\n') ? '\n' : ''}${JSON.stringify(kept)}\n`);
 }
 
 /** The log as turns: a captain's line and the replies after it. */
@@ -322,8 +325,7 @@ const flaggedOf = (start: Snapshot) =>
 /** The target strings in `reply` that resolve in `doc`, in the order they first appear. */
 export const linksIn = (reply: string, doc: DesignDoc): string[] => targetsIn(reply, targetsOf(doc).keys());
 
-/** The longest reply kept: past it the reply is cut, and says so. */
-export const MAX_REPLY_CHARS = 64 * 1024;
+export { MAX_REPLY_CHARS } from './text-cap.ts';
 
 /** The reply without its `collateral:` lines. */
 export const replyText = (s: string) => {
@@ -332,7 +334,7 @@ export const replyText = (s: string) => {
     .filter(l => !/^\s*(?:[-*]\s*)?`?collateral:/i.test(l))
     .join('\n')
     .trim();
-  return t.length > MAX_REPLY_CHARS ? `${t.slice(0, MAX_REPLY_CHARS)}…(cut)` : t;
+  return capText(t);
 };
 
 const blockOf = (t: string) => (t.includes('#') ? t.slice(0, t.indexOf('#')) : t);
