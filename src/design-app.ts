@@ -201,7 +201,7 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 // DesignDoc carries Sets (fromCode) and the diff is a Map; JSON has neither.
 const toJson = (_: string, v: unknown) => (v instanceof Set ? [...v] : v instanceof Map ? Object.fromEntries(v) : v);
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body, toJson), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  new Response(JSON.stringify(body, toJson), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff' } });
 export const fail = (status: number, error: string, code?: string) => json(code ? { error, code } : { error }, status);
 
 const body = jsonObject;

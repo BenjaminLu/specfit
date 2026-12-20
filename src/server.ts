@@ -3,7 +3,7 @@
 //
 // Local only: it binds 127.0.0.1, answers only requests addressed to the loopback host
 // (so a DNS-rebinding page cannot read it), and every write must come from the server's
-// own origin. A request from another site (Sec-Fetch-Site) may only open the home page or a
+// own origin. A request from another site or port (Sec-Fetch-Site) may only open the home page or a
 // design page as a top-level visit. These checks come before any routing, so they cover every route.
 //
 // A design is opened (src/design-app.ts) on the first request for it and stays open
@@ -68,7 +68,7 @@ function designName(segment: string): string | null {
 }
 
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff' } });
 
 type Handler = (req: Request, srv: BunServer<undefined>) => Response | Promise<Response>;
 
@@ -307,14 +307,16 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     }
     const { pathname, search } = new URL(req.url);
     // A page on another site may link to the home page or a design page, and nothing else: it can read
-    // nothing (no CORS), but a GET it makes still runs here. Browsers that send no Sec-Fetch-Site pass.
-    if (req.headers.get('sec-fetch-site') === 'cross-site' && !(req.headers.get('sec-fetch-mode') === 'navigate' && req.headers.get('sec-fetch-dest') === 'document' && /^\/(?:d\/[^/]+\/?)?$/.test(pathname))) {
+    // nothing (no CORS), but a GET it makes still runs here. Same-site counts as another site: any other
+    // port of this machine is same-site. Browsers that send no Sec-Fetch-Site pass.
+    const site = req.headers.get('sec-fetch-site');
+    if ((site === 'cross-site' || site === 'same-site') && !(req.headers.get('sec-fetch-mode') === 'navigate' && req.headers.get('sec-fetch-dest') === 'document' && /^\/(?:d\/[^/]+\/?)?$/.test(pathname))) {
       return fail(403, 'requests from another site may only open a Specfit page');
     }
     for (const [re, methods] of routes) {
       if (!re.test(pathname)) continue;
       const h = methods[req.method];
-      if (!h) return new Response(JSON.stringify({ error: 'method not allowed' }), { status: 405, headers: { allow: Object.keys(methods).join(', '), 'content-type': 'application/json' } });
+      if (!h) return new Response(JSON.stringify({ error: 'method not allowed' }), { status: 405, headers: { allow: Object.keys(methods).join(', '), 'content-type': 'application/json', 'x-content-type-options': 'nosniff' } });
       try {
         return await h(req, srv);
       } catch (e) {

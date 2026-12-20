@@ -312,6 +312,24 @@ describe('server', () => {
     expect((await fetch(at('/'), { headers: { 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' } })).status).toBe(200);
   });
 
+  test('L2 a same-site GET (another port of this machine) is refused as a cross-site one is, but for a top-level visit', async () => {
+    start();
+    const home = new URL(server!.url).origin;
+    const from = (url: string, mode = 'cors', dest = 'empty') =>
+      fetch(url, { headers: { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': mode, 'sec-fetch-dest': dest }, redirect: 'manual' });
+    expect((await from(at('/api/doc'))).status).toBe(403);
+    expect((await from(`${home}/api/designs`)).status).toBe(403);
+    expect((await from(`${home}/`, 'navigate', 'document')).status).toBe(200);
+    expect((await from(`${home}/d/coffee/`, 'navigate', 'document')).status).toBe(200);
+  });
+
+  test('L3 a JSON answer says nosniff, a refusal too', async () => {
+    start();
+    expect((await fetch(at('/api/doc'))).headers.get('x-content-type-options')).toBe('nosniff');
+    expect((await fetch(`${new URL(server!.url).origin}/api/designs`)).headers.get('x-content-type-options')).toBe('nosniff');
+    expect((await fetch(at('/api/nope'))).headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
   test('GET / serves the page', async () => {
     start();
     const r = await fetch(at('/'));
