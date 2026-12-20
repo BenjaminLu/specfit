@@ -104,9 +104,10 @@ for (const lang of ['en', 'zh-TW'] as const) {
         // The pill settles once its observer has fitted it: wait for that, under load too.
         await expect
           .poll(async () => {
-            const title = (await page.locator('#docTitle').boundingBox())!;
-            const status = (await page.locator('#statBtn').boundingBox())!;
-            return title.x + title.width - status.x;
+            // The status is drawn again as the page settles: a moment with no pill reads as not yet.
+            const title = await page.locator('#docTitle').boundingBox();
+            const status = await page.locator('#statBtn').boundingBox();
+            return title && status ? title.x + title.width - status.x : Infinity;
           }, { message: `${width}` })
           .toBeLessThanOrEqual(0.5);
         const room = await page.locator('#docTitle').evaluate(el => {
