@@ -1212,11 +1212,12 @@ function listen(): void {
     es = null;
   };
   // A browser allows six connections per address, for all designs together, so a hidden page gives its
-  // own back. Not during a round: only the stream says how an import failed, or what was touched outside the design.
+  // own back. Not during a round (the design written from a PRD is one): only the stream says how an import
+  // failed, or what was touched outside the design.
   const sync = () => {
     if (!document.hidden) {
       if (!es) connect();
-    } else if (!(S.round || S.chat || S.imp || (S.info.queue.items.length && !S.info.queue.held))) drop();
+    } else if (!(S.round || S.chat || S.imp || S.data?.prd?.stage === 'generating' || (S.info.queue.items.length && !S.info.queue.held))) drop();
   };
   sync();
   document.addEventListener('visibilitychange', sync);

@@ -105,3 +105,20 @@ test('when the request for the pieces is refused, the card stops reading, says w
   await expect(page.locator('#scopeCard .sc-piece')).toHaveCount(3);
   await expect(page.locator('.sc-err')).toHaveCount(0);
 });
+
+test('R8 while the design is written the page keeps its event stream, hidden or not, and hears the end', async ({ page, app }) => {
+  useFake(app, 'prd', { FAKE_WAIT: '1500' });
+  await page.goto(app.url);
+  await dropPrd(page);
+  const card = page.locator('#scopeCard');
+  await card.locator('[data-piece=booking-api]').check();
+  await page.locator('#scGo').click();
+  await expect(page.locator('#docSub')).toHaveText('PRD · 正在產生 design');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  // The end is heard while hidden: the stream was kept until then (it is given back after the round, as for any round).
+  await expect(page.locator('#docSub')).toHaveText(/^v\d+ · 從 PRD 產生$/, { timeout: 20_000 });
+  expect(app.errors).toEqual([]);
+});
