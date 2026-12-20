@@ -679,3 +679,28 @@ test('the buttons do not show on a phone', async ({ page, app }) => {
   await expect(page.locator('.side-acts')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test('in the whole window Export still opens in view, toasts can show, and Esc closes the dialog before it leaves', async ({ page, app }) => {
+  await open(page, app, 'flow');
+  await page.locator('.side-acts [data-side="whole"]').click();
+  await expect(page.locator('.stage')).toBeHidden();
+  const shown = (s: string) => page.locator(s).evaluate(e => getComputedStyle(e).display !== 'none');
+  expect(await shown('#toasts')).toBe(true);
+  expect(await shown('#modalRoot')).toBe(true);
+  await page.locator('#btnExport').click();
+  await expect(page.locator('#scrim')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#scrim')).toHaveCount(0);
+  await expect(page.locator('#app')).toHaveClass(/sidemax/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#app')).not.toHaveClass(/sidemax/);
+  expect(app.errors).toEqual([]);
+});
+
+test('where the panel has no room to widen, Widen goes and Whole window stays', async ({ page, app }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await open(page, app, 'flow');
+  await expect(page.locator('#app')).toHaveClass(/side-fixed/);
+  await expect(page.locator('.side-acts [data-side="wide"]')).toBeHidden();
+  await expect(page.locator('.side-acts [data-side="whole"]')).toBeVisible();
+});
