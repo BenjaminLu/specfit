@@ -179,14 +179,14 @@ export function readChat(dir: string, conversation: string): ChatLine[] {
 }
 
 /** What Specfit writes for itself, or for this machine, in a design's folder; see ignoreChatLogs. */
-export const SPECFIT_IGNORES = ['*/.chat/', '*/.round.lock', '*/.apply/', '*/.server.lock', '*/.*.lock.*', '*/.local.json', '*/.discuss/', '*/files/'] as const;
+export const SPECFIT_IGNORES = ['*/.chat/', '*/.round.lock', '*/.apply/', '*/.server.lock', '*/.*.lock.*', '*/.local.json', '*/.discuss/', '*/files/', '*/.trash/'] as const;
 
 /**
  * Keeps what Specfit writes for itself out of git, when the designs folder is in a git work
  * tree: its `.gitignore` gets the chat logs (`*\/.chat/`), the round's working dir
  * (`*\/.apply/`, which a forced kill can leave), the round and server locks and their temp
  * files (`*\/.*.lock.*`), the link to a repo on this machine (`*\/.local.json`,
- * src/link.ts) the discussions (`*\/.discuss/`, src/discuss/log.ts) and the design's own files (`*\/files/`, src/files.ts), each line added when the file lacks it. The repo's own .gitignore is never
+ * src/link.ts) the discussions (`*\/.discuss/`, src/discuss/log.ts) the design's own files (`*\/files/`, src/files.ts) and what a round moved aside (`*\/.trash/`, src/agent.ts), each line added when the file lacks it. The repo's own .gitignore is never
  * touched, and a plain folder gets none.
  */
 export function ignoreChatLogs(home: string): void {

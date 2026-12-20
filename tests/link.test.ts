@@ -126,6 +126,10 @@ describe('.local.json', () => {
     const d = design('coffee');
     addLink(d, { repo, branch: 'main' });
     expect(git(root, 'check-ignore', '-q', join(d, LOCAL_FILE)).status).toBe(0);
+    // N5: what a round moves to the design's trash stays out of git too.
+    mkdirSync(join(d, '.trash', 'round-1'), { recursive: true });
+    writeFileSync(join(d, '.trash', 'round-1', 'stray.txt'), 'x');
+    expect(git(root, 'check-ignore', '-q', join(d, '.trash', 'round-1', 'stray.txt')).status).toBe(0);
   });
 });
 

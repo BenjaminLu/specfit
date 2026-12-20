@@ -200,7 +200,7 @@ Specfit writes only in your designs folder: `~/Specfit`, `$SPECFIT_HOME`, or wit
 | `<home>/<name>/.round.lock` | Held while a round runs | ignored |
 | `<home>/<name>/.server.lock` | Held while Specfit has the design open, with its address | ignored |
 | `<home>/<name>/.apply/` | The agent's working folder during a round: removed when the round ends; may survive a forced kill | ignored |
-| `<home>/.gitignore` | Only when `<home>` is inside a git work tree: written when a design is opened, with `*/.chat/`, `*/.round.lock`, `*/.apply/`, `*/.server.lock`, `*/.*.lock.*`, `*/.local.json`, `*/.discuss/` and `*/files/` | yes |
+| `<home>/.gitignore` | Only when `<home>` is inside a git work tree: written when a design is opened, with `*/.chat/`, `*/.round.lock`, `*/.apply/`, `*/.server.lock`, `*/.*.lock.*`, `*/.local.json`, `*/.discuss/`, `*/files/` and `*/.trash/` | yes |
 | `~/Specfit/.specfit/sdk/` (or under `$SPECFIT_HOME`) | The Claude Agent SDK, once you let Discuss install it | ignored |
 
 The language and theme you pick on the page are kept in your browser (`sf-lang`, `sf-theme`), not in a file.
