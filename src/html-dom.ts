@@ -97,12 +97,12 @@ interface Parser {
   ActiveFormattingElements: new () => Styles;
 }
 // The parser turndown itself depends on, found from where turndown is.
-const HTMLParser = createRequire(createRequire(import.meta.url).resolve('turndown'))('@mixmark-io/domino/lib/HTMLParser') as Parser;
+export const HTMLParser = createRequire(createRequire(import.meta.url).resolve('turndown'))('@mixmark-io/domino/lib/HTMLParser') as Parser;
 
 /** The parse that is running (one at a time: nothing in it waits). */
 let now = fresh();
 function fresh() {
-  return { styles: null as Styles | null, reopened: 0, over: false, templates: [] as Open[] };
+  return { stack: null as Stack | null, styles: null as Styles | null, reopened: 0, over: false, templates: [] as Open[] };
 }
 
 const keep = (e: Open) => {
@@ -111,6 +111,10 @@ const keep = (e: Open) => {
 };
 
 class BoundedStack extends HTMLParser.ElementStack {
+  constructor() {
+    super();
+    now.stack = this;
+  }
   /** One by one: setting a long array's length copies it, at each closing tag of a deep page. */
   override truncate(length: number): void {
     while (this.elements.length > length) this.pop();
@@ -156,20 +160,24 @@ class BoundedStyles extends HTMLParser.ActiveFormattingElements {
 }
 
 /** A parser with the two lists above: it makes its own as it is made, from what the module holds then. */
-function boundedParser(): InstanceType<Parser> {
-  const { ElementStack, ActiveFormattingElements } = HTMLParser;
-  HTMLParser.ElementStack = BoundedStack;
-  HTMLParser.ActiveFormattingElements = BoundedStyles;
+export function boundedParser(from: Parser = HTMLParser): InstanceType<Parser> {
+  const { ElementStack, ActiveFormattingElements } = from;
+  now = fresh();
+  from.ElementStack = BoundedStack;
+  from.ActiveFormattingElements = BoundedStyles;
   try {
-    return new HTMLParser();
+    const parser = new from();
+    // A version that makes its own would parse without a limit, and nothing would show it.
+    const missed = [!now.stack && 'list of open elements', !now.styles && 'list of styles'].filter(Boolean);
+    if (missed.length) throw new Error(`The HTML parser (@mixmark-io/domino) did not take the bounded ${missed.join(' and ')}: src/html-dom.ts does not fit its version`);
+    return parser;
   } finally {
-    HTMLParser.ElementStack = ElementStack;
-    HTMLParser.ActiveFormattingElements = ActiveFormattingElements;
+    from.ElementStack = ElementStack;
+    from.ActiveFormattingElements = ActiveFormattingElements;
   }
 }
 
 function parse(html: string): HtmlNode {
-  now = fresh();
   const parser = boundedParser();
   parser.parse(`<x-turndown id="turndown-root">${html}</x-turndown>`, true);
   // What is in a template open past MAX_OPEN goes in the tree; the inner ones first.

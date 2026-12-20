@@ -2,7 +2,7 @@
 // gives what turndown gives, on seeded random HTML of the tags, blanks and marks that matter to it.
 import { describe, expect, test } from 'bun:test';
 import TurndownService from 'turndown';
-import { convert } from '../src/html-dom.ts';
+import { boundedParser, convert, HTMLParser } from '../src/html-dom.ts';
 
 const tags = ['p', 'div', 'span', 'b', 'i', 'em', 'strong', 'code', 'ul', 'ol', 'li', 'blockquote', 'h2', 'a href="https://x.test/a"', 'a href=""', 'table', 'tr', 'td', 'br', 'img src="a.png" alt="x"', 'hr', 'svg', 'u', 'ol start="3"', 'input', 'sup', 'dl', 'dt'];
 const words = ['a', 'b c', ' ', '  ', '\n', '\u00a0', '&nbsp;', ' x', 'y ', '*', '`', '``', '1. ', '- ', '<!-- c -->', '&lt;', '字', '\t', '\\', '#', '\r\n', '_', '\u2003', '[', ']', '+ ', '<pre><code>  a\n\n b </code></pre>'];
@@ -124,4 +124,28 @@ describe('a page deeper than any real one keeps all its text', () => {
     }
     expect(lost).toEqual([]);
   }, 120_000);
+});
+
+test('a parser that does not take the bounded lists is an error, not a parser without limits', () => {
+  // As a later version of the library may do: its own classes by name, whatever the module holds.
+  const { ElementStack, ActiveFormattingElements } = HTMLParser;
+  const made = (stack: boolean, styles: boolean) => {
+    class Own {
+      static ElementStack = ElementStack;
+      static ActiveFormattingElements = ActiveFormattingElements;
+      stack = new (stack ? Own.ElementStack : ElementStack)();
+      styles = new (styles ? Own.ActiveFormattingElements : ActiveFormattingElements)();
+      parse() {}
+      document() {
+        return { getElementById: () => null };
+      }
+    }
+    return () => boundedParser(Own);
+  };
+  expect(made(true, true)).not.toThrow();
+  expect(made(false, true)).toThrow(/list of open elements/);
+  expect(made(true, false)).toThrow(/list of styles/);
+  expect(made(false, false)).toThrow(/@mixmark-io\/domino/);
+  // The module is left as it was.
+  expect(HTMLParser.ElementStack).toBe(ElementStack);
 });
