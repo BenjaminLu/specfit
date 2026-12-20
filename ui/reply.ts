@@ -7,11 +7,10 @@ import { esc } from './util.ts';
 import { MAX_TARGET, TARGET_START, targetFinder } from '../src/reply-targets.ts';
 
 /** Words with code, links and bold. */
-function inline(text: string, known: Set<string>): string {
+function inline(text: string, known: Set<string>, find: ReturnType<typeof targetFinder>): string {
   // A code span, or where a target may start (see reply-targets.ts): the longest known target there is
   // the link, and a start with none is plain text.
   const re = new RegExp(`\`([^\`\n]+)\`|${TARGET_START.source}`, 'g');
-  const find = targetFinder(known);
   const quote = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const link = (t: string, label: string) => `<button class="tlink" data-jump="${esc(t)}" title="${esc(fullLabel(t))}">${esc(label)}</button>`;
   // Finished pieces wait behind a mark, so bold is looked for around them and never inside.
@@ -55,20 +54,29 @@ function inline(text: string, known: Set<string>): string {
     last = end;
   }
   out += esc(text.slice(last));
-  return out.replace(/(?<![\w*])\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*(?!\*)/g, '<b>$1</b>').replace(/(\d+)/g, (_, i: string) => done[Number(i)]!);
+  // Bold within one line and 400 characters, so an unclosed ** costs little.
+  return out.replace(/(?<![\w*])\*\*(?=[^\s*])([^\n]{1,400}?)(?<=[^\s*])\*\*(?!\*)/g, '<b>$1</b>').replace(/(\d+)/g, (_, i: string) => done[Number(i)]!);
 }
 
 /** `links`: the targets that resolve. */
 export function replyHTML(text: string, links: string[]): string {
   const known = new Set(links);
+  // One finder for the whole reply: building it costs as much as the design has targets.
+  const find = targetFinder(known);
   const lines = text.replace(/[\r]/g, '').split('\n');
+  // For each line, whether the next line with text on it is a list item (looked up once, back to front).
+  const nextIsItem: boolean[] = [];
+  for (let i = lines.length - 1, item = false; i >= 0; i--) {
+    nextIsItem[i] = item;
+    if (lines[i]!.trim()) item = /^\s*[-*]\s+\S/.test(lines[i]!);
+  }
   let out = '';
   let para: string[] = [];
   let items: { sub: boolean; text: string }[] = [];
   const flush = () => {
     const p = para.join('\n').replace(/^(?:[ \t]*\n)+|\s+$/g, '');
-    if (p) out += `<p>${inline(p, known)}</p>`;
-    if (items.length) out += `<ul>${items.map(i => `<li${i.sub ? ' class="sub"' : ''}>${inline(i.text, known)}</li>`).join('')}</ul>`;
+    if (p) out += `<p>${inline(p, known, find)}</p>`;
+    if (items.length) out += `<ul>${items.map(i => `<li${i.sub ? ' class="sub"' : ''}>${inline(i.text, known, find)}</li>`).join('')}</ul>`;
     para = [];
     items = [];
   };
@@ -86,7 +94,7 @@ export function replyHTML(text: string, links: string[]): string {
       if (para.length) flush();
       items.push({ sub: li[1]!.length > 1, text: li[2]! });
     } else if (items.length && /^\s+\S/.test(line)) items.at(-1)!.text += `\n${line.trim()}`;
-    else if (items.length && !line.trim() && /^\s*[-*]\s+\S/.test(lines.slice(i).find(l => l.trim()) ?? '')) continue;
+    else if (items.length && !line.trim() && nextIsItem[i]) continue;
     else {
       if (items.length) flush();
       para.push(line);

@@ -88,3 +88,31 @@ describe('Round 5 M1: a known target only where its id ends', () => {
     });
   }
 });
+
+describe('Round 5: replyHTML stays quick on big replies and big designs', () => {
+  test('16,000 list items against 2,000 known targets render in under 300 ms', () => {
+    const known = Array.from({ length: 2000 }, (_, i) => `flow:f${i % 40}#n${i}`);
+    const text = Array.from({ length: 16_000 }, (_, i) => `- item flow:f${i % 40}#n${i % 2000} here`).join('\n');
+    const t0 = performance.now();
+    const html = replyHTML(text, known);
+    expect(performance.now() - t0).toBeLessThan(300);
+    expect((html.match(/<li>/g) ?? []).length).toBe(16_000);
+  });
+  test("64 KB of an unclosed '**a ' renders in under 200 ms", () => {
+    const text = '**a '.repeat(16 * 1024);
+    const t0 = performance.now();
+    replyHTML(text, []);
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+  test('a list with 64 KB of blank lines inside renders in under 200 ms', () => {
+    const text = `- a\n${'\n'.repeat(64 * 1024)}- b`;
+    const t0 = performance.now();
+    replyHTML(text, []);
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+  test('bold still reads as before', () => {
+    expect(replyHTML('a **b c** d', [])).toBe('<p>a <b>b c</b> d</p>');
+    expect(replyHTML('**x** and **y**', [])).toBe('<p><b>x</b> and <b>y</b></p>');
+    expect(replyHTML('2 ** 3 is not bold **', [])).not.toContain('<b>');
+  });
+});
