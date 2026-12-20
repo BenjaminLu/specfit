@@ -1,6 +1,6 @@
 # Files added while importing
 
-Status: approved, 2026-12-20.
+Status: implemented, 2026-12-20.
 
 ## Why
 
