@@ -78,3 +78,91 @@ for (const lang of ['en', 'zh-TW'] as const) {
     }
   });
 }
+
+/** The status pill's items that are shown but cut at its right edge. */
+const cutItems = (page: import('@playwright/test').Page) =>
+  page.locator('#statBtn').evaluate(btn => {
+    const box = btn.getBoundingClientRect();
+    const right = box.right - parseFloat(getComputedStyle(btn).paddingRight) + 0.5;
+    return [...btn.children].filter(c => {
+      const r = c.getBoundingClientRect();
+      return r.width > 0 && r.right > right;
+    }).map(c => c.textContent);
+  });
+
+// Round 3 U2: between 861 and 1100 px the status pill sits beside the title, never over it, and the title
+// keeps about 6 characters.
+for (const lang of ['en', 'zh-TW'] as const) {
+  test.describe(`${lang} narrow header`, () => {
+    test.use({ fixture: 'upstream', lang });
+    for (const width of [861, 960, 1024, 1100]) {
+      test(`at ${width} px the status pill does not cover the title, which shows at least 6 characters`, async ({ page, app }) => {
+        app.write(app.md().replace(/^# .*$/m, '# Pour-over coffee class booking'));
+        await page.setViewportSize({ width, height: 900 });
+        await open(page, app, 'prose');
+        await expect(page.locator('#statBtn')).toBeVisible();
+        const title = (await page.locator('#docTitle').boundingBox())!;
+        const status = (await page.locator('#statBtn').boundingBox())!;
+        expect(title.x + title.width, `${width}`).toBeLessThanOrEqual(status.x + 0.5);
+        const room = await page.locator('#docTitle').evaluate(el => {
+          const c = document.createElement('canvas').getContext('2d')!;
+          c.font = getComputedStyle(el).font;
+          return { has: el.clientWidth, needs: Math.floor(c.measureText((el.textContent ?? '').slice(0, 6)).width) };
+        });
+        expect(room.has, JSON.stringify(room)).toBeGreaterThanOrEqual(room.needs);
+        expect(await cutItems(page)).toEqual([]);
+        expect(app.errors).toEqual([]);
+      });
+    }
+  });
+}
+
+// Round 3: leaving Whole window, the status pill fits its items again (it was measured while hidden).
+test.describe('after Whole window', () => {
+  test.use({ fixture: 'upstream', lang: 'en' });
+  test('the status pill shows whole items only once the header is back', async ({ page, app }) => {
+    await page.setViewportSize({ width: 1300, height: 900 });
+    await open(page, app, 'prose');
+    await page.keyboard.press('f');
+    await expect(page.locator('.top')).toBeHidden();
+    const t = await page.locator('[data-eid]').first().getAttribute('data-eid');
+    expect(await page.evaluate(async t => (await fetch('api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: t, text: 'a comment here' }) })).status, t)).toBeLessThan(300);
+    await expect(page.locator('#statBtn')).toContainText('1 comment');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.top')).toBeVisible();
+    await expect.poll(() => cutItems(page)).toEqual([]);
+    expect(app.errors).toEqual([]);
+  });
+});
+
+// Round 3: the coach strip wraps rather than running its words into each other.
+for (const lang of ['en', 'zh-TW'] as const) {
+  test.describe(`${lang} coach`, () => {
+    test.use({ fixture: 'upstream', lang });
+    for (const width of [861, 960, 1100, 1200]) {
+      for (const kind of ['upstream', 'first'] as const) {
+        test(`at ${width} px the ${kind} coach strip's parts do not overlap`, async ({ page, app }) => {
+          if (kind === 'first') await page.addInitScript(() => localStorage.setItem('sf-hint-upstream', 'off'));
+          await page.setViewportSize({ width, height: 900 });
+          await open(page, app, 'prose');
+          const coach = page.locator('#coach');
+          await expect(coach).toBeVisible();
+          const bad = await coach.evaluate(c => {
+            const box = c.getBoundingClientRect();
+            const parts = [...c.querySelectorAll<HTMLElement>('.lead, .step, button')].map(e => ({ t: e.textContent, r: e.getBoundingClientRect() }));
+            const out: string[] = [];
+            for (const p of parts) if (p.r.right > box.right + 0.5 || p.r.left < box.left - 0.5) out.push(`outside: ${p.t}`);
+            for (let i = 0; i < parts.length; i++)
+              for (let j = i + 1; j < parts.length; j++) {
+                const a = parts[i]!.r, b = parts[j]!.r;
+                if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push(`${parts[i]!.t} × ${parts[j]!.t}`);
+              }
+            return out;
+          });
+          expect(bad).toEqual([]);
+          expect(app.errors).toEqual([]);
+        });
+      }
+    }
+  });
+}

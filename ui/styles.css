@@ -219,6 +219,8 @@ kbd{font:500 10px/1 var(--mono);padding:2px 5px;border-radius:5px;border:1px sol
 .coach .arr{color:var(--muted)}
 .coach .lead{font-weight:600;display:inline-flex;align-items:center;gap:8px}
 .coach .lead:before{content:"";width:12px;height:8px;border-radius:2.5px;background:var(--accent)}
+/* Up to 1200 px its steps do not fit on one line: the strip wraps, and a step wraps inside itself. */
+@media (max-width: 1200px){.coach{flex-wrap:wrap;border-radius:14px}.coach .step{display:inline;white-space:normal}}
 .modebar{background:var(--primary-bg);color:var(--primary-fg);font-weight:450;box-shadow:var(--primary-shadow)}
 .modebar b{font-weight:650}
 .modebar kbd{background:transparent;border-color:currentColor;color:inherit;opacity:.6}
