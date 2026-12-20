@@ -294,6 +294,24 @@ describe('server', () => {
     expect((await send('POST', '/api/import', {}, null)).status).toBe(403);
   });
 
+  test('S3 a cross-site GET is refused, but for a top-level visit to the home page or a design page', async () => {
+    start();
+    const home = new URL(server!.url).origin;
+    const cross = (url: string, mode = 'cors', dest = 'empty') =>
+      fetch(url, { headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': mode, 'sec-fetch-dest': dest }, redirect: 'manual' });
+    expect((await cross(at('/api/doc'))).status).toBe(403);
+    expect((await cross(at('/api/events'))).status).toBe(403);
+    expect((await cross(`${home}/api/designs`)).status).toBe(403);
+    expect((await cross(at('/api/doc'), 'navigate', 'document')).status).toBe(403);
+    expect((await cross(`${home}/`, 'navigate', 'iframe')).status).toBe(403);
+    expect((await cross(`${home}/`, 'navigate', 'document')).status).toBe(200);
+    expect((await cross(`${home}/d/coffee/`, 'navigate', 'document')).status).toBe(200);
+    expect((await cross(`${home}/d/coffee`, 'navigate', 'document')).status).toBe(302);
+    // The page's own requests, and a visit typed in the address bar, go through.
+    expect((await fetch(at('/api/doc'), { headers: { 'sec-fetch-site': 'same-origin' } })).status).toBe(200);
+    expect((await fetch(at('/'), { headers: { 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' } })).status).toBe(200);
+  });
+
   test('GET / serves the page', async () => {
     start();
     const r = await fetch(at('/'));

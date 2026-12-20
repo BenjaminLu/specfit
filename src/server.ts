@@ -3,7 +3,8 @@
 //
 // Local only: it binds 127.0.0.1, answers only requests addressed to the loopback host
 // (so a DNS-rebinding page cannot read it), and every write must come from the server's
-// own origin. Both checks come before any routing, so they cover every route.
+// own origin. A request from another site (Sec-Fetch-Site) may only open the home page or a
+// design page as a top-level visit. These checks come before any routing, so they cover every route.
 //
 // A design is opened (src/design-app.ts) on the first request for it and stays open
 // until the server stops, or a request finds its folder gone or replaced. The name in the
@@ -305,6 +306,11 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
       return fail(403, 'writes must come from the Specfit page');
     }
     const { pathname, search } = new URL(req.url);
+    // A page on another site may link to the home page or a design page, and nothing else: it can read
+    // nothing (no CORS), but a GET it makes still runs here. Browsers that send no Sec-Fetch-Site pass.
+    if (req.headers.get('sec-fetch-site') === 'cross-site' && !(req.headers.get('sec-fetch-mode') === 'navigate' && req.headers.get('sec-fetch-dest') === 'document' && /^\/(?:d\/[^/]+\/?)?$/.test(pathname))) {
+      return fail(403, 'requests from another site may only open a Specfit page');
+    }
     for (const [re, methods] of routes) {
       if (!re.test(pathname)) continue;
       const h = methods[req.method];
