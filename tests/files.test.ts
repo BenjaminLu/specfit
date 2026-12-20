@@ -1,6 +1,6 @@
 // A design's own files (src/files.ts): listing, adding with refusals, moving, removing to the trash, viewing.
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addFiles, fileSize, fileView, listFiles, MAX_FILE_BYTES, moveFile, removePath, taskFiles } from '../src/files.ts';
@@ -171,9 +171,25 @@ test('composed and decomposed accents are one name: the second is refused, not a
   expect(() => moveFile(dir, 'b.md', 'cafe\u0301.md')).toThrow(/exists|differ/);
 });
 
-test('a write that fails is that file refused, the others still go in', () => {
-  addFiles(dir, [item('a.md')]);
-  const r = addFiles(dir, [item('a.md/x.md'), item('ok.md')]);
-  expect(r.added).toEqual(['ok.md']);
-  expect(r.refused.length).toBe(1);
+test('a write that fails is that file refused, the others still go in, and no absolute path is said', () => {
+  addFiles(dir, [item('ro/keep.md')]);
+  chmodSync(join(dir, 'files/ro'), 0o555);
+  try {
+    const r = addFiles(dir, [item('ro/x.md'), item('ok.md')]);
+    expect(r.added).toEqual(['ok.md']);
+    expect(r.refused.length).toBe(1);
+    expect(r.refused[0]!.why).toMatch(/could not be written/);
+    expect(r.refused[0]!.why).not.toContain(home);
+  } finally {
+    chmodSync(join(dir, 'files/ro'), 0o755);
+  }
+});
+
+test('a file where a folder is wanted is a readable refusal, never a raw error or an absolute path', () => {
+  addFiles(dir, [item('a.md'), item('b.md')]);
+  const r = addFiles(dir, [item('a.md/x.md')]);
+  expect(r.refused[0]!.why).toMatch(/a\.md is a file, not a folder/);
+  expect(r.refused[0]!.why).not.toMatch(/\/private|\/var|ENOTDIR/);
+  expect(() => moveFile(dir, 'b.md', 'a.md/x.md')).toThrow(/a\.md is a file, not a folder/);
+  expect(() => fileView(dir, 'a.md/x.md')).toThrow(/no a\.md\/x\.md/);
 });

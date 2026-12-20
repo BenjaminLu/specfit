@@ -208,7 +208,7 @@ test('a file just under 2 MB goes in; a 3 MB request is refused with 413 and a J
   form.append('file', new File(['x'.repeat(3 * 1024 * 1024)], 'huge.txt'));
   const r = await fetch(url('/api/files'), { method: 'POST', headers: { origin: originOf(server!.url) }, body: form });
   expect(r.status).toBe(413);
-    expect(existsSync(join(dir, 'files/huge.txt'))).toBe(false);
+  expect(existsSync(join(dir, 'files/huge.txt'))).toBe(false);
 });
 
 test('raw names the download safely', async () => {
@@ -218,4 +218,16 @@ test('raw names the download safely', async () => {
   const cd = r.headers.get('content-disposition')!;
   expect(cd).toContain('filename="');
   expect(cd).toContain("filename*=UTF-8''it%27s%20%28a%29%20%2Amenu%2A.txt");
+});
+
+test('a file of exactly the limit goes in in one request, and a move onto a file-as-folder is 409', async () => {
+  start();
+  const { MAX_FILE_BYTES } = await import('../src/files.ts');
+  const r = await upload([['limit.bin', 'x'.repeat(MAX_FILE_BYTES)]]);
+  expect(r.status).toBe(201);
+  expect(r.body.added).toEqual(['limit.bin']);
+  await upload([['a.md', 'one'], ['b.md', 'two']]);
+  const mv = await send('PATCH', '/api/files', { from: 'b.md', to: 'a.md/x.md' });
+  expect(mv.status).toBe(409);
+  expect(mv.body.error).toMatch(/a\.md is a file, not a folder/);
 });

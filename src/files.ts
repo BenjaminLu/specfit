@@ -44,7 +44,15 @@ function mustBeValid(p: string): void {
   if (why) throw new FilesError(`${why}: ${JSON.stringify(p)}`, 'path');
 }
 
-const kind = (p: string) => lstatSync(p, { throwIfNoEntry: false });
+/** What is at `p`; nothing when it is missing or a part of it is a file. */
+const kind = (p: string) => {
+  try {
+    return lstatSync(p, { throwIfNoEntry: false });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOTDIR') return undefined;
+    throw e;
+  }
+};
 
 /** A name as the file system compares it: APFS treats composed and decomposed accents, and case, as one. */
 const fold = (s: string) => s.normalize('NFC').toLowerCase();
@@ -153,7 +161,7 @@ export function addFiles(dir: string, items: { path: string; bytes: Uint8Array }
       writeFileSync(to, item.bytes);
       added.push(path);
     } catch (e) {
-      refused.push({ path: item.path, why: `could not be written: ${e instanceof Error ? e.message : String(e)}` });
+      refused.push({ path: item.path, why: `could not be written (${(e as NodeJS.ErrnoException).code ?? 'error'})` });
     }
   }
   return { added, refused };
