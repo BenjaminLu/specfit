@@ -319,7 +319,7 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
       try {
         return await h(req, srv);
       } catch (e) {
-        if (e instanceof HttpError) return fail(e.status, e.message);
+        if (e instanceof HttpError) return fail(e.status, e.message, e.code);
         console.error('specfit:', e);
         return fail(500, e instanceof Error ? e.message : String(e));
       }

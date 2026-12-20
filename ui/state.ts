@@ -60,8 +60,9 @@ export interface DocView {
     repos: { folder: string; branch: string }[];
     /** A check of the followed pages is running; `results` is what it (or the last one) found so far. */
     checking: boolean;
-    /** How many pages the running check covers. */
+    /** How many pages the running check covers, and how many of them it has done. */
     total: number;
+    done: number;
     results: { url: string; state: 'baseline' | 'same' | 'updated' | 'failed'; version?: number; error?: string }[];
   };
   /** The review of a reference's change in progress. */
@@ -337,14 +338,29 @@ export const hooks = {
 };
 
 /** JSON call to this design's server: `path` is relative (`api/doc`) to the page's address, /d/<name>/. Throws the server's error text. */
-export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+/** A refused request: the server's English reason as the message, its status, and its code when it gave one. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const r = await fetch(path, {
     method,
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
   const text = await r.text();
-  const j = text ? (JSON.parse(text) as T & { error?: string }) : ({} as T & { error?: string });
-  if (!r.ok) throw new Error(j.error ?? `${r.status}`);
+  const j = text ? (JSON.parse(text) as T & { error?: string; code?: string }) : ({} as T & { error?: string; code?: string });
+  if (!r.ok) throw new ApiError(j.error ?? `${r.status}`, r.status, j.code);
   return j;
 }
+
+/** What to say for a refusal: `busy` in the page's language when the server said busy, else the server's reason. */
+export const whyRefused = (e: unknown, busy: string) => ((e as { code?: string }).code === 'busy' ? busy : e instanceof Error ? e.message : String(e));

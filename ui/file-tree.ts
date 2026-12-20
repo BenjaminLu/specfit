@@ -8,7 +8,7 @@ import type { Node } from '../src/files.ts';
 import { dropped, MAX_BYTES, reason } from './drop-files.ts';
 import { T, Tf } from './i18n.ts';
 import { edit as editRefs, startReview } from './refs-modal.ts';
-import { api, pageName, S, UI, updated, type DocView } from './state.ts';
+import { api, pageName, S, UI, updated, whyRefused, type DocView } from './state.ts';
 import { $, esc, store, toast } from './util.ts';
 
 type Page = DocView['refs']['pages'][number];
@@ -401,7 +401,7 @@ async function change(method: string, b: Record<string, unknown>, done?: (r: { t
     done?.(r);
   } catch (e) {
     changing--;
-    toast((e as Error).message);
+    toast(whyRefused(e, T('The agent is working; change the files when it is done', 'agent 正在處理，等它結束再改檔案')));
   }
 }
 

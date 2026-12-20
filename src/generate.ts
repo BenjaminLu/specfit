@@ -70,6 +70,8 @@ export async function generateDesign(
   const refs = readRefs(dir);
   const upstream = upstreamFiles(dir, refs);
   for (const [k, v] of upstream.files) files.set(k, v);
+  // The prompt names them by address only; the captain hears it too.
+  for (const u of upstream.unread) opts.onLine?.(`The design reference ${u} has not been read yet: it goes to the agent by address only.`);
   const picked = (prd.pieces ?? []).filter(p => prd.scope!.picked.includes(p.id));
   const scope = [...picked.map(p => `- ${p.title}: ${p.summary}`), ...(prd.scope.note.trim() ? ['', prd.scope.note.trim()] : [])];
   const decisions = opts.decisions ?? [];

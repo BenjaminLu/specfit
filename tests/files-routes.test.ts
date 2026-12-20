@@ -156,8 +156,13 @@ test('while a round runs, files cannot change: 409 and nothing written', async (
   await send('POST', '/api/comments', { target: 'erd:core#bookings', text: 'x' });
   expect((await send('POST', '/api/apply', {})).status).toBe(202);
   expect((await upload([['b.md', 'x']])).status).toBe(409);
-  expect((await send('PATCH', '/api/files', { from: 'a.md', to: 'c.md' })).status).toBe(409);
-  expect((await send('DELETE', '/api/files', { path: 'a.md' })).status).toBe(409);
+  const mv = await send('PATCH', '/api/files', { from: 'a.md', to: 'c.md' });
+  expect(mv.status).toBe(409);
+  // A coded answer: the page says it in its own language.
+  expect(mv.body.code).toBe('busy');
+  const rm = await send('DELETE', '/api/files', { path: 'a.md' });
+  expect(rm.status).toBe(409);
+  expect(rm.body.code).toBe('busy');
   expect(readdirSync(join(dir, 'files'))).toEqual(['a.md']);
 });
 

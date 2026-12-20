@@ -17,6 +17,8 @@
 // failed round leaves no version behind and never overwrites the captain's work.
 
 import { REFS_END, REFS_START } from './refs-markers.ts';
+import { readLinks } from './link.ts';
+import { readRefs, referencesMarkdown, withReferences } from './refs.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -710,7 +712,10 @@ async function alone<T>(store: DesignStore, round: () => Promise<T>): Promise<T 
  * Commits a round's `doc` as one version, with the comments the captain added through Specfit since
  * `start` as they are; stale when anything else in design.md changed. `liveMd` is design.md as it is now.
  */
-function commitRound(store: DesignStore, start: Snapshot, doc: DesignDoc, liveMd: string, note: string, shape: (md: string) => string = md => md): { version: number; final: DesignDoc } | Fail {
+/** The References section as the list is now: a version a round writes carries what a check took in meanwhile. */
+const currentReferences = (dir: string) => (md: string) => withReferences(md, referencesMarkdown(readRefs(dir), readLinks(dir)));
+
+function commitRound(store: DesignStore, start: Snapshot, doc: DesignDoc, liveMd: string, note: string, shape: (md: string) => string = currentReferences(store.dir)): { version: number; final: DesignDoc } | Fail {
   let expectHash = start.hash;
   if (sha(liveMd) !== start.hash) {
     const liveDoc = parseDoc(liveMd);

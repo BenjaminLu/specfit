@@ -105,11 +105,11 @@ test('a throwing `after` does not stop the other pages', async () => {
   expect(r.map(x => x.state)).toEqual(['baseline', 'baseline']);
 });
 
-test('a page removed or unfollowed while it is read is failed, and no source is left', async () => {
+test('a page removed or unfollowed while it is read is not reported (it is not followed), and no source is left', async () => {
   addRef(dir, { url: A, kind: 'page' });
   const pages: Pages = { read: async a => { setFollow(dir, a, false); return pageOf('11', 1); }, version: async () => 1 };
   const r = await checkRefs(dir, pages);
-  expect(r[0]!.state).toBe('failed');
+  expect(r).toEqual([]);
   expect(readRefs(dir)[0]!.seen).toBeUndefined();
   expect(existsSync(join(dir, 'source'))).toBe(false);
 });

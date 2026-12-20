@@ -155,6 +155,8 @@ switch (prdMode) {
     break;
   }
   case 'happy':
+    // FAKE_HOLD ms first: a test can do something while the round runs.
+    await Bun.sleep(Number(process.env.FAKE_HOLD ?? 0));
     write(editM4(dropMarkers(read())));
     console.log('Checked seats before booking.');
     console.log('collateral: openapi:api#postBookings');

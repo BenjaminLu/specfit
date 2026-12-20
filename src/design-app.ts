@@ -177,7 +177,7 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const toJson = (_: string, v: unknown) => (v instanceof Set ? [...v] : v instanceof Map ? Object.fromEntries(v) : v);
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body, toJson), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
-export const fail = (status: number, error: string) => json({ error }, status);
+export const fail = (status: number, error: string, code?: string) => json(code ? { error, code } : { error }, status);
 
 async function body(req: Request): Promise<Record<string, unknown>> {
   let b: unknown;
@@ -496,8 +496,9 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   /** The check of the followed pages that is running, and what the last one found. It writes no design.md, so it never takes the round. */
   let checking = false;
   let results: CheckResult[] = [];
-  /** How many pages the running check covers. */
+  /** How many pages the running check covers, and how many of them it has done. */
   let total = 0;
+  let done = 0;
   /** Pages to check once the running check ends: one followed again or added meanwhile. */
   let checkQueue: string[] = [];
   const checkStop = new AbortController();
@@ -506,6 +507,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     pages: readRefs(dir),
     checking,
     total,
+    done,
     results,
     repos: readLinks(dir).map(l => ({ folder: folderOf(l), branch: l.branch })),
   });
@@ -521,15 +523,19 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       return false;
     }
     checking = true;
-    results = [];
+    // A check of some pages keeps what the last one found for the others.
+    results = some ? results.filter(r => !some.includes(r.url)) : [];
     total = readRefs(dir).filter(r => r.kind === 'page' && r.follow && (!some || some.includes(r.url))).length;
+    done = 0;
     broadcast('refs:changed', refsView());
     checkDone = checkRefs(dir, opts.pages ?? livePages, some, r => {
-      results = [...results, r];
+      results = [...results.filter(x => x.url !== r.url), r];
+      done++;
       if (!closed) broadcast('refs:changed', refsView());
     }, checkStop.signal).catch(e => console.error('specfit:', e)).finally(() => {
       checking = false;
-      resyncReferences();
+      // A check writes no design.md: the versions it took in reach the References section with the next write
+      // (a change of the references, or a round, whose version carries the section as it is then).
       const next = checkQueue;
       checkQueue = [];
       if (!closed && !(next.length && startCheck(next))) broadcast('refs:changed', refsView());
@@ -607,7 +613,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   const checkNow = (b: Record<string, unknown>) => {
     notClosed();
     if (b.url !== undefined && typeof b.url !== 'string') throw new HttpError(400, 'url must be a string');
-    if (checking) throw new HttpError(409, 'the followed pages are being checked');
+    if (checking) throw new HttpError(409, 'the followed pages are being checked', 'busy');
     startCheck(typeof b.url === 'string' ? b.url.trim() : undefined);
     return { refs: refsView() };
   };
@@ -617,7 +623,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     notClosed();
     if (typeof b.url !== 'string') throw new HttpError(400, 'url must be a string');
     const url = b.url.trim();
-    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; review the change when it is done`);
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; review the change when it is done`, 'busy');
     const ref = readRefs(dir).find(r => r.url === url);
     if (!ref) throw new HttpError(404, `${url} is not a reference`);
     if (ref.latest === undefined || !ref.seen) throw new HttpError(400, `${url} has no newer version to review`);
@@ -659,7 +665,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   };
   const filesGuard = () => {
     if (closed) throw new HttpError(409, 'Specfit is closing this design');
-    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; change the files when it is done`);
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; change the files when it is done`, 'busy');
   };
   const filesError = (e: unknown): never => {
     if (e instanceof FilesError) throw new HttpError(e.code === 'none' ? 404 : e.code === 'exists' ? 409 : 400, e.message);
@@ -1547,7 +1553,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       try {
         return await h(req, m, srv);
       } catch (e) {
-        if (e instanceof HttpError) return fail(e.status, e.message);
+        if (e instanceof HttpError) return fail(e.status, e.message, e.code);
         if (e instanceof StaleError) return fail(409, e.message);
         console.error('specfit:', e);
         return fail(500, e instanceof Error ? e.message : String(e));

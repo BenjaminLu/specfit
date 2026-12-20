@@ -369,3 +369,29 @@ test('a dropped folder leaves its dot-files and dot-folders behind, without a wo
   expect(existsSync(join(app.dir, 'files/notes/.DS_Store'))).toBe(false);
   expect(app.errors).toEqual([]);
 });
+
+test("a busy answer to a move or a remove is said in the page's language", async ({ page, app }) => {
+  files(app, { 'a.md': 'x' });
+  await open(page, app, 'prose');
+  await page.route('**/api/files', r =>
+    ['PATCH', 'DELETE'].includes(r.request().method()) ? r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'busy: the agent is applying comments; change the files when it is done', code: 'busy' }) }) : r.fallback(),
+  );
+  await node(page, 'a.md').locator('.fm').click();
+  await page.locator('#ftree .fmenu [data-act="remove"]').click();
+  await expect(page.locator('.toast').last()).toHaveText('agent 正在處理，等它結束再改檔案');
+  expect(app.errors.filter(e => !/status of 409/.test(e))).toEqual([]);
+});
+
+test('a reference shown in the middle is read again when its version moves', async ({ page, app }) => {
+  await open(page, app, 'prose');
+  await node(page, 'Booking error codes').click();
+  const bar = page.locator('.pane.show .content .ro-bar');
+  await expect(bar).toContainText('v3');
+  await node(page, 'Booking error codes').locator('.fm').click();
+  // The menu of a dimmed row is above the middle, not under it.
+  await page.locator('#ftree .fmenu [data-act="follow"]').click({ timeout: 5000 });
+  // Followed again: the check takes in v5, and the middle shows it without a click.
+  await expect(bar).toContainText('v5');
+  await expect(page.locator('.pane.show .content')).toContainText('version 5');
+  expect(app.errors).toEqual([]);
+});

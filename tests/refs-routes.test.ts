@@ -161,7 +161,7 @@ test('following a page again starts from the version on Confluence then, not the
   expect((await get('/api/doc')).refs.pages[0].seen.version).toBe(5);
 });
 
-test('a page followed again while a check runs is checked when it ends; design.md shows the versions', async () => {
+test('a page followed again while a check runs is checked when it ends; design.md shows the versions with the next write', async () => {
   const B = 'https://acme.atlassian.net/wiki/spaces/X/pages/2/B';
   let gate: Promise<void> = Promise.resolve();
   let release!: () => void;
@@ -172,9 +172,10 @@ test('a page followed again while a check runs is checked when it ends; design.m
   };
   await send('POST', '/api/refs', { url: PRD });
   await settled();
-  // The baseline check rewrites the References section with the version it took in.
-  expect(md()).toContain(`(${PRD}) · v2`);
+  // The baseline check writes no design.md: the version it took in shows with the next write.
+  expect(md()).not.toContain(`(${PRD}) · v2`);
   await send('POST', '/api/refs', { url: B });
+  expect(md()).toContain(`(${PRD}) · v2`);
   await settled();
   await send('PATCH', '/api/refs', { url: B, follow: false });
   gate = new Promise<void>(r => (release = r));
@@ -190,8 +191,9 @@ test('a page followed again while a check runs is checked when it ends; design.m
   const b = d.refs.pages.find((p: { url: string }) => p.url === B);
   expect(b.follow).toBe(true);
   expect(b.seen.version).toBe(2);
-  expect(d.refs.results).toEqual([{ url: B, state: 'baseline', version: 2 }]);
-  expect(md()).toContain(`(${B}) · v2`);
+  // The check of B alone keeps what the check before found for the PRD.
+  expect(d.refs.results).toEqual([{ url: PRD, state: 'updated', version: 3 }, { url: B, state: 'baseline', version: 2 }]);
+  expect(md()).not.toContain(`(${B}) · v2`);
 });
 
 test('stopping the design stops a running check: nothing is written after it', async () => {
@@ -242,4 +244,105 @@ test('POST /api/refs/review answers 202 and runs as the round; a second one is 4
   expect(after.history.at(-1).note).toBe('review');
   expect(md()).toContain(`(${PRD}) · v3`);
   expect(md()).toContain('To confirm: the upstream page now asks for a phone');
+});
+
+test('PATCH role design marks a page Design, and role null makes it a plain page again', async () => {
+  start();
+  await send('POST', '/api/refs', { url: PRD });
+  expect((await send('PATCH', '/api/refs', { url: PRD, role: 'design' })).status).toBe(200);
+  expect(md()).toContain('- Design: ');
+  expect((await send('PATCH', '/api/refs', { url: PRD, role: null })).status).toBe(200);
+  expect((await get('/api/doc')).refs.pages[0].role).toBeUndefined();
+  expect(md()).toContain('- Page: ');
+});
+
+test('a busy answer from Review changes and Check carries code busy', async () => {
+  const { addRef, setSeen } = await import('../src/refs.ts');
+  mkdirSync(join(dir, 'source'));
+  writeFileSync(join(dir, 'source', 'confluence-1-v2.html'), '<p>a</p>');
+  addRef(dir, { url: PRD, kind: 'page' });
+  setSeen(dir, PRD, { version: 2, source: 'source/confluence-1-v2.html' }, 3);
+  writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=sleep', process.execPath, fake], loginHint: '' }, lang: 'en' }));
+  let release!: () => void;
+  const gate = new Promise<void>(r => (release = r));
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: { read: async () => { throw new Error('not read here'); }, version: async () => { await gate; return 3; } } });
+  expect((await send('POST', '/api/refs/check', {})).status).toBe(202);
+  const again = await send('POST', '/api/refs/check', {});
+  expect(again.status).toBe(409);
+  expect(again.body.code).toBe('busy');
+  release();
+  await send('POST', '/api/comments', { target: 'erd:core#bookings', text: 'x' });
+  expect((await send('POST', '/api/apply', {})).status).toBe(202);
+  const review = await send('POST', '/api/refs/review', { url: PRD });
+  expect(review.status).toBe(409);
+  expect(review.body.code).toBe('busy');
+});
+
+test('a check of one page keeps what the last check found for the others', async () => {
+  const B = 'https://acme.atlassian.net/wiki/spaces/X/pages/2/B';
+  const page = (a: string) => ({ title: 'P', input: { filename: `confluence-${/pages\/(\d+)/.exec(a)![1]}.html`, bytes: Buffer.from('<p>p</p>') }, images: 0, macros: [], version: 2, design: null });
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: { read: async a => page(a), version: async a => (a === B ? 4 : 2) } });
+  const settled = async () => {
+    for (let i = 0; i < 100 && (await get('/api/doc')).refs.checking; i++) await Bun.sleep(20);
+  };
+  await send('POST', '/api/refs', { url: PRD });
+  await settled();
+  await send('POST', '/api/refs', { url: B });
+  await settled();
+  expect((await send('POST', '/api/refs/check', {})).status).toBe(202);
+  await settled();
+  expect((await get('/api/doc')).refs.results).toEqual([{ url: PRD, state: 'same', version: 2 }, { url: B, state: 'updated', version: 4 }]);
+  expect((await send('POST', '/api/refs/check', { url: PRD })).status).toBe(202);
+  await settled();
+  const r = (await get('/api/doc')).refs;
+  expect(r.results).toContainEqual({ url: B, state: 'updated', version: 4 });
+  expect(r.results).toContainEqual({ url: PRD, state: 'same', version: 2 });
+});
+
+test('a page no longer followed while it is read is not reported as failed', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(r => (release = r));
+  const page = { title: 'A', input: { filename: 'confluence-1.html', bytes: Buffer.from('<p>a</p>') }, images: 0, macros: [], version: 2, design: null };
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: { read: async () => { await gate; return page; }, version: async () => 2 } });
+  await send('POST', '/api/refs', { url: PRD }); // starts a check, held at the read
+  expect((await send('PATCH', '/api/refs', { url: PRD, follow: false })).status).toBe(200);
+  release();
+  for (let i = 0; i < 100 && (await get('/api/doc')).refs.checking; i++) await Bun.sleep(20);
+  expect((await get('/api/doc')).refs.results).toEqual([]);
+});
+
+test("a first baseline writes no version of design.md: the References line catches up with the next write", async () => {
+  const { addRef, referencesMarkdown, readRefs, withReferences } = await import('../src/refs.ts');
+  addRef(dir, { url: PRD, kind: 'page' });
+  // A design from before versions were kept: its References line is right for what it knew.
+  writeFileSync(join(dir, 'design.md'), withReferences(md(), referencesMarkdown(readRefs(dir), [])));
+  const page = { title: 'A', input: { filename: 'confluence-1.html', bytes: Buffer.from('<p>a</p>') }, images: 0, macros: [], version: 2, design: null };
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: { read: async () => page, version: async () => 2 } });
+  const before = await get('/api/doc');
+  const text = md();
+  expect((await send('POST', '/api/refs/check', {})).status).toBe(202);
+  for (let i = 0; i < 100 && (await get('/api/doc')).refs.checking; i++) await Bun.sleep(20);
+  await Bun.sleep(100);
+  const after = await get('/api/doc');
+  expect(after.refs.pages[0].seen.version).toBe(2);
+  expect(after.history.length).toBe(before.history.length);
+  expect(md()).toBe(text);
+});
+
+test('a baseline taken during a round rides the round: one version, with the References line', async () => {
+  const { addRef, referencesMarkdown, readRefs, withReferences } = await import('../src/refs.ts');
+  addRef(dir, { url: PRD, kind: 'page' });
+  writeFileSync(join(dir, 'design.md'), withReferences(md(), referencesMarkdown(readRefs(dir), [])));
+  writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=happy', 'FAKE_HOLD=1200', process.execPath, fake], loginHint: '' }, lang: 'en' }));
+  const page = { title: 'A', input: { filename: 'confluence-1.html', bytes: Buffer.from('<p>a</p>') }, images: 0, macros: [], version: 2, design: null };
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: { read: async () => page, version: async () => 2 } });
+  await send('POST', '/api/comments', { target: 'sequence:booking#m4', text: 'x' });
+  expect((await send('POST', '/api/apply', {})).status).toBe(202);
+  expect((await send('POST', '/api/refs/check', {})).status).toBe(202);
+  for (let i = 0; i < 200 && (await get('/api/doc')).apply; i++) await Bun.sleep(25);
+  await Bun.sleep(150);
+  const d = await get('/api/doc');
+  expect(d.refs.pages[0].seen.version).toBe(2);
+  expect(d.history.at(-1).note).not.toBe('references');
+  expect(md()).toContain(`(${PRD}) · v2`);
 });

@@ -1215,7 +1215,8 @@ button.rf-tag{cursor:pointer}
 }
 
 /* The tree under Document (ui/file-tree.ts) beyond the prototype: a page not followed, a folder renamed or asked about, links on the read-only bar */
-.fnode.off{opacity:.55}
+/* Dimmed by its parts, not the row: opacity on the row would trap its fixed ⋯ menu under the middle. */
+.fnode.off>:not(.fmenu){opacity:.55}
 .fnode .frename{flex:1;min-width:0;font:inherit;border:1px solid var(--accent-line);border-radius:5px;padding:0 4px;background:var(--surface);color:var(--fg)}
 .fask{display:inline-flex;gap:4px;flex:none}.fask .btn{padding:1px 8px;font-size:11.5px}
 .fhead:has(.fask) .fn{white-space:normal}

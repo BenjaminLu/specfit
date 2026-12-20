@@ -5,17 +5,27 @@
 
 import { closePopover } from './comment-mode.ts';
 import { T, Tf } from './i18n.ts';
-import { api, S, updated, type DocView } from './state.ts';
+import { api, S, updated, whyRefused, type DocView } from './state.ts';
 import { $, esc, toast } from './util.ts';
 
 type Page = DocView['refs']['pages'][number];
 
-const tag = (p: Page) =>
-  p.kind === 'figma'
-    ? '<span class="rf-tag fig">Figma</span>'
-    : p.role === 'design'
-      ? `<span class="rf-tag design" title="${esc(designTip(p))}">Design</span>`
-      : `<button class="rf-tag${p.role === 'prd' ? ' prd' : ''}" data-prd="${esc(p.url)}" title="${esc(p.role === 'prd' ? T('A PRD: click to make it a plain page', 'PRD：點一下改成一般頁面') : T('A page: click to mark it as a PRD', '一般頁面：點一下標成 PRD'))}">${p.role === 'prd' ? 'PRD' : T('page', '頁面')}</button>`;
+/** A page's role, as one click goes round them: a plain page, a PRD, a Specfit design, a plain page again. */
+const NEXT_ROLE = { page: 'prd', prd: 'design', design: null } as const;
+
+const tag = (p: Page) => {
+  if (p.kind === 'figma') return '<span class="rf-tag fig">Figma</span>';
+  const role = p.role ?? 'page';
+  const next = NEXT_ROLE[role];
+  const tip =
+    role === 'design'
+      ? `${designTip(p)}. ${T('Click to make it a plain page', '點一下改成一般頁面')}`
+      : role === 'prd'
+        ? T('A PRD: click to mark it as a Specfit design', 'PRD：點一下標成 Specfit design')
+        : T('A page: click to mark it as a PRD', '一般頁面：點一下標成 PRD');
+  const label = role === 'design' ? 'Design' : role === 'prd' ? 'PRD' : T('page', '頁面');
+  return `<button class="rf-tag${role === 'page' ? '' : ` ${role}`}" data-role="${esc(p.url)}" data-next="${next ?? ''}" title="${esc(tip)}">${label}</button>`;
+};
 
 const designTip = (p: Page) =>
   Tf(
@@ -33,16 +43,25 @@ function stateHTML(p: Page, d: DocView): string {
   if (!p.follow) return meta(v + T('not followed', '不再追蹤'), p.seen ? Tf('Stays at v{v}; a change on Confluence is not mentioned', '停在 v{v}；Confluence 上改了也不會提醒', { v: p.seen.version }) : '');
   if (updated(p)) {
     const [a, b] = [p.seen!.version, p.latest!];
+    const wait = reviewWait(d);
     return `<span class="rf-tag upd" title="${esc(Tf('You last took in v{a}; Confluence now has v{b}', '你上次採用的是 v{a}，Confluence 上現在是 v{b}', { a, b }))}">v${a} → v${b}</span><button class="btn sm primary" data-review="${esc(p.url)}" title="${esc(
-      T('Compares the two versions and turns what affects this design into points to confirm; the spec itself is not changed', '比對兩版，把影響這份 design 的地方變成待確認；spec 本身不改'),
-    )}"${d.review || d.apply || d.chat || d.import ? ' disabled' : ''}>${esc(T('Review changes', '檢視改動'))}</button>`;
+      wait ?? T('Compares the two versions and turns what affects this design into points to confirm; the spec itself is not changed', '比對兩版，把影響這份 design 的地方變成待確認；spec 本身不改'),
+    )}"${wait ? ' disabled' : ''}>${esc(T('Review changes', '檢視改動'))}</button>`;
   }
   const same = d.refs.results.some(r => r.url === p.url && r.state === 'same');
   return same ? meta(v + T('up to date', '已是最新'), T('Followed: you are told when there is a new version', '追蹤中：有新版本時會提醒你')) : meta(v + T('followed', '追蹤中'), T('You are told when there is a new version', '有新版本時會提醒你'));
 }
 
-/** Why the last check could not read the page. */
+/** Why Review changes waits: a round or the design being written holds design.md. Null: it can go. */
+export function reviewWait(d: DocView): string | null {
+  if (d.prd?.stage === 'generating') return T('The agent is writing the design; review the change when it is done', 'agent 正在產生 design，等它結束再檢視改動');
+  if (S.round || S.chat || S.imp || d.review || d.apply || d.chat || d.import) return T('The agent is working; review the change when it is done', 'agent 正在處理，等它結束再檢視改動');
+  return null;
+}
+
+/** Why the last check could not read the page; a page no longer followed has nothing to say. */
 function errHTML(p: Page, d: DocView): string {
+  if (!p.follow) return '';
   const f = d.refs.results.find(r => r.url === p.url && r.state === 'failed');
   return f ? `<span class="rf-err" title="${esc(f.error ?? '')}">${esc(Tf('Could not read it: {e}', '讀不到：{e}', { e: f.error ?? '' }))}</span>` : '';
 }
@@ -71,7 +90,7 @@ const pagesHTML = (d: DocView) =>
 function checkHTML(d: DocView): string {
   const followed = d.refs.pages.filter(p => p.kind === 'page' && p.follow).length;
   if (!followed) return '';
-  const text = d.refs.checking ? Tf('Checking… ({n} / {all})', '檢查中…（{n} / {all}）', { n: d.refs.results.length, all: d.refs.total }) : T('Check for updates', '檢查更新');
+  const text = d.refs.checking ? Tf('Checking… ({n} / {all})', '檢查中…（{n} / {all}）', { n: d.refs.done, all: d.refs.total }) : T('Check for updates', '檢查更新');
   return `<button class="lnk" id="rfCheck"${d.refs.checking ? ' disabled' : ''}>${esc(text)}</button>`;
 }
 
@@ -159,7 +178,7 @@ export async function startReview(url: string): Promise<void> {
   try {
     await api('POST', 'api/refs/review', { url, lang: document.documentElement.lang });
   } catch (e) {
-    toast((e as Error).message);
+    toast(whyRefused(e, T('The agent is working; review the change when it is done', 'agent 正在處理，等它結束再檢視改動')));
   }
 }
 
@@ -171,7 +190,7 @@ async function check(): Promise<void> {
       lists(S.data);
     }
   } catch (e) {
-    toast((e as Error).message);
+    toast(whyRefused(e, T('The followed pages are being checked already', '追蹤的頁面正在檢查中')));
   }
 }
 
@@ -203,8 +222,8 @@ function render(d: DocView): void {
     if (del) return void edit('DELETE', { url: del.dataset.del });
     const repo = t.closest<HTMLElement>('[data-repo]');
     if (repo) return void edit('DELETE', { folder: repo.dataset.repo, branch: repo.dataset.branch });
-    const prd = t.closest<HTMLElement>('[data-prd]');
-    if (prd) return void edit('PATCH', { url: prd.dataset.prd, prd: !prd.classList.contains('prd') });
+    const role = t.closest<HTMLElement>('[data-role]');
+    if (role) return void edit('PATCH', { url: role.dataset.role, role: role.dataset.next || null });
     if (t.closest('#rfNotNow')) {
       notNow = true;
       $('#rfWarn').innerHTML = '';

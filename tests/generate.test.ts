@@ -191,3 +191,14 @@ test('generate names at most 20 files it did not read, then how many more', asyn
   expect(prompt).not.toContain('p21.png');
   expect(prompt).toContain('and 3 more');
 });
+
+test('a design reference not read yet is named in one line: it goes by address only', async () => {
+  const LATER = 'https://acme.atlassian.net/wiki/spaces/X/pages/3/Later';
+  addRef(dir, { url: LATER, kind: 'page', role: 'design' });
+  process.env.FAKE_AGENT = 'generate';
+  const lines: string[] = [];
+  const r = await generateDesign(dir, cfg(), { lang: 'en', onLine: l => lines.push(l) });
+  expect(r.ok).toBe(true);
+  expect(lines.filter(l => l.includes(LATER))).toHaveLength(1);
+  expect(lines.find(l => l.includes(LATER))).toMatch(/address only/);
+});

@@ -1158,11 +1158,18 @@ function listen(): void {
     });
     on<DocView['refs']>('refs:changed', r => {
       if (!S.data) return;
+      // A reference shown in the middle whose version moved is read again.
+      const seenOf = () => (UI.node?.startsWith('ref:') ? JSON.stringify(S.data!.refs.pages.find(p => `ref:${p.url}` === UI.node) ?? null) : '');
+      const was = seenOf();
       S.data.refs = r;
       refreshRefs();
       renderTree();
       renderTop();
       renderCoach();
+      if (UI.view === 'prose' && was !== seenOf()) {
+        renderPane('prose');
+        renderHead();
+      }
     });
     on<{ tree: Parameters<typeof setTree>[0] }>('files:changed', d => setTree(d.tree));
     // The agent or its model changed (the menu, or a specfit.json edited by hand): the head and the pill follow.

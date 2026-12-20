@@ -18,6 +18,15 @@ test('references are added from the header, and Prose shows them in their own bo
   await expect(page.locator('.rf-ref .rf-tag')).toHaveText('page');
   await page.locator('.rf-ref .rf-tag').click();
   await expect(page.locator('.rf-ref .rf-tag')).toHaveText('PRD');
+  // One click a role: a PRD, a Specfit design, a plain page again; the References line follows.
+  await page.locator('.rf-ref .rf-tag').click();
+  await expect(page.locator('.rf-ref .rf-tag')).toHaveText('Design');
+  await expect.poll(() => app.md()).toContain('- Design: ');
+  await page.locator('.rf-ref .rf-tag').click();
+  await expect(page.locator('.rf-ref .rf-tag')).toHaveText('page');
+  await expect.poll(() => app.md()).toContain('- Page: ');
+  await page.locator('.rf-ref .rf-tag').click();
+  await expect(page.locator('.rf-ref .rf-tag')).toHaveText('PRD');
   await page.locator('#rfUrl').fill('https://www.figma.com/design/AbC/B');
   await page.locator('#rfAdd button').click();
   await expect(page.locator('.rf-ref .rf-tag')).toHaveText(['PRD', 'Figma']);
@@ -69,6 +78,22 @@ test.describe('followed references', () => {
     await expect(row(page, UP.prd).locator('.rf-tag.upd')).toHaveText('v9 → v10');
     await expect(row(page, UP.design).locator('.rf-err')).toContainText('needs a login');
     await expect(row(page, UP.design).locator('.rf-tag.upd')).toHaveText('v14 → v16');
+    // A page no longer followed has nothing to say about the last check.
+    await row(page, UP.design).locator('[data-more]').click();
+    await row(page, UP.design).locator('[data-follow]').click();
+    await expect(row(page, UP.design)).toHaveClass(/off/);
+    await expect(row(page, UP.design).locator('.rf-err')).toHaveCount(0);
+    expect(app.errors).toEqual([]);
+  });
+
+  test('a page found to be a Specfit design by mistake is made a plain page with one click', async ({ page, app }) => {
+    await open(page, app, 'prose');
+    await page.locator('#btnRefs').click();
+    const design = row(page, UP.design);
+    await expect(design.locator('.rf-tag').first()).toHaveText('Design');
+    await design.locator('.rf-tag').first().click();
+    await expect(design.locator('.rf-tag').first()).toHaveText('page');
+    expect(local(app).refs.find(r => r.url === UP.design)).not.toHaveProperty('role');
     expect(app.errors).toEqual([]);
   });
 
@@ -95,6 +120,11 @@ test.describe('followed references', () => {
     await expect(page.locator('.toast').last()).toHaveText('agent 正在檢視 Coffee class API design 的改動，等它結束再套用');
     await page.keyboard.press('z');
     await expect(page.locator('.toast').last()).toHaveText('agent 正在檢視 Coffee class API design 的改動，等它結束再撤銷或重做');
+    // Review changes waits, and says why.
+    await page.locator('#btnRefs').click();
+    const review = row(page, UP.design).locator('[data-review]');
+    await expect(review).toBeDisabled();
+    await expect(review).toHaveAttribute('title', 'agent 正在處理，等它結束再檢視改動');
   });
 
   test('Stop following dims the row and keeps its version', async ({ page, app }) => {
