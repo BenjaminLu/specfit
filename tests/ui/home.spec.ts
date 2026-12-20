@@ -406,6 +406,53 @@ test('a file that fails to upload is listed in the form, the others go in, go st
   await expect(page).toHaveURL(/\/d\/Booking-rules\/$/);
 });
 
+test('while files upload the form is locked: a drop adds nothing and the remove buttons are disabled, also after a failure', async ({ page, app }) => {
+  useFake(app, 'import', { FAKE_STEP: '300' });
+  let first = true;
+  await page.route('**/api/files', async route => {
+    await new Promise(r => setTimeout(r, 1200));
+    if (first) {
+      first = false;
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'disk on fire' }) });
+    } else await route.continue();
+  });
+  await page.goto(`${app.url}?lang=en`);
+  await page.locator('#btnImport').click();
+  await page.locator('#impKind [data-kind=design]').click();
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
+  await dropRelated(page, ['first.md', 'second.md']);
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page.locator('#impFilesDrop')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('#impDrop')).toHaveAttribute('aria-disabled', 'true');
+  await dropRelated(page, ['late.md']);
+  await expect(page.locator('#impFilesList li')).toHaveCount(2);
+  await expect(page.locator('#impFilesList .fx').first()).toBeDisabled();
+  await expect(page.locator('#impForm [type=submit]')).toHaveText('Open the design', { timeout: 10_000 });
+  await expect(page.locator('#impFilesList .fx')).toBeDisabled();
+  await dropRelated(page, ['later.md']);
+  await expect(page.locator('#impFilesList li')).toHaveCount(2);
+});
+
+test('an import the server refuses sends no file and leaves the form as it was', async ({ page, app }) => {
+  useFake(app, 'import', { FAKE_STEP: '300' });
+  const seen = watch(page);
+  await page.route('**/api/designs/import', route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'taken' }) }));
+  await page.goto(`${app.url}?lang=en`);
+  await page.locator('#btnImport').click();
+  await page.locator('#impKind [data-kind=design]').click();
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
+  await dropRelated(page, ['first.md', 'second.md']);
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page.locator('#impErr')).not.toBeEmpty();
+  expect(seen).toEqual(['/api/designs/import']);
+  await expect(page.locator('#impFilesList li')).toHaveCount(2);
+  await expect(page.locator('#impFilesList .fx').first()).toBeEnabled();
+  const go = page.locator('#impForm [type=submit]');
+  await expect(go).toHaveText('Import');
+  await expect(go).toBeEnabled();
+  await expect(page.locator('#impFilesDrop')).not.toHaveAttribute('aria-disabled', 'true');
+});
+
 test.describe('language and theme', () => {
   test('the language chosen in a design holds on the home page, and back', async ({ page, app }) => {
     await page.goto(`${app.url}d/coffee/`);

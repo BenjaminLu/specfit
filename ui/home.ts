@@ -201,6 +201,18 @@ interface Related {
   why?: string;
 }
 let related: Related[] = [];
+/** Set while the import is sending and after a file failed: nothing is added to or taken from the list. */
+let locked = false;
+
+function lock(on: boolean): void {
+  locked = on;
+  for (const id of ['impFilesDrop', 'impDrop']) {
+    const el = document.getElementById(id)!;
+    el.classList.toggle('locked', on);
+    if (on) el.setAttribute('aria-disabled', 'true');
+    else el.removeAttribute('aria-disabled');
+  }
+}
 
 /** The same list the server refuses names by (src/repo-read.ts DENY); the server still decides on upload. */
 const DENY = /seed|dump|backup|secret|credential|password|\.env/i;
@@ -223,7 +235,7 @@ function drawRelated(): void {
       const dir = r.path.includes('/') ? r.path.slice(0, r.path.lastIndexOf('/') + 1) : '';
       const name = `<span class="fp">${dir ? `<b>${esc(dir)}</b>` : ''}${esc(r.path.slice(dir.length))}</span>`;
       if (r.why) return `<li class="no">${name}<span class="fs">${esc(r.why)}</span></li>`;
-      return `<li>${name}<span class="fs">${esc(size(r.file.size))}</span><button type="button" class="fx" data-rm="${i}" title="${esc(T('Leave this one out', '不要這個'))}" aria-label="${esc(Tf('Remove {path}', '移除 {path}', { path: r.path }))}">✕</button></li>`;
+      return `<li>${name}<span class="fs">${esc(size(r.file.size))}</span><button type="button" class="fx" data-rm="${i}"${locked ? ' disabled' : ''} title="${esc(T('Leave this one out', '不要這個'))}" aria-label="${esc(Tf('Remove {path}', '移除 {path}', { path: r.path }))}">✕</button></li>`;
     })
     .join('');
   const n = related.filter(r => !r.why).length;
@@ -266,9 +278,9 @@ function wire(): void {
     drop.classList.toggle('has', !!f);
     drop.textContent = f ? Tf('{file} · drop another to change it', '{file} · 再拖一個可以換掉', { file: f.name }) : T('Or drop a file here (.md / .html)', '或拖一個檔案進來（.md / .html）');
   };
-  drop.onclick = () => file.click();
+  drop.onclick = () => !locked && file.click();
   drop.onkeydown = e => {
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (!locked && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       file.click();
     }
@@ -282,12 +294,14 @@ function wire(): void {
   drop.ondrop = e => {
     e.preventDefault();
     drop.classList.remove('over');
+    if (locked) return;
     const f = e.dataTransfer?.files[0];
     if (f) pick(f);
   };
   const fdrop = $('#impFilesDrop');
   const finput = $<HTMLInputElement>('#impFilesInput');
   const addRelated = (items: { path: string; file: File }[]) => {
+    if (locked) return;
     for (const it of items) {
       const why = refusedHere(it.path, it.file);
       related = related.filter(r => r.path !== it.path);
@@ -295,9 +309,9 @@ function wire(): void {
     }
     drawRelated();
   };
-  fdrop.onclick = () => finput.click();
+  fdrop.onclick = () => !locked && finput.click();
   fdrop.onkeydown = e => {
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (!locked && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       finput.click();
     }
@@ -318,7 +332,7 @@ function wire(): void {
   };
   $('#impFilesList').onclick = e => {
     const b = (e.target as Element).closest<HTMLElement>('[data-rm]');
-    if (!b) return;
+    if (!b || locked) return;
     related.splice(Number(b.dataset.rm), 1);
     drawRelated();
   };
@@ -381,6 +395,8 @@ function wire(): void {
       body.append('branch', $<HTMLInputElement>('[data-branch]', row).value.trim());
     }
     busy(form('impForm'), true);
+    lock(true);
+    drawRelated();
     $('#impWait').hidden = !address;
     if (address) $('#impWait').textContent = T('Reading the page… a page behind a login opens in your Chrome for a moment.', '讀取頁面中…需要登入的頁面會在你的 Chrome 開一下分頁。');
     try {
@@ -422,6 +438,8 @@ function wire(): void {
       $('#impWait').hidden = true;
       $('#impErr').textContent = whyNot(e, '');
       busy(form('impForm'), false);
+      lock(false);
+      drawRelated();
     }
   };
 }

@@ -1108,6 +1108,7 @@ button.rf-tag{cursor:pointer}
 .hm-fdrop:hover,.hm-fdrop.over,.hm-fdrop:focus-visible{border-color:var(--accent-line);background:var(--accent-bg);color:var(--fg);outline:none}
 .hm-fdrop svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .hm-fdrop .hm-fsub{margin-left:auto;font:11px var(--mono);color:var(--muted)}
+.hm-drop.locked,.hm-fdrop.locked{pointer-events:none;opacity:.55}
 .hm-fdrop .t-phone,.hm-fdrop .t-over{display:none}
 .hm-fdrop.over .t-idle{display:none}
 .hm-fdrop.over .t-over{display:inline}
