@@ -1,0 +1,195 @@
+// The files a design keeps of its own, in folders, under `<design>/files/`: listed, added (whole folders
+// too), moved, removed to the trash, shown and handed to the agent. They stay on this machine, like `.chat/`.
+// Every path that comes in is a relative path inside files/; anything else is refused and nothing is written.
+
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join } from 'node:path';
+import { stamp, TRASH } from './designs.ts';
+import { htmlToMarkdown } from './importer.ts';
+import { DENY } from './repo-read.ts';
+
+export const FILES_DIR = 'files';
+export const MAX_FILE_BYTES = 2 * 1024 * 1024; // the import limit
+
+export type Node =
+  | { type: 'dir'; path: string; name: string; count: number; children: Node[] }
+  | { type: 'file'; path: string; name: string; size: number; added: string };
+
+export class FilesError extends Error {
+  constructor(message: string, readonly code: 'path' | 'none' | 'exists') {
+    super(message);
+  }
+}
+
+const TEXT = new Set(['.md', '.markdown', '.txt', '.html', '.htm', '.csv', '.json', '.yaml', '.yml']);
+const isHtml = (p: string) => ['.html', '.htm'].includes(extname(p).toLowerCase());
+const isText = (p: string) => TEXT.has(extname(p).toLowerCase());
+const root = (dir: string) => join(dir, FILES_DIR);
+const byName = (a: string, b: string) => a.toLowerCase().localeCompare(b.toLowerCase()) || (a < b ? -1 : a > b ? 1 : 0);
+
+/** Why a relative path cannot be used, or null when it can. */
+function badPath(p: unknown): string | null {
+  if (typeof p !== 'string' || !p) return 'the path is empty';
+  if (p.includes('\0')) return 'the path has a NUL';
+  if (p.includes('\\')) return 'the path has a backslash';
+  if (p.startsWith('/') || /^[a-zA-Z]:/.test(p)) return 'the path is absolute';
+  const parts = p.split('/');
+  if (parts.some(s => s === '')) return 'the path has an empty part';
+  if (parts.some(s => s === '..' || s === '.')) return 'the path has . or ..';
+  return null;
+}
+
+function mustBeValid(p: string): void {
+  const why = badPath(p);
+  if (why) throw new FilesError(`${why}: ${JSON.stringify(p)}`, 'path');
+}
+
+const kind = (p: string) => lstatSync(p, { throwIfNoEntry: false });
+
+/** The entry of `parent` named like `name` apart from case, if any. */
+const sibling = (parent: string, name: string) => {
+  if (!existsSync(parent)) return undefined;
+  const low = name.toLowerCase();
+  return readdirSync(parent).find(e => e.toLowerCase() === low);
+};
+
+/** Why `path` cannot be written under files/, or null: a symlink or a file in the way, a name that differs only in case. */
+function clash(dir: string, path: string, replace: boolean): string | null {
+  let at = root(dir);
+  const parts = path.split('/');
+  for (const [i, part] of parts.entries()) {
+    const have = sibling(at, part);
+    const last = i === parts.length - 1;
+    if (have !== undefined && have !== part) return `a name differing only in case exists: ${have}`;
+    if (have === undefined) return null;
+    at = join(at, part);
+    const st = kind(at)!;
+    if (st.isSymbolicLink()) return `${part} is a link`;
+    if (last) {
+      if (st.isDirectory()) return `${path} is a folder`;
+      return replace ? null : `${path} exists already`;
+    }
+    if (!st.isDirectory()) return `${parts.slice(0, i + 1).join('/')} is a file, not a folder`;
+  }
+  return null;
+}
+
+/** The files and folders under files/, folders first, then names, case-insensitive. */
+export function listFiles(dir: string): Node[] {
+  const walk = (at: string, rel: string): Node[] => {
+    if (!existsSync(at)) return [];
+    const entries = readdirSync(at, { withFileTypes: true }).filter(e => e.isDirectory() || e.isFile());
+    const dirs = entries.filter(e => e.isDirectory()).map(e => e.name).sort(byName);
+    const files = entries.filter(e => e.isFile()).map(e => e.name).sort(byName);
+    const out: Node[] = [];
+    for (const name of dirs) {
+      const path = rel ? `${rel}/${name}` : name;
+      const children = walk(join(at, name), path);
+      out.push({ type: 'dir', path, name, count: children.reduce((n, c) => n + (c.type === 'dir' ? c.count : 1), 0), children });
+    }
+    for (const name of files) {
+      const st = statSync(join(at, name));
+      out.push({ type: 'file', path: rel ? `${rel}/${name}` : name, name, size: st.size, added: st.mtime.toISOString() });
+    }
+    return out;
+  };
+  return walk(root(dir), '');
+}
+
+/**
+ * Adds files; each is refused on its own, with the reason, and the rest go in. `into` is a folder to put them
+ * in, `replace` lets a file overwrite the one at exactly its path.
+ */
+export function addFiles(dir: string, items: { path: string; bytes: Uint8Array }[], into?: string, replace = false): { added: string[]; refused: { path: string; why: string }[] } {
+  const added: string[] = [];
+  const refused: { path: string; why: string }[] = [];
+  for (const item of items) {
+    const path = into ? `${into}/${item.path}` : item.path;
+    const why = refusal(dir, path, item.bytes.length, replace);
+    if (why) {
+      refused.push({ path: item.path, why });
+      continue;
+    }
+    const to = join(root(dir), path);
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, item.bytes);
+    added.push(path);
+  }
+  return { added, refused };
+}
+
+function refusal(dir: string, path: string, size: number, replace: boolean): string | null {
+  const bad = badPath(path);
+  if (bad) return bad;
+  if (size > MAX_FILE_BYTES) return `larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`;
+  if (DENY.test(path)) return 'its name looks like data or a secret (seed, dump, backup, secret, credential, password, .env)';
+  return clash(dir, path, replace);
+}
+
+/** Moves a file or a folder; `to` must not exist (a change of case alone is fine). */
+export function moveFile(dir: string, from: string, to: string): void {
+  mustBeValid(from);
+  mustBeValid(to);
+  const src = join(root(dir), from);
+  const st = kind(src);
+  if (!st || st.isSymbolicLink()) throw new FilesError(`there is no ${from}`, 'none');
+  if (to === from || to.startsWith(`${from}/`)) throw new FilesError(`${from} cannot move into itself`, 'path');
+  if (DENY.test(to)) throw new FilesError(`${to}: its name looks like data or a secret`, 'path');
+  const caseOnly = to.toLowerCase() === from.toLowerCase();
+  if (!caseOnly) {
+    const why = clash(dir, to, false);
+    if (why) throw new FilesError(`${to}: ${why}`, 'exists');
+  }
+  const dest = join(root(dir), to);
+  mkdirSync(dirname(dest), { recursive: true });
+  renameSync(src, dest);
+}
+
+/** Moves a file or folder to `<home>/.trash/<name>-files-<date>/<path>` and says where it went. */
+export function removePath(dir: string, path: string, home: string): string {
+  mustBeValid(path);
+  const src = join(root(dir), path);
+  const st = kind(src);
+  if (!st) throw new FilesError(`there is no ${path}`, 'none');
+  const bin = join(home, TRASH);
+  const base = `${basename(dir)}-files-${stamp(new Date())}`;
+  let to = join(bin, base, path);
+  for (let n = 2; kind(to); n++) to = join(bin, `${base}-${n}`, path);
+  mkdirSync(dirname(to), { recursive: true });
+  renameSync(src, to);
+  return to;
+}
+
+/** A file as the page shows it: text (HTML turned to Markdown) or just its size. */
+export function fileView(dir: string, path: string): { kind: 'text'; md: string } | { kind: 'binary'; size: number } {
+  mustBeValid(path);
+  const at = join(root(dir), path);
+  const st = kind(at);
+  if (!st?.isFile()) throw new FilesError(`there is no ${path}`, 'none');
+  if (!isText(path)) return { kind: 'binary', size: st.size };
+  const text = new TextDecoder().decode(readFileSync(at));
+  return { kind: 'text', md: isHtml(path) ? htmlToMarkdown(text) : text };
+}
+
+/** The text files for the agent within a budget, keyed `files/<path>`; `left` is every other path, given by name only. */
+export function taskFiles(dir: string, budget: { files: number; bytes: number }): { files: Map<string, Uint8Array>; left: string[] } {
+  const files = new Map<string, Uint8Array>();
+  const left: string[] = [];
+  let bytes = 0;
+  const all = (nodes: Node[]): string[] => nodes.flatMap(n => (n.type === 'dir' ? all(n.children) : [n.path]));
+  for (const path of all(listFiles(dir))) {
+    if (!isText(path) || files.size >= budget.files) {
+      left.push(path);
+      continue;
+    }
+    const v = fileView(dir, path);
+    const data = new TextEncoder().encode(v.kind === 'text' ? v.md : '');
+    if (bytes + data.length > budget.bytes) {
+      left.push(path);
+      continue;
+    }
+    bytes += data.length;
+    files.set(`${FILES_DIR}/${path}`, data);
+  }
+  return { files, left };
+}

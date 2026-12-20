@@ -49,6 +49,9 @@
 // is given, but for the optional `repo` field (an absolute path to a git work tree) and `branch`
 // (default: the one checked out): linked to the design (src/link.ts) and read only from then on.
 //
+// /api/files lists, adds (multipart: `file` parts named by their relative path, `into`, `replace`), moves
+// (PATCH {from, to}) and removes (DELETE {path}, to the trash) the design's own files (src/files.ts), 409 while a
+// round runs; GET /api/files/view and /raw show and download one. Each change goes out as `files:changed`.
 // POST /api/refs/review `{ url }` reviews a followed page's newer version (src/upstream.ts) as the
 // one round, 202 at once: `review:start`, `review:line`, `review:preview`, then `review:done`
 // (with how many "to confirm" comments it added) or `review:error`, and `refs:changed`.
@@ -62,6 +65,7 @@ import { chatSessions, chatTurn, type OpenChatSession } from './chat-session.ts'
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, userLine, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { groupChanges } from './export/changes.ts';
+import { addFiles, FilesError, fileView, listFiles, moveFile, removePath } from './files.ts';
 import { discussController, type DiscussAgent } from './discuss/controller.ts';
 import { EXPORT_KINDS, ExportPathError, exportText, isExportKind, writeExports } from './export/index.ts';
 import { diffDocs } from './diff.ts';
@@ -73,7 +77,7 @@ import { addLink, linkedPath, LinkError, readLinks, removeLinks, resolveLink, ty
 import { generateDesign } from './generate.ts';
 import { PRD_FILE, prdMarkdown, readPrdDetailed, refreshSources, writePrd } from './prd.ts';
 import { proposeScope } from './scope.ts';
-import { checkRefs, livePages, reviewUpstream, type CheckResult, type Pages } from './upstream.ts';
+import { checkRefs, livePages, reviewUpstream, seenSide, type CheckResult, type Pages } from './upstream.ts';
 import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, setRole, setSeen, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
@@ -641,6 +645,95 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
         if (!closed) broadcast('refs:changed', refsView());
       });
     return { url, at: r.at };
+  };
+
+  /** The design's own files (src/files.ts): they change only while no round runs that reads them. */
+  const filesTree = () => listFiles(dir);
+  const filesChanged = () => {
+    const tree = filesTree();
+    broadcast('files:changed', { tree });
+    return tree;
+  };
+  const filesGuard = () => {
+    if (closed) throw new HttpError(409, 'Specfit is closing this design');
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; change the files when it is done`);
+  };
+  const filesError = (e: unknown): never => {
+    if (e instanceof FilesError) throw new HttpError(e.code === 'none' ? 404 : e.code === 'exists' ? 409 : 400, e.message);
+    throw e;
+  };
+  const filePath = (req: Request): string => {
+    const p = new URL(req.url).searchParams.get('path');
+    if (!p) throw new HttpError(400, 'give the path of a file');
+    return p;
+  };
+  const addUploaded = async (req: Request) => {
+    filesGuard();
+    const form = await importForm(req);
+    const items: { path: string; bytes: Uint8Array }[] = [];
+    for (const part of form.getAll('file')) {
+      if (part instanceof Blob) items.push({ path: (part as File).name, bytes: new Uint8Array(await part.arrayBuffer()) });
+    }
+    if (!items.length) throw new HttpError(400, 'send at least one file');
+    const into = form.get('into');
+    const replace = form.get('replace');
+    filesGuard();
+    const res = addFiles(dir, items, typeof into === 'string' && into ? into : undefined, replace === '1' || replace === 'true');
+    return { ...res, tree: filesChanged() };
+  };
+  const moveUploaded = async (req: Request) => {
+    const b = await body(req);
+    const from = nonEmptyText(b.from, 'from');
+    const to = nonEmptyText(b.to, 'to');
+    filesGuard();
+    try {
+      moveFile(dir, from, to);
+    } catch (e) {
+      filesError(e);
+    }
+    return { tree: filesChanged() };
+  };
+  const removeFile = async (req: Request) => {
+    const path = nonEmptyText((await body(req)).path, 'path');
+    filesGuard();
+    let trash = '';
+    try {
+      trash = removePath(dir, path, opts.home);
+    } catch (e) {
+      filesError(e);
+    }
+    return { trash: tildePath(trash), tree: filesChanged() };
+  };
+  const viewFile = (req: Request) => {
+    try {
+      return fileView(dir, filePath(req));
+    } catch (e) {
+      return filesError(e);
+    }
+  };
+  const rawFile = (req: Request) => {
+    const path = filePath(req);
+    try {
+      fileView(dir, path);
+    } catch (e) {
+      filesError(e);
+    }
+    const name = basename(path);
+    return new Response(Bun.file(join(dir, 'files', path)), {
+      headers: { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'x-content-type-options': 'nosniff' },
+    });
+  };
+  /** GET /api/refs/view?url=: the saved source of a reference, as Markdown. */
+  const viewRef = (req: Request) => {
+    const url = new URL(req.url).searchParams.get('url');
+    if (!url) throw new HttpError(400, 'give the address of a reference');
+    const ref = readRefs(dir).find(r => r.url === url);
+    if (!ref?.seen) throw new HttpError(404, `${url} is not a reference with a saved version`);
+    try {
+      return { md: seenSide(dir, ref.seen.source).md, version: ref.seen.version, url };
+    } catch {
+      throw new HttpError(404, `the saved version of ${url} cannot be read`);
+    }
   };
 
   const view = (md: string, version: number, history: VersionEntry[]) => {
@@ -1382,6 +1475,15 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     [/^\/api\/prd\/propose$/, { POST: async req => json(propose(req.body ? sentLang((await body(req)).lang) : undefined), 202) }],
     [/^\/api\/refs\/check$/, { POST: async req => json(checkNow(req.body ? await body(req) : {}), 202) }],
     [/^\/api\/refs\/review$/, { POST: async req => json(startReview(await body(req)), 202) }],
+    [/^\/api\/refs\/view$/, { GET: req => json(viewRef(req)) }],
+    [/^\/api\/files$/, {
+      GET: () => json({ tree: filesTree() }),
+      POST: async req => json(await addUploaded(req), 201),
+      PATCH: async req => json(await moveUploaded(req)),
+      DELETE: async req => json(await removeFile(req)),
+    }],
+    [/^\/api\/files\/view$/, { GET: req => json(viewFile(req)) }],
+    [/^\/api\/files\/raw$/, { GET: req => rawFile(req) }],
     [/^\/api\/refs$/, {
       POST: async req => json(editRefs('POST', await body(req)), 201),
       PATCH: async req => json(editRefs('PATCH', await body(req))),

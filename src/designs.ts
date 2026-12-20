@@ -118,7 +118,7 @@ export class TrashError extends Error {
 /** Where deleted designs go, in `home`: hidden, so never listed as one. */
 export const TRASH = '.trash';
 
-const stamp = (d: Date) => {
+export const stamp = (d: Date) => {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 };

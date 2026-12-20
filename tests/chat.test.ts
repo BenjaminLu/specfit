@@ -441,7 +441,7 @@ describe('chat over the server', () => {
   });
 
   test('opening a design writes design/.gitignore with */.chat/, the lock files, */.apply/, */.local.json and */.discuss/ (adding the lines one lacks), never the repo root', async () => {
-    const all = '*/.chat/\n*/.round.lock\n*/.apply/\n*/.server.lock\n*/.*.lock.*\n*/.local.json\n*/.discuss/\n';
+    const all = '*/.chat/\n*/.round.lock\n*/.apply/\n*/.server.lock\n*/.*.lock.*\n*/.local.json\n*/.discuss/\n*/files/\n';
     spawnSync('git', ['init', '-q', root]);
     writeFileSync(join(root, 'design', '.gitignore'), 'export/\n');
     start();

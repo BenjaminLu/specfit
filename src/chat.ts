@@ -178,7 +178,7 @@ export function readChat(dir: string, conversation: string): ChatLine[] {
 }
 
 /** What Specfit writes for itself, or for this machine, in a design's folder; see ignoreChatLogs. */
-export const SPECFIT_IGNORES = ['*/.chat/', '*/.round.lock', '*/.apply/', '*/.server.lock', '*/.*.lock.*', '*/.local.json', '*/.discuss/'] as const;
+export const SPECFIT_IGNORES = ['*/.chat/', '*/.round.lock', '*/.apply/', '*/.server.lock', '*/.*.lock.*', '*/.local.json', '*/.discuss/', '*/files/'] as const;
 
 /**
  * Keeps what Specfit writes for itself out of git, when the designs folder is in a git work
