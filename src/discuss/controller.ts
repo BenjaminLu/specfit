@@ -161,7 +161,8 @@ export function discussController(o: {
         onText: text => {
           if (live !== me) return;
           // Past what the page shows, more text is not kept: an agent could write without end.
-          if (running && running.size <= MAX_REPLY_CHARS) {
+          // `size` counts the blank line after the last piece: only when the text itself is over, and shown cut.
+          if (running && running.size - 2 <= MAX_REPLY_CHARS) {
             running.text.push(text);
             running.size += text.length + 2;
           }

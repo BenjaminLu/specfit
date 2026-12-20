@@ -502,6 +502,17 @@ describe('discuss', () => {
     await settled();
   });
 
+  test('live text one character short of the cap, then more: the note that it was cut is there', async () => {
+    start([ask(q('A')), h => (h.onText('x'.repeat(64 * 1024 - 1)), h.onText('dropped'), h.onText('more'), 'hang')]);
+    await post('discuss/start', {});
+    await settled();
+    await post('discuss/answers', { round: 1, answers: { A: { pick: 'a' } } });
+    const s = await until(async () => ((x: any) => (x.live ? x : null))(await get()));
+    expect(s.live.endsWith('…(cut)')).toBe(true);
+    await post('discuss/stop');
+    await settled();
+  });
+
   test('while a turn runs, another is 409; stop keeps everything and offers a retry', async () => {
     start([ask(q('A')), h => (h.onText('half a thought'), 'hang'), says('whole')]);
     await post('discuss/start', {});

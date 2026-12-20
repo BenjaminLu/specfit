@@ -169,7 +169,7 @@ async function chromePart(ref: PageRef, url: string, from: number): Promise<stri
           const texts = toolTexts(line);
           const hit = texts.find(t => /^(?:\[get_page_text\] )?Title: /.test(t) && t.includes('\n---\n'));
           if (hit) return hit;
-          const no = texts.find(t => /permission|not connected|no .*extension|error/i.test(t));
+          const no = texts.find(t => /permission|not connected|no .{0,200}extension|error/i.test(t));
           if (no) said = no;
           const end = /"type":"result".*?"result":("(?:[^"\\]|\\.)*")/.exec(line);
           if (end && !said) said = JSON.parse(end[1]!) as string;
@@ -268,7 +268,6 @@ export interface Page {
   design: SpecfitSource | null;
 }
 
-// No `<` inside a tag, quoted or not: a run of unclosed tags is not read to its end from each one.
 /** As /^[A-Za-z0-9+/\s]+=*\s*$/ tests it: base64 text, perhaps padded with `=`, in one pass. */
 export function isBase64(body: string): boolean {
   let e = body.length;
@@ -279,7 +278,52 @@ export function isBase64(body: string): boolean {
   return e > 0 && /^[A-Za-z0-9+/\s]+$/.test(body.slice(0, e));
 }
 
-const TAG = /<(?:a|img)\b(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/gi;
+const TAG_START = /<(?:a|img)\b/gi;
+
+/**
+ * `html` with `f` of each `<a …>` and `<img …>`, the tags /<(?:a|img)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi
+ * finds, in one pass: where a tag ends after a quote is the same from wherever the quote was reached, so
+ * it is worked out once for each quote.
+ */
+export function mapTags(html: string, f: (tag: string) => string): string {
+  /** For a quote that opens a value: the end of the tag it is in, or -1 when that never closes. */
+  const after = new Map<number, number>();
+  const endFrom = (from: number): number => {
+    const quotes: number[] = [];
+    let end = -1;
+    for (let i = from; i < html.length; ) {
+      const c = html[i]!;
+      if (c === '>') end = i + 1;
+      if (c === '>' || c === '<') break;
+      if (c !== '"' && c !== "'") {
+        i++;
+        continue;
+      }
+      const known = after.get(i);
+      if (known !== undefined) {
+        end = known;
+        break;
+      }
+      quotes.push(i);
+      const close = html.indexOf(c, i + 1);
+      if (close < 0) break;
+      i = close + 1;
+    }
+    for (const q of quotes) after.set(q, end);
+    return end;
+  };
+  let out = '';
+  let last = 0;
+  for (const m of html.matchAll(TAG_START)) {
+    if (m.index < last) continue;
+    const end = endFrom(m.index + m[0].length);
+    if (end < 0) continue;
+    out += html.slice(last, m.index) + f(html.slice(m.index, end));
+    last = end;
+  }
+  return out + html.slice(last);
+}
+
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`, 'i').exec(tag)?.[1] ?? '';
 
 /** The two bodies as one HTML document the importer takes: the title as a heading, macros in place, pictures named, links absolute. */
@@ -302,7 +346,7 @@ export function pageHtml(ref: PageRef, title: string, exported: string, adf: str
   if (!placed) html += found.map(m => m.html ?? '').join('\n');
 
   let images = 0;
-  html = html.replace(TAG, tag => {
+  html = mapTags(html, tag => {
     const abs = tag.replace(/(\s(?:href|src)=")\/(?!\/)/gi, `$1${ref.site}/`);
     if (!/^<img/i.test(tag)) return abs;
     const cls = attr(tag, 'class');
