@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appendChat, linksIn, MAX_REPLY_CHARS, readChat, replyText } from '../src/chat.ts';
 import { append, readDiscussion, startDiscussion } from '../src/discuss/log.ts';
+import { parsePieces } from '../src/scope.ts';
 import { parseDoc } from '../src/parse/doc.ts';
 import { bold, replyHTML } from '../ui/reply.ts';
 
@@ -201,4 +202,49 @@ test('L4 the one-pass bold reads as the old bold regex did (20,000 random lines)
     for (let i = 1 + rand(30); i > 0; i--) t += al[rand(al.length)];
     expect(bold(t), JSON.stringify(t)).toBe(old(t));
   }
+});
+
+describe('Round 6 sec: what the agent writes is cut when kept and when read', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'specfit-cap-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  const long = 'q'.repeat(10_000);
+
+  test("a round's question, why and options", () => {
+    const d = startDiscussion(dir, null);
+    const opt = (key: string) => ({ key, label: long, consequence: long, cost: long, targets: [] });
+    append(dir, d.id, { t: 'round', version: 0, questions: [{ id: 'A', title: long, question: long, why: long, targets: [], dependsOn: [], options: [opt('a'), opt('b')] }] });
+    const q = readDiscussion(dir, d.id)!.decisions[0]!.question;
+    for (const t of [q.title, q.question, q.why, q.options[0]!.label, q.options[0]!.consequence, q.options[0]!.cost!]) {
+      expect(t.length).toBeLessThan(4096 + 20);
+      expect(t.endsWith('…(cut)')).toBe(true);
+    }
+  });
+
+  test('a chat line written by another hand: its steps and error detail', () => {
+    mkdirSync(join(dir, '.chat'), { recursive: true });
+    const steps = Array.from({ length: 100 }, (_, i) => `${i}${'s'.repeat(2000)}`);
+    writeFileSync(join(dir, '.chat', 'c9.jsonl'), `${JSON.stringify({ role: 'agent', text: '', steps, error: { reason: 'agent', detail: long }, at: '2026-01-01T00:00:00Z' })}\n`);
+    const [l] = readChat(dir, 'c9');
+    expect(l!.steps!.length).toBe(40);
+    expect(l!.steps!.every(s => s.length <= 401)).toBe(true);
+    expect(l!.error!.detail.length).toBeLessThan(4096 + 20);
+  });
+
+  test("a piece's title and summary", () => {
+    const pieces = parsePieces(`piece: a | ${long} | ${long}\npiece: b | B | the other`)!;
+    expect(pieces[0]!.title.length).toBeLessThan(200 + 20);
+    expect(pieces[0]!.summary.length).toBeLessThan(2000 + 20);
+    expect(pieces[1]).toEqual({ id: 'b', title: 'B', summary: 'the other' });
+  });
+
+  test('one finder per set of targets: a new set links anew', () => {
+    const text = 'see flow:main#a and flow:main#b';
+    expect(replyHTML(text, ['flow:main#a'])).toContain('flow:main#a"');
+    expect(replyHTML(text, ['flow:main#a'])).not.toContain('flow:main#b"');
+    expect(replyHTML(text, ['flow:main#b'])).toContain('flow:main#b"');
+    expect(replyHTML(text, ['flow:main#b'])).not.toContain('flow:main#a"');
+  });
 });

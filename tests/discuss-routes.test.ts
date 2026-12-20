@@ -486,6 +486,22 @@ describe('discuss', () => {
     expect(s.discussion.decisions).toHaveLength(3);
   });
 
+  test('Round 6 sec: live text stops growing past the reply cap', async () => {
+    const chunk = 'x'.repeat(8 * 1024);
+    start([ask(q('A')), h => {
+      for (let i = 0; i < 200; i++) h.onText(chunk);
+      return 'hang';
+    }]);
+    await post('discuss/start', {});
+    await settled();
+    await post('discuss/answers', { round: 1, answers: { A: { pick: 'a' } } });
+    const s = await until(async () => ((x: any) => (x.live ? x : null))(await get()));
+    expect(s.live.length).toBeLessThan(64 * 1024 + 20);
+    expect(s.live.endsWith('…(cut)')).toBe(true);
+    await post('discuss/stop');
+    await settled();
+  });
+
   test('while a turn runs, another is 409; stop keeps everything and offers a retry', async () => {
     start([ask(q('A')), h => (h.onText('half a thought'), 'hang'), says('whole')]);
     await post('discuss/start', {});
