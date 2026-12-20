@@ -46,3 +46,9 @@ test('Markdown shown read-only drops marker comments: ids, comments, questions a
   const md = '# D\n\n<!-- @id p-1 -->\nText.\n<!-- @sf-comment id=c1 target="prose:doc#p-1" at=x status=open -->note<!-- /@sf-comment -->\n\n<!-- specfit:references -->\n## References\n<!-- /specfit:references -->\n';
   expect(withoutMarkers(md)).toBe('# D\n\nText.\n\n## References\n');
 });
+
+test("the page's bundle stays without the block parsers the export code could pull in", async () => {
+  const r = await Bun.build({ entrypoints: [new URL('../ui/main.ts', import.meta.url).pathname], target: 'browser', minify: true });
+  expect(r.success).toBe(true);
+  expect(r.outputs[0]!.size).toBeLessThan(2 * 1024 * 1024);
+});
