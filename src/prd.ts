@@ -100,6 +100,8 @@ export async function refreshSources(
   dir: string,
   read: (address: string, say: (l: string) => void) => Promise<Page> = readPage,
   version?: (address: string, say: (l: string) => void) => Promise<number>,
+  /** Called once the pages are read, before anything is saved; it throws to stop there (the design was closed meanwhile). */
+  beforeSave?: () => void,
 ): Promise<{ sources: string[]; notes: string[]; seen: { url: string; seen: Seen }[] }> {
   const s = readPrd(dir);
   if (!s) throw new ImportError('this design was not written from a PRD', 'notFile');
@@ -120,6 +122,7 @@ export async function refreshSources(
     }
   }
   // Read them all first: one that fails leaves source/ as it was.
+  beforeSave?.();
   // A page's source is named with its version, as a check names it: confluence-<id>-v<version>.html.
   const fresh = pages.map(p => saveSource(dir, p.version === null ? p.page.input.filename : p.page.input.filename.replace(/(\.[^.]*)?$/, `-v${p.version}$1`), p.page.input.bytes));
   const kept = s.sources.filter(x => !FROM_PAGE.test(x) || !pages.length);

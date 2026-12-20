@@ -305,6 +305,31 @@ test('a regenerate takes the PRD pages in: each one is seen at the version just 
   expect(shown.latest).toBeUndefined();
 });
 
+test('R7 a design deleted while a regenerate reads its PRD pages: the regenerate stops there, and writes nothing', async () => {
+  writeFileSync(join(home, 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=generate', process.execPath, fake], loginHint: 'fake login' }, lang: 'en' }));
+  const PRD = 'https://acme.atlassian.net/wiki/spaces/PM/pages/78/Groups';
+  let gate: Promise<void> | null = null;
+  let release!: () => void;
+  const page = (): Page => ({ title: 'Groups', input: { filename: 'confluence-78.html', bytes: Buffer.from('<h1>Groups</h1><p>Up to six.</p>') }, images: 0, macros: [], version: 3, design: null });
+  startHome({ read: async () => (await gate, page()), version: async () => 3 });
+  const name = ((await (await importForm([['kind', 'prd'], ['address', PRD]])).json()) as { name: string }).name;
+  const dir = join(home, name);
+  const at = `${server!.url}d/${encodeURIComponent(name)}/`;
+  const send = (path: string, b: unknown) => fetch(`${at}${path}`, { method: 'POST', headers: { origin: originOf(server!.url), 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  writePrd(dir, { ...readPrd(dir)!, pieces: [{ id: 'a', title: 'A', summary: 'a' }] });
+  expect((await send('api/prd/scope', { picked: ['a'], note: '' })).status).toBe(202);
+  for (let i = 0; i < 300 && ((await (await fetch(`${at}api/doc`)).json()) as any).prd.stage === 'generating'; i++) await Bun.sleep(50);
+  gate = new Promise<void>(r => (release = r));
+  const go = send('api/prd/regenerate', {});
+  await Bun.sleep(200);
+  const del = await fetch(`${server!.url}api/designs/trash`, { method: 'POST', headers: { origin: originOf(server!.url), 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+  expect(del.status).toBe(200);
+  release();
+  expect((await go).status).toBe(409);
+  await Bun.sleep(300);
+  expect(existsSync(dir)).toBe(false);
+});
+
 test("a page that is a Specfit export is imported as its design.md, whatever the form says: one version, the page a Design reference, no agent", async () => {
   const URL_ = 'https://acme.atlassian.net/wiki/spaces/ENG/pages/2077/Coffee+class+API+design';
   const md = '# Coffee class API\n\n<!-- @id p-goal -->\nBook a class.\n\n```erd id=core\nTable classes {\n  id int [pk]\n}\n```\n';

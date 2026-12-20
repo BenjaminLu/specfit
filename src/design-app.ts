@@ -480,13 +480,15 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     refreshing = true;
     try {
       const pages = opts.pages ?? livePages;
-      fresh = await refreshSources(dir, pages.read, pages.version);
+      fresh = await refreshSources(dir, pages.read, pages.version, notClosed);
     } catch (e) {
       if (e instanceof ImportError) throw new HttpError(502, e.message);
       throw e;
     } finally {
       refreshing = false;
     }
+    // The pages took a while: the design may have been closed (deleted, replaced) meanwhile.
+    notClosed();
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; regenerate when it is done`);
     writePrd(dir, { ...(readPrdDetailed(dir).state ?? state), sources: fresh.sources });
     const decisions = decisionRecords(dir).map(r => JSON.stringify({ question: r.title || r.question, answer: r.answer }));
