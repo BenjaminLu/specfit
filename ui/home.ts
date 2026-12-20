@@ -2,6 +2,7 @@
 // opens at d/<name>/. The server owns every write; the page asks it and goes on to the
 // design it made.
 
+import { dropped, MAX_BYTES, reason } from './drop-files.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
 import { initTheme, themeButton, toggleTheme } from './theme.ts';
@@ -174,6 +175,13 @@ function render(root: HTMLElement, l: Listing): void {
     <div class="hm-label">${esc(T('Repos to read (any number)', '要參考的倉庫（可多個）'))}</div>
     <div id="impRepos">${repoRow(true)}</div>
     <button type="button" class="hm-more" id="impMore">${esc(T('+ Another repo', '+ Another repo / 再加一個'))}</button>
+    <div class="hm-label">${esc(T('Related files (optional)', '相關檔案（選填）'))}</div>
+    <div class="hm-files">
+      <div class="hm-fdrop" id="impFilesDrop" role="button" tabindex="0" title="${esc(T('The agent reads these as background while it writes the design. You can change them later in the file tree under Document. At most 20 MB a file.', '產生 design 時 agent 會把它們當背景資料讀；之後在原文的檔案樹還能增減。每個檔案最多 20 MB。'))}">${UP_ICON}<span class="t-idle">${esc(T('Drop related files or folders here, or click to pick', '拖相關檔案或資料夾進來，或點這裡選'))}</span><span class="t-phone">${esc(T('Add related files', '加相關檔案'))}</span><span class="t-over">${esc(T('Let go to add them', '放開，加入相關檔案'))}</span><span class="hm-fsub">${esc(T('optional', '選填'))}</span></div>
+      <input id="impFilesInput" type="file" multiple hidden>
+      <ul class="hm-flist" id="impFilesList" hidden></ul>
+      <div class="hm-fsum" id="impFilesSum" hidden></div>
+    </div>
     <div class="hm-tip" id="impWait" role="status" hidden></div>
     <div class="hm-err" id="impErr" role="alert"></div>
     <div class="hm-foot"><span class="hm-tip">${esc(T("A PRD's address is kept as a reference.", 'PRD 網址會自動存成 reference。'))}</span><button class="btn primary" type="submit">${esc(T('Import', 'Import / 匯入'))}</button></div>
@@ -182,6 +190,44 @@ function render(root: HTMLElement, l: Listing): void {
   <div class="hm-tip hm-done" id="delDone" role="status" hidden></div>
   ${l.designs.length ? `<ul class="hm-list" id="list">${l.designs.map(row).join('')}</ul>` : emptyHTML()}
 </main>`;
+}
+
+const UP_ICON = '<svg viewBox="0 0 20 20"><path d="M10 13V4M6.5 7.5 10 4l3.5 3.5"/><path d="M3.5 12.5v2.5c0 .8.7 1.5 1.5 1.5h10c.8 0 1.5-.7 1.5-1.5v-2.5"/></svg>';
+
+/** A file in the form's Related files list: sent on Import unless it is refused (`why`). */
+interface Related {
+  path: string;
+  file: File;
+  why?: string;
+}
+let related: Related[] = [];
+
+/** The same list the server refuses names by (src/repo-read.ts DENY); the server still decides on upload. */
+const DENY = /seed|dump|backup|secret|credential|password|\.env/i;
+const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+/** Why the page will not send this file, in the page's language; null when it will. */
+function refusedHere(path: string, file: File): string | null {
+  if (file.size > MAX_BYTES) return reason({ why: 'larger than 20 MB', code: 'size' });
+  if (DENY.test(path)) return reason({ why: 'its name looks like data or a secret', code: 'secret' });
+  if (path.split('/').some(s => s.startsWith('.'))) return reason({ why: 'a hidden file or folder', code: 'hidden' });
+  return null;
+}
+
+function drawRelated(): void {
+  const list = $<HTMLElement>('#impFilesList');
+  const sum = $<HTMLElement>('#impFilesSum');
+  list.hidden = sum.hidden = !related.length;
+  list.innerHTML = related
+    .map((r, i) => {
+      const dir = r.path.includes('/') ? r.path.slice(0, r.path.lastIndexOf('/') + 1) : '';
+      const name = `<span class="fp">${dir ? `<b>${esc(dir)}</b>` : ''}${esc(r.path.slice(dir.length))}</span>`;
+      if (r.why) return `<li class="no">${name}<span class="fs">${esc(r.why)}</span></li>`;
+      return `<li>${name}<span class="fs">${esc(size(r.file.size))}</span><button type="button" class="fx" data-rm="${i}" title="${esc(T('Leave this one out', '不要這個'))}" aria-label="${esc(Tf('Remove {path}', '移除 {path}', { path: r.path }))}">✕</button></li>`;
+    })
+    .join('');
+  const n = related.filter(r => !r.why).length;
+  sum.innerHTML = `<span>${esc(n ? Tf('{n} files will go into the new design\'s Files', '{n} 個檔案，會放進新 design 的「檔案」', { n }) : T('None of these can be added', '這些都沒辦法加入'))}</span>`;
 }
 
 /** One repo row: the path of a git work tree and a branch (the checked-out one when empty). The first keeps the ids. */
@@ -239,6 +285,43 @@ function wire(): void {
     const f = e.dataTransfer?.files[0];
     if (f) pick(f);
   };
+  const fdrop = $('#impFilesDrop');
+  const finput = $<HTMLInputElement>('#impFilesInput');
+  const addRelated = (items: { path: string; file: File }[]) => {
+    for (const it of items) {
+      const why = refusedHere(it.path, it.file);
+      related = related.filter(r => r.path !== it.path);
+      related.push({ path: it.path, file: it.file, ...(why ? { why } : {}) });
+    }
+    drawRelated();
+  };
+  fdrop.onclick = () => finput.click();
+  fdrop.onkeydown = e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      finput.click();
+    }
+  };
+  finput.onchange = () => {
+    addRelated([...(finput.files ?? [])].map(f => ({ path: f.webkitRelativePath || f.name, file: f })));
+    finput.value = '';
+  };
+  fdrop.ondragover = e => {
+    e.preventDefault();
+    fdrop.classList.add('over');
+  };
+  fdrop.ondragleave = () => fdrop.classList.remove('over');
+  fdrop.ondrop = e => {
+    e.preventDefault();
+    fdrop.classList.remove('over');
+    if (e.dataTransfer) void dropped(e.dataTransfer).then(addRelated);
+  };
+  $('#impFilesList').onclick = e => {
+    const b = (e.target as Element).closest<HTMLElement>('[data-rm]');
+    if (!b) return;
+    related.splice(Number(b.dataset.rm), 1);
+    drawRelated();
+  };
   document.querySelectorAll<HTMLElement>('[data-cancel]').forEach(b => (b.onclick = () => show(null)));
   $('#noteX').onclick = () => {
     store.set(NOTE_KEY, 'off');
@@ -264,8 +347,15 @@ function wire(): void {
     }
   };
 
+  /** Where the Import button leads once the design is made but some files did not go in. */
+  let opens = '';
+
   form('impForm').onsubmit = async ev => {
     ev.preventDefault();
+    if (opens) {
+      location.href = opens;
+      return;
+    }
     const file = picked ?? $<HTMLInputElement>('#impFile').files?.[0];
     const address = $<HTMLInputElement>('#impUrl').value.trim();
     const kind = $('#impKind .on')?.dataset.kind === 'design' ? 'design' : 'prd';
@@ -282,6 +372,8 @@ function wire(): void {
     if (file) body.set('file', file);
     else body.set('address', address);
     body.set('kind', kind);
+    const sending = related.filter(r => !r.why);
+    if (sending.length && kind === 'design') body.set('hold', '1');
     for (const row of document.querySelectorAll<HTMLElement>('#impRepos .hm-repo')) {
       const repo = $<HTMLInputElement>('[data-repo]', row).value.trim();
       if (!repo) continue;
@@ -292,9 +384,40 @@ function wire(): void {
     $('#impWait').hidden = !address;
     if (address) $('#impWait').textContent = T('Reading the page… a page behind a login opens in your Chrome for a moment.', '讀取頁面中…需要登入的頁面會在你的 Chrome 開一下分頁。');
     try {
-      const r = await send<{ name: string }>('api/designs/import', body, false);
+      const r = await send<{ name: string; held?: boolean }>('api/designs/import', body, false);
+      const at = designUrl(r.name);
+      // The files go in one by one before the agent stage starts; one that fails stays in the list and the rest go on.
+      let failed = false;
+      for (const f of sending) {
+        const part = new FormData();
+        part.append('file', f.file, f.path);
+        try {
+          const up = await send<{ refused?: { why: string; code?: string }[] }>(`${at}api/files`, part, false);
+          if (up.refused?.length) f.why = reason(up.refused[0]!);
+        } catch (e) {
+          f.why = (e as { status?: number }).status === 413 ? reason({ why: 'larger than 20 MB', code: 'size' }) : (e as Error).message;
+        }
+        failed ||= !!f.why;
+      }
+      drawRelated();
+      if (r.held) {
+        try {
+          await send(`${at}api/import/go`, '{}', true);
+        } catch (e) {
+          failed = true;
+          $('#impErr').textContent = Tf('The design was made, but the agent did not start: {why}', '設計已建立，但 agent 沒有開始：{why}', { why: (e as Error).message });
+        }
+      }
       // The design opens on its import: the converted text now, the agent's blocks as they come.
-      location.href = designUrl(r.name);
+      if (!failed) {
+        location.href = at;
+        return;
+      }
+      opens = at;
+      $('#impWait').hidden = true;
+      busy(form('impForm'), false);
+      for (const x of form('impForm').querySelectorAll<HTMLElement>('input,button:not([type=submit])')) (x as HTMLButtonElement).disabled = true;
+      $('#impForm [type=submit]').textContent = T('Open the design', '打開 design');
     } catch (e) {
       $('#impWait').hidden = true;
       $('#impErr').textContent = whyNot(e, '');

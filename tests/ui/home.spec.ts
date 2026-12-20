@@ -257,6 +257,155 @@ test('A PRD import opens the design with only its title, and no agent runs', asy
   expect(existsSync(join(app.dir, '..', 'Group-booking', 'prd.json'))).toBe(true);
 });
 
+/** Drops files named by their relative paths (and `big` ones over 20 MB) on the Import form's related-files area. */
+async function dropRelated(page: import('@playwright/test').Page, paths: string[], big: string[] = []) {
+  await page.evaluate(
+    ({ paths, big }) => {
+      const dt = new DataTransfer();
+      for (const p of paths) dt.items.add(new File(['hello ' + p], p, { type: 'text/plain' }));
+      for (const p of big) dt.items.add(new File([new Uint8Array(21 * 1024 * 1024)], p));
+      const el = document.querySelector('#impFilesDrop')!;
+      el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    },
+    { paths, big },
+  );
+}
+
+/** What the page asks the server while importing, in order; the import is marked `hold` when the server answered that it held. */
+function watch(page: import('@playwright/test').Page) {
+  const seen: string[] = [];
+  page.on('request', r => {
+    const u = new URL(r.url());
+    if (r.method() === 'POST' && /\/api\/(designs\/import|files|import\/go)$/.test(u.pathname)) seen.push(u.pathname.replace(/^\/d\/[^/]+/, ''));
+  });
+  page.on('response', async r => {
+    if (r.request().method() === 'POST' && r.url().endsWith('/api/designs/import') && ((await r.json().catch(() => ({}))) as { held?: boolean }).held) seen[seen.indexOf('/api/designs/import')] += ' hold';
+  });
+  return seen;
+}
+
+test('Import has a Related files part under the repos, its explanation is a tooltip, and the document drop area stays', async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.locator('#btnImport').click();
+  const form = page.locator('#impForm');
+  await expect(form.locator('.hm-label', { hasText: 'Related files (optional)' })).toBeVisible();
+  const area = page.locator('#impFilesDrop');
+  await expect(area).toBeVisible();
+  await expect(area).toHaveAttribute('title', /20 MB/);
+  await expect(page.locator('#impDrop')).toContainText('Or drop a file here (.md / .html)');
+  // It sits after the repos.
+  const y = async (sel: string) => (await page.locator(sel).boundingBox())!.y;
+  expect(await y('#impFilesDrop')).toBeGreaterThan(await y('#impMore'));
+  // A drop on the document's area is still the document, not a related file.
+  await page.locator('#impDrop').evaluate(el => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['# A\n'], 'a.md'));
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('#impDrop')).toContainText('a.md');
+  await expect(page.locator('#impFilesList li')).toHaveCount(0);
+  expect(app.errors).toEqual([]);
+});
+
+test('dropped files are listed with their size and a remove button; refused ones stay struck through with the reason', async ({ page, app }) => {
+  await page.goto(`${app.url}?lang=zh-TW`);
+  await page.locator('#btnImport').click();
+  await expect(page.locator('#impForm .hm-label', { hasText: '相關檔案（選填）' })).toBeVisible();
+  await dropRelated(page, ['brand/brand-copy.md', 'notes.md', '.env'], ['recording.mov']);
+  const rows = page.locator('#impFilesList li');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0)).toContainText('brand/brand-copy.md');
+  await expect(rows.nth(0).locator('.fs')).toHaveText(/\d+ B|\d+(\.\d)? KB/);
+  await expect(rows.nth(0).locator('.fx')).toHaveCount(1);
+  await expect(rows.nth(1)).toContainText('notes.md');
+  await expect(rows.nth(2)).toHaveClass(/\bno\b/);
+  await expect(rows.nth(2)).toContainText('.env');
+  await expect(rows.nth(2)).toContainText('檔名看起來像資料或機密');
+  await expect(rows.nth(2).locator('.fx')).toHaveCount(0);
+  await expect(rows.nth(3)).toHaveClass(/\bno\b/);
+  await expect(rows.nth(3)).toContainText('recording.mov');
+  await expect(rows.nth(3)).toContainText('大於 20 MB');
+  expect(await rows.nth(3).locator('.fp').evaluate(el => getComputedStyle(el).textDecorationLine)).toBe('line-through');
+  await expect(page.locator('#impFilesSum')).toContainText('2 個檔案');
+  // ✕ takes a row out.
+  await rows.nth(1).locator('.fx').click();
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator('#impFilesSum')).toContainText('1 個檔案');
+  expect(app.errors).toEqual([]);
+});
+
+test('Import a Design spec with files: the import holds, each file goes in, then go; the design opens with them in its tree', async ({ page, app }) => {
+  useFake(app, 'import', { FAKE_STEP: '300' });
+  const seen = watch(page);
+  await page.goto(app.url);
+  await page.locator('#btnImport').click();
+  await page.locator('#impKind [data-kind=design]').click();
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
+  await dropRelated(page, ['brand/brand-copy.md', 'notes.md', '.env']);
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page).toHaveURL(/\/d\/Booking-rules\/$/);
+  expect(seen).toEqual(['/api/designs/import hold', '/api/files', '/api/files', '/api/import/go']);
+  await expect(page.locator('#status .agent')).toHaveCount(0, { timeout: 20_000 });
+  const files = join(app.dir, '..', 'Booking-rules', 'files');
+  expect(readFileSync(join(files, 'brand/brand-copy.md'), 'utf8')).toBe('hello brand/brand-copy.md');
+  expect(readFileSync(join(files, 'notes.md'), 'utf8')).toBe('hello notes.md');
+  expect(existsSync(join(files, '.env'))).toBe(false);
+  await page.goto(`${app.url}d/Booking-rules/#prose`);
+  await expect(page.locator('#ftree')).toContainText('notes.md');
+  await page.locator('#ftree [data-dir="files/brand"]').click();
+  await expect(page.locator('#ftree')).toContainText('brand-copy.md');
+  expect(app.errors).toEqual([]);
+});
+
+test('Import a PRD with files: no hold and no go; the files are uploaded and the design opens with them', async ({ page, app }) => {
+  useFake(app, 'crash');
+  const seen = watch(page);
+  await page.goto(app.url);
+  await page.locator('#btnImport').click();
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Group booking\n\nGroups of up to six.\n') });
+  await dropRelated(page, ['brand/brand-copy.md', 'notes.md']);
+  await page.locator('#impForm [type=submit]').click();
+  await expect(page).toHaveURL(/\/d\/Group-booking\/$/);
+  expect(seen).toEqual(['/api/designs/import', '/api/files', '/api/files']);
+  const files = join(app.dir, '..', 'Group-booking', 'files');
+  expect(readdirSync(files).sort()).toEqual(['brand', 'notes.md']);
+  await page.goto(`${app.url}d/Group-booking/#prose`);
+  await expect(page.locator('#ftree')).toContainText('notes.md');
+  expect(app.errors).toEqual([]);
+});
+
+test('a file that fails to upload is listed in the form, the others go in, go still runs, and Open the design leaves', async ({ page, app }) => {
+  useFake(app, 'import', { FAKE_STEP: '300' });
+  const seen = watch(page);
+  let failed = false;
+  await page.route('**/api/files', async route => {
+    if (!failed) {
+      failed = true;
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'disk on fire' }) });
+    } else await route.continue();
+  });
+  await page.goto(`${app.url}?lang=en`);
+  await page.locator('#btnImport').click();
+  await page.locator('#impKind [data-kind=design]').click();
+  await page.locator('#impFile').setInputFiles({ name: 'spec.md', mimeType: 'text/markdown', buffer: Buffer.from('# Booking rules\n\nA class holds 8.\n') });
+  await dropRelated(page, ['first.md', 'second.md']);
+  await page.locator('#impForm [type=submit]').click();
+  const rows = page.locator('#impFilesList li');
+  await expect(rows.first()).toHaveClass(/\bno\b/);
+  await expect(rows.first()).toContainText('first.md');
+  await expect(rows.first()).toContainText('disk on fire');
+  await expect(rows.nth(1)).not.toHaveClass(/\bno\b/);
+  const go = page.locator('#impForm [type=submit]');
+  await expect(go).toHaveText('Open the design');
+  await expect(go).toBeEnabled();
+  await expect(page).toHaveURL(`${app.url}?lang=en`);
+  expect(seen).toEqual(['/api/designs/import hold', '/api/files', '/api/files', '/api/import/go']);
+  expect(readdirSync(join(app.dir, '..', 'Booking-rules', 'files'))).toEqual(['second.md']);
+  await go.click();
+  await expect(page).toHaveURL(/\/d\/Booking-rules\/$/);
+});
+
 test.describe('language and theme', () => {
   test('the language chosen in a design holds on the home page, and back', async ({ page, app }) => {
     await page.goto(`${app.url}d/coffee/`);
