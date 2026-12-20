@@ -1139,3 +1139,62 @@ button.rf-tag{cursor:pointer}
 .doc .prd-src-h{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:12px 0 4px}
 .doc .prd-src .pp{margin:8px 0}
 .doc .prd-code{font:12px/1.5 var(--mono);background:var(--surface-2,var(--bg));border-radius:8px;padding:10px 12px;overflow:auto;white-space:pre}
+
+/* The tree of what the design reads, and a node read-only in the middle (from the prototype's file-tree.build.ts, as is) */#app{--rail:264px}
+@media (max-width: 1100px){#app{--rail:216px}}
+.ftree{margin:2px 0 8px 6px;display:flex;flex-direction:column;gap:1px}
+.ftree.drop{outline:1.5px dashed var(--accent-line);outline-offset:4px;border-radius:10px}
+.fnode{--lv:0;display:flex;align-items:center;gap:5px;border:0;background:none;padding:4px 4px 4px calc(4px + var(--lv) * 15px);border-radius:7px;font:12.5px/1.35 var(--font);color:var(--fg-2);text-align:left;cursor:pointer;min-width:0;position:relative;width:100%}
+.fnode:hover{background:var(--surface-2);color:var(--fg)}
+.fnode.on{background:var(--surface);box-shadow:0 0 0 1px var(--line),var(--edge);color:var(--fg);font-weight:550}
+.fnode.target{background:var(--accent-bg);box-shadow:inset 0 0 0 1.5px var(--accent-line)}
+.fch{width:12px;height:12px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}
+.fch svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+.fdir.open>.fhead .fch svg{transform:rotate(90deg)}
+.fi{width:15px;height:15px;flex:none;display:inline-flex;color:var(--muted)}
+.fi svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:round;stroke-linecap:round}
+.fhead .fi{color:var(--fg-2)}
+.fhead .fn{font-weight:600;color:var(--fg)}
+.fc{font:10px var(--mono);color:var(--muted);flex:none}
+.fkids{position:relative;display:none;flex-direction:column;gap:1px}
+.fdir.open>.fkids{display:flex}
+.fkids:before{content:"";position:absolute;top:0;bottom:4px;left:calc(10px + var(--glv,0) * 15px);border-left:1px solid var(--line)}
+.fdir .fdir .fkids:before{left:25px}
+.fnode .fn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fnode .fk{font:600 9px/1.5 var(--mono);padding:0 5px;border-radius:999px;border:1px solid var(--line-strong);color:var(--muted);flex:none}
+.fnode .fk.prd{background:var(--amber-bg);color:var(--amber-ink);border-color:transparent}
+.fnode .fk.des{background:var(--accent-bg);color:var(--fg);border-color:var(--accent-line)}
+.fnode .fv{font:10px var(--mono);color:var(--muted);flex:none}
+.fnode .fv.upd{color:var(--on-amber);background:var(--amber);padding:0 5px;border-radius:999px;font-weight:600}
+.fnode .fnew{font:600 9px var(--mono);color:var(--green-ink);flex:none}
+.fnode .fm{flex:none;width:18px;height:18px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);opacity:0}
+.fnode:hover .fm,.fnode.on .fm,.fnode .fm.open{opacity:1}
+.fnode .fm:hover{background:var(--surface-3)}
+.fadd{display:flex;align-items:center;gap:6px;margin-top:6px;border:1px dashed var(--line-strong);background:none;border-radius:8px;padding:5px 8px;font:12px var(--font);color:var(--muted);cursor:pointer;width:100%}
+.fadd:hover{color:var(--fg);border-color:var(--accent-line)}
+.fdrag{position:fixed;z-index:60;pointer-events:none;display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-lg);border-radius:9px;padding:6px 10px;font:12px var(--mono);transform:rotate(-2deg)}
+.fmenu{position:absolute;left:calc(100% + 6px);top:-6px;bottom:auto;width:236px;cursor:default;font-weight:400}
+.fmenu .vitem{display:flex}
+.ro-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted);border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:8px 12px;margin:0 0 18px}
+.side-acts{display:flex;gap:2px;margin-left:auto;align-items:center}
+.side-acts button{border:0;background:none;width:28px;height:28px;border-radius:8px;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.side-acts button:hover{background:var(--surface-2);color:var(--fg)}
+.side-acts svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#app.sidemax{grid-template-columns:0 0 minmax(0,1fr)!important;column-gap:0}
+#app.sidemax>:not(.top):not(.side){display:none!important}
+#app.sidemax .side-body{max-width:860px;margin:0 auto;width:100%}
+@media (max-width: 860px){
+  .ftree{margin:0;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:6px;box-shadow:var(--edge)}
+  .fnode{padding:9px 6px 9px calc(6px + var(--lv) * 18px);font-size:14px}.fnode .fm{opacity:1;width:28px;height:28px}
+  .fkids:before{left:13px}.fdir .fdir .fkids:before{left:31px}
+  .fmenu{left:auto;right:0;top:calc(100% + 4px)}
+  .fadd{padding:10px;font-size:13.5px}
+  .side-acts{display:none}
+}
+
+/* The tree under Document (ui/file-tree.ts) beyond the prototype: a page not followed, a folder renamed or asked about, links on the read-only bar */
+.fnode.off{opacity:.55}
+.fnode .frename{flex:1;min-width:0;font:inherit;border:1px solid var(--accent-line);border-radius:5px;padding:0 4px;background:var(--surface);color:var(--fg)}
+.fask{display:inline-flex;gap:4px;flex:none}.fask .btn{padding:1px 8px;font-size:11.5px}
+.fhead:has(.fask) .fn{white-space:normal}
+.ro-bar a.btn{color:inherit;text-decoration:none}

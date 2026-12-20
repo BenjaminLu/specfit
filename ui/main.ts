@@ -32,6 +32,8 @@ import { chatFailed, curAgent, failureHTML, initChat, liveLine, loadChat, onChat
 import { initDiscuss, loadDiscuss, onDiscuss, showLit, showPoint } from './discuss.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { openRefs, refreshRefs } from './refs-modal.ts';
+import { initTree, loadTree, placeTree, renderTree, setTree } from './file-tree.ts';
+import { forgetFiles, initFileView, nodeHead, nodeHTML } from './file-view.ts';
 import { initScopeCard, noDesignYet, prdSubtitle } from './scope-card.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { langMenu, pickLang, wireLang } from './lang.ts';
@@ -226,6 +228,15 @@ function renderPane(v: ViewId): void {
   const d = shown();
   if (!d) return;
   const content = $('.content', panes[v]);
+  if (v === 'prose' && UI.node) {
+    content.innerHTML = nodeHTML(UI.node, () => {
+      if (!UI.node) return;
+      renderPane('prose');
+      requestAnimationFrame(renderOverlay);
+    });
+    drawDiagrams();
+    return;
+  }
   const rc = contextFor(d);
   content.innerHTML = renderView(v, rc);
   if (v === 'api') fillSignatures(rc, content);
@@ -284,6 +295,12 @@ function renderAll(opts: { side?: boolean } = {}): void {
 function renderHead(): void {
   const d = shown();
   const view = VIEWS.find(x => x.id === UI.view)!;
+  if (UI.view === 'prose' && UI.node) {
+    const h = nodeHead(UI.node);
+    $('#viewTitle').textContent = h.title;
+    $('#viewBlock').textContent = h.sub;
+    return;
+  }
   $('#viewTitle').textContent = viewName(UI.view);
   const blocks = d && view.kind !== 'prose' ? blocksOf(d, view.kind) : [];
   $('#viewBlock').textContent =
@@ -412,6 +429,11 @@ function drawGhosts(): void {
 function switchView(v: ViewId, fromHash = false): void {
   if (!panes[v]) return;
   UI.view = v;
+  // Any view, Document too, shows the design: a node of the tree is left.
+  if (UI.node) {
+    UI.node = null;
+    renderPane('prose');
+  }
   if (!fromHash) setHash(v);
   for (const id of VIEWS) panes[id.id].classList.toggle('show', id.id === v);
   renderHead();
@@ -689,6 +711,20 @@ function renderRail(): void {
         }</button>`,
     ).join('') + foot;
   UI.verFlip = false;
+  placeTree();
+}
+
+/** Shows a node of the tree in the middle (null: design.md, as Document shows it). */
+function showNode(id: string | null): void {
+  if (UI.view !== 'prose' || (!id && UI.node)) switchView('prose');
+  if (id === UI.node) return renderTree();
+  UI.node = id;
+  hideHover();
+  renderPane('prose');
+  renderHead();
+  renderTree();
+  $('#panes').scrollTop = 0;
+  requestAnimationFrame(renderOverlay);
 }
 
 function when(iso: string): string {
@@ -1122,9 +1158,11 @@ function listen(): void {
       if (!S.data) return;
       S.data.refs = r;
       refreshRefs();
+      renderTree();
       renderTop();
       renderCoach();
     });
+    on<{ tree: Parameters<typeof setTree>[0] }>('files:changed', d => setTree(d.tree));
     // The agent or its model changed (the menu, or a specfit.json edited by hand): the head and the pill follow.
     es.addEventListener('config', () => void reload());
     on<Parameters<typeof onApplyDone>[0]>('apply:done', d => {
@@ -1660,6 +1698,8 @@ function wire(): void {
   );
   $('#rail').addEventListener('click', e => {
     const t = e.target as Element;
+    // The tree under Document has its own clicks.
+    if (e.composedPath().some(x => (x as Element).id === 'ftree')) return;
     const vb = t.closest<HTMLElement>('.vbtn');
     if (vb) return switchView(vb.dataset.view as ViewId);
     if (t.closest('#verPill')) {
@@ -1890,6 +1930,22 @@ async function boot(): Promise<void> {
   initDiscuss();
   initScopeCard(renderSide);
   initAppendix();
+  initFileView();
+  initTree({
+    show: showNode,
+    // After the click that asked for it, which would close the menu again.
+    versions: () =>
+      setTimeout(() => {
+        UI.verOpen = true;
+        renderRail();
+      }),
+    exportAll: openExport,
+    filesChanged: () => {
+      forgetFiles();
+      if (UI.node?.startsWith('file:')) renderPane('prose');
+    },
+  });
+  void loadTree();
   enableTableDrag(() => {
     renderPane('er');
     applyZoom('er');

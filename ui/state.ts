@@ -208,6 +208,8 @@ export function liveComments(): Comment[] {
 
 export const UI = {
   view: 'seq' as ViewId,
+  /** The tree node shown read-only in the middle (`ref:<url>`, `file:<path>`); null: design.md, as Document shows it. */
+  node: null as string | null,
   /** What a document imported into an empty design is: a PRD (the default, as on the home page) or a design spec. */
   importKind: 'prd' as 'prd' | 'design',
   side: 'chat' as 'discuss' | 'chat' | 'comments' | 'changes',

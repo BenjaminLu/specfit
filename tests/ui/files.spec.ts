@@ -1,0 +1,222 @@
+// The tree under Document: design.md, the reference pages and the design's own files in folders; folders open
+// and close and stay so; a node is shown read-only in the middle; files and folders are dropped in, refused
+// ones are named with the reason; a file is removed to the trash. Run: bunx playwright test tests/ui/files.spec.ts
+import type { Page } from '@playwright/test';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { expect, open, test, type App } from './app.ts';
+
+test.use({ fixture: 'upstream' });
+
+/** Files under the design's files/, written before the page opens. */
+function files(app: App, list: Record<string, string>) {
+  for (const [path, text] of Object.entries(list)) {
+    const at = join(app.dir, 'files', path);
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, text);
+  }
+}
+
+const node = (page: Page, name: string) => page.locator('#ftree .fnode').filter({ has: page.locator('.fn', { hasText: new RegExp(`^${name.replace(/[.]/g, '\\.')}$`) }) });
+
+/** A drop on `target` of files named by their relative paths; `big` names one over 2 MB. */
+async function drop(page: Page, target: string, paths: string[], big: string[] = []) {
+  await page.evaluate(
+    ({ target, paths, big }) => {
+      const dt = new DataTransfer();
+      for (const p of paths) dt.items.add(new File(['hello ' + p], p, { type: 'text/plain' }));
+      for (const p of big) dt.items.add(new File([new Uint8Array(2 * 1024 * 1024 + 10)], p));
+      const el = document.querySelector(target)!;
+      el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    },
+    { target, paths, big },
+  );
+}
+
+test('the tree lists design.md, reference pages and files in folders', async ({ page, app }) => {
+  files(app, { 'notes/brand-copy.md': '# Brand\n', 'legacy-specs/booking-v1.md': 'v1', 'error-codes.xlsx': 'x' });
+  await open(page, app, 'prose');
+  const tree = page.locator('#rail #ftree');
+  await expect(tree).toBeVisible();
+  // Top level: design.md with its version, then the two folders, then the add row.
+  // The check run on opening may write the References section as a version.
+  await expect(node(page, 'design.md').locator('.fv')).toHaveText(/^v\d+$/);
+  await expect(node(page, 'design.md')).toHaveClass(/\bon\b/);
+  await expect(tree.locator(':scope > .fdir > .fhead .fn')).toHaveText(['參考頁面', '檔案']);
+  await expect(tree.locator(':scope > .fdir > .fhead .fc')).toHaveText(['3', '3']);
+  await expect(node(page, 'Coffee class booking').locator('.fk')).toHaveText('PRD');
+  await expect(node(page, 'Coffee class booking').locator('.fv')).toHaveText('v9');
+  await expect(node(page, 'coffee-api').locator('.fk')).toHaveText('Design');
+  await expect(node(page, 'coffee-api').locator('.fv.upd')).toHaveText('→v16');
+  await expect(node(page, 'coffee-api').locator('.fv.upd')).toHaveAttribute('title', '你用的是 v14，Confluence 上現在是 v16');
+  await expect(node(page, 'Booking error codes')).toHaveClass(/\boff\b/);
+  // Files: folders first, then files; a folder says how many it holds.
+  const kids = tree.locator('[data-dir="files"] + .fkids');
+  await expect(kids.locator(':scope > .fdir > .fhead .fn')).toHaveText(['legacy-specs', 'notes']);
+  await expect(kids.locator(':scope > .fnode .fn')).toHaveText(['error-codes.xlsx']);
+  await expect(page.locator('[data-dir="files/notes"] .fc')).toHaveText('1');
+  await expect(tree.locator('.fadd')).toHaveText('＋ 加檔案');
+  await expect(tree.locator('.fadd')).toHaveAttribute('title', '也可以把檔案或整個資料夾直接拖到這裡');
+  // Each node's ⋯ has the items of its kind.
+  await node(page, 'coffee-api').locator('.fm').click();
+  await expect(page.locator('#ftree .fmenu .vt')).toHaveText(['檢視改動', '不再追蹤', '在 Confluence 打開', '移除']);
+  await expect(page.locator('#ftree .fmenu .vw')).toHaveText(['v14 → v16，影響到的地方變成待確認', '停在 v14']);
+  await page.locator('[data-dir="files/notes"] .fm').click();
+  await expect(page.locator('#ftree .fmenu .vt')).toHaveText(['加檔案到這裡', '重新命名', '移除整個資料夾']);
+  await page.locator('[data-dir="files"]').click();
+  await expect(page.locator('#ftree .fmenu')).toHaveCount(0);
+  expect(app.errors).toEqual([]);
+});
+
+test('a folder opens and closes and stays so after reload', async ({ page, app }) => {
+  files(app, { 'notes/brand-copy.md': '# Brand\n' });
+  await open(page, app, 'prose');
+  await expect(node(page, 'brand-copy.md')).toBeHidden();
+  await page.locator('[data-dir="files/notes"]').click();
+  await expect(node(page, 'brand-copy.md')).toBeVisible();
+  await expect(page.locator('[data-dir="files/notes"]')).toHaveAttribute('aria-expanded', 'true');
+  await page.locator('[data-dir="refs"]').click();
+  await expect(node(page, 'Coffee class booking')).toBeHidden();
+  await page.reload();
+  await expect(node(page, 'brand-copy.md')).toBeVisible();
+  await expect(node(page, 'Coffee class booking')).toBeHidden();
+  await page.locator('[data-dir="files/notes"]').click();
+  await expect(node(page, 'brand-copy.md')).toBeHidden();
+  expect(app.errors).toEqual([]);
+});
+
+test('clicking a PRD shows it read-only', async ({ page, app }) => {
+  files(app, { 'notes/brand-copy.md': '# Brand copy\n\nSay **coffee**.\n', 'error-codes.xlsx': 'binary' });
+  await open(page, app, 'prose');
+  await node(page, 'Coffee class booking').click();
+  await expect(node(page, 'Coffee class booking')).toHaveClass(/\bon\b/);
+  await expect(node(page, 'design.md')).not.toHaveClass(/\bon\b/);
+  const pane = page.locator('.pane.show .content');
+  await expect(pane.locator('.ro-bar')).toContainText('唯讀 · 從 Confluence 讀進來的 v9');
+  await expect(pane.locator('.ro-bar [data-ro-open]')).toHaveText('在 Confluence 打開');
+  await expect(pane.locator('h1')).toHaveText('Page 2001');
+  await expect(page.locator('#viewTitle')).toHaveText('PRD');
+  await expect(page.locator('#viewBlock')).toHaveText('Coffee class booking · Confluence v9');
+  // A text file: its name and when it was added; a file that is not text: its size and Download.
+  await page.locator('[data-dir="files/notes"]').click();
+  await node(page, 'brand-copy.md').click();
+  await expect(pane.locator('.ro-bar')).toContainText(/唯讀 · brand-copy\.md · .+ 加入/);
+  await expect(pane.locator('h1')).toHaveText('Brand copy');
+  await node(page, 'error-codes.xlsx').click();
+  await expect(pane.locator('.ro-bar')).toContainText('error-codes.xlsx · 6 B');
+  await expect(pane.locator('.ro-bar a[download]')).toHaveText('下載');
+  await expect(pane.locator('.ro-bar a[download]')).toHaveAttribute('href', 'api/files/raw?path=error-codes.xlsx');
+  // design.md, or Document in the rail, is the document again.
+  await node(page, 'design.md').click();
+  await expect(pane.locator('.ro-bar')).toHaveCount(0);
+  await expect(page.locator('#viewTitle')).toHaveText('原文');
+  expect(app.errors).toEqual([]);
+});
+
+test('dropping a folder adds its files in place', async ({ page, app }) => {
+  files(app, { 'notes/brand-copy.md': '# Brand\n' });
+  await open(page, app, 'prose');
+  // While dragging: the tree outlined, the folder under the pointer marked, and where the drop goes.
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['x'], 'meeting-notes.md'));
+    document.querySelector('[data-dir="files/notes"]')!.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('#ftree')).toHaveClass(/\bdrop\b/);
+  await expect(page.locator('[data-dir="files/notes"]')).toHaveClass(/\btarget\b/);
+  await expect(page.locator('#ftree .fadd')).toHaveText('放開，加入 meeting-notes.md 到 notes/');
+  await drop(page, '[data-dir="files/notes"]', ['minutes/2026-12.md', 'minutes/old/2026-11.md']);
+  await expect(page.locator('#ftree')).not.toHaveClass(/\bdrop\b/);
+  await expect(node(page, '2026-12.md')).toBeVisible();
+  expect(existsSync(join(app.dir, 'files/notes/minutes/2026-12.md'))).toBe(true);
+  expect(existsSync(join(app.dir, 'files/notes/minutes/old/2026-11.md'))).toBe(true);
+  await expect(node(page, '2026-12.md').locator('.fnew')).toHaveText('新加');
+  await expect(page.locator('[data-dir="files/notes"] .fc')).toHaveText('3');
+  // Dropped anywhere else in the tree: at the top of Files.
+  await drop(page, '#ftree .fadd', ['loose.md']);
+  await expect(node(page, 'loose.md')).toBeVisible();
+  expect(existsSync(join(app.dir, 'files/loose.md'))).toBe(true);
+  expect(app.errors).toEqual([]);
+});
+
+test('a refused file is named with its reason', async ({ page, app }) => {
+  await open(page, app, 'prose');
+  const posts: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/files')) posts.push(r.url());
+  });
+  await drop(page, '[data-dir="files"]', ['ok.md', '.env'], ['huge.bin']);
+  await expect(page.locator('.toast').filter({ hasText: '沒有加入' })).toContainText('huge.bin（大於 2 MB）');
+  await expect(page.locator('.toast').filter({ hasText: '沒有加入' })).toContainText('.env（');
+  await expect(node(page, 'ok.md')).toBeVisible();
+  expect(existsSync(join(app.dir, 'files/huge.bin'))).toBe(false);
+  // The big one never left the page.
+  expect(posts).toHaveLength(2);
+  expect(app.errors.filter(e => !/status of 4\d\d/.test(e))).toEqual([]);
+});
+
+test('Remove moves a file to the trash', async ({ page, app }) => {
+  files(app, { 'error-codes.xlsx': 'x' });
+  await open(page, app, 'prose');
+  await node(page, 'error-codes.xlsx').click();
+  await node(page, 'error-codes.xlsx').locator('.fm').click();
+  await page.locator('#ftree .fmenu [data-act="remove"]').click();
+  await expect(node(page, 'error-codes.xlsx')).toHaveCount(0);
+  expect(existsSync(join(app.dir, 'files/error-codes.xlsx'))).toBe(false);
+  const trash = join(app.dir, '..', '.trash');
+  const bins = readdirSync(trash);
+  expect(bins.some(b => existsSync(join(trash, b, 'error-codes.xlsx')))).toBe(true);
+  // What was shown goes back to design.md.
+  await expect(page.locator('.pane.show .content .ro-bar')).toHaveCount(0);
+  expect(app.errors).toEqual([]);
+});
+
+test('a folder is renamed on its row, a file moved, and a folder removed after asking', async ({ page, app }) => {
+  files(app, { 'notes/brand-copy.md': '# Brand\n', 'legacy-specs/booking-v1.md': 'v1', 'error-codes.xlsx': 'x' });
+  await open(page, app, 'prose');
+  await page.locator('[data-dir="files/notes"] .fm').click();
+  await page.locator('#ftree .fmenu [data-act="rename"]').click();
+  await page.locator('#ftree .frename').fill('copy');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-dir="files/copy"]')).toBeVisible();
+  expect(existsSync(join(app.dir, 'files/copy/brand-copy.md'))).toBe(true);
+  // Move to folder…: the folders, in the menu.
+  await node(page, 'error-codes.xlsx').locator('.fm').click();
+  await page.locator('#ftree .fmenu [data-act="move"]').click();
+  await expect(page.locator('#ftree .fmenu .vt')).toHaveText(['copy/', 'legacy-specs/']);
+  await page.locator('#ftree .fmenu [data-to="legacy-specs"]').click();
+  await expect.poll(() => existsSync(join(app.dir, 'files/legacy-specs/error-codes.xlsx'))).toBe(true);
+  // Remove the folder: the row asks first.
+  await page.locator('[data-dir="files/legacy-specs"] .fm').click();
+  await page.locator('#ftree .fmenu [data-act="remove-dir"]').click();
+  await expect(page.locator('[data-dir="files/legacy-specs"] .fn')).toHaveText('移除 legacy-specs/ 和裡面 2 個檔案？');
+  await page.locator('[data-dir="files/legacy-specs"] [data-no]').click();
+  expect(existsSync(join(app.dir, 'files/legacy-specs'))).toBe(true);
+  await page.locator('[data-dir="files/legacy-specs"] .fm').click();
+  await page.locator('#ftree .fmenu [data-act="remove-dir"]').click();
+  await page.locator('[data-dir="files/legacy-specs"] [data-yes]').click();
+  await expect(page.locator('[data-dir="files/legacy-specs"]')).toHaveCount(0);
+  expect(existsSync(join(app.dir, 'files/legacy-specs'))).toBe(false);
+  expect(app.errors).toEqual([]);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('the tree is a card under the rail', async ({ page, app }) => {
+    files(app, { 'error-codes.xlsx': 'x' });
+    await open(page, app, 'prose');
+    await expect(page.locator('#rail #ftree')).toHaveCount(0);
+    await expect(page.locator('#rail + #ftree')).toBeVisible();
+    // ⋯ always shows; rows are bigger.
+    await expect(node(page, 'error-codes.xlsx').locator('.fm')).toHaveCSS('opacity', '1');
+    await expect(node(page, 'error-codes.xlsx')).toHaveCSS('font-size', '14px');
+    // Only while Document is the view.
+    await page.locator('.vbtn[data-view="flow"]').click();
+    await expect(page.locator('#ftree')).toBeHidden();
+    await page.locator('.vbtn[data-view="prose"]').click();
+    await expect(page.locator('#rail + #ftree')).toBeVisible();
+    expect(app.errors).toEqual([]);
+  });
+});

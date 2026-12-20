@@ -134,7 +134,8 @@ async function regenerate(): Promise<void> {
 }
 
 let busy = false;
-async function edit(method: string, b: Record<string, unknown>): Promise<void> {
+/** A change to the references (POST, PATCH or DELETE api/refs); the page's copy and the open modal follow. */
+export async function edit(method: string, b: Record<string, unknown>): Promise<void> {
   if (busy) return;
   busy = true;
   try {
@@ -153,7 +154,7 @@ async function edit(method: string, b: Record<string, unknown>): Promise<void> {
 }
 
 /** Review changes: the round runs on the page, so the dialog goes. */
-async function startReview(url: string): Promise<void> {
+export async function startReview(url: string): Promise<void> {
   closeRefs();
   try {
     await api('POST', 'api/refs/review', { url, lang: document.documentElement.lang });

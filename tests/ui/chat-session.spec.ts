@@ -283,23 +283,25 @@ test('the panel widens by button, drag and keys; Fit follows, the width is kept,
   expect(await width('.side')).toBe(336);
   const fit0 = await fit();
   await page.locator('[data-chat="wide"]').click();
-  expect(await width('.side')).toBe(720);
+  // Half the window, as far as the middle keeps 420 px beside the 264 px rail.
+  const wide = 1440 - 32 - 32 - 264 - 420;
+  expect(await width('.side')).toBe(wide);
   expect(await width('.stage')).toBeGreaterThanOrEqual(420);
   await expect.poll(fit).toBeLessThan(fit0);
   const over = () => page.locator('#panes').evaluate(p => p.scrollWidth - p.clientWidth);
   expect(await over()).toBeLessThanOrEqual(0);
   await page.reload();
   await expect(page.locator('.pane.show .content')).not.toBeEmpty();
-  expect(await width('.side')).toBe(720);
+  expect(await width('.side')).toBe(wide);
   await page.keyboard.press('f');
   expect(await width('.stage')).toBeGreaterThan(1300);
   await page.keyboard.press('f');
-  expect(await width('.side')).toBe(720);
+  expect(await width('.side')).toBe(wide);
   await page.setViewportSize({ width: 1180, height: 800 });
-  await expect.poll(() => width('.side')).toBe(1180 - 32 - 32 - 176 - 420);
+  await expect.poll(() => width('.side')).toBe(1180 - 32 - 32 - 264 - 420);
   expect(await width('.stage')).toBe(420);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect.poll(() => width('.side')).toBe(720);
+  await expect.poll(() => width('.side')).toBe(wide);
   await page.locator('[data-chat="wide"]').click();
   expect(await width('.side')).toBe(336);
 
