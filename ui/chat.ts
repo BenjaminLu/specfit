@@ -215,7 +215,7 @@ export function failureHTML(e: RoundFailure, kind: 'apply' | 'chat' | 'import' =
   const login = `<code>${esc(e.loginHint)}</code>`;
   const file = esc(S.data?.config.sharedFile ?? 'specfit.json');
   if (kind === 'import') {
-    const lead = T('The document went in as text, but the agent did not finish the diagrams. Drop the file again to retry.', '文件已經以原文放進來，但 agent 沒有畫完圖。再拖一次檔案就會重試。');
+    const lead = T('The document went in as text, but the agent did not finish the diagrams. Press Run the import again to retry.', '文件已經以原文放進來，但 agent 沒有畫完圖。按「重新匯入」再試一次。');
     if (e.reason === 'notLoggedIn') return `${lead} ${Tf('{cli} is not logged in. Log in yourself in a terminal: {login}.', '{cli} 沒有登入。請自己在終端機登入：{login}。', { cli, login })}`;
     if (e.reason === 'stale') return `${lead} ${T('You changed design.md meanwhile: your edit is kept.', '你在這段時間改了 design.md：你的修改保留了。')}`;
     if (e.reason === 'gone') return failureHTML(e);

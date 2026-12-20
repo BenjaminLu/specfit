@@ -103,7 +103,7 @@ Import first asks what the document is:
 - **PRD**: what the organisation wants done, agreed before you got it, with no design yet. It is kept as a reference and `design.md` starts with only its title. The agent reads the PRD and lists the pieces of work in it; you tick yours, add a note if you like, and press "Write the design". The agent then writes the design for that part only: a Scope, a "Depends on" list of the interfaces to the parts others own, and the prose, flow, sequence, ER and API, with "To confirm" comments wherever the PRD does not say. From there you discuss and iterate as with any design. On the command line, `specfit import prd.md --prd`; the design page asks for your part when you open it.
 - **Design spec**: a document that already says how it is built. It is imported as below.
 
-A page of a Confluence Cloud site can be given by its address: paste it into Import on the home page, or give it to the command, in quotes:
+A page of a Confluence Cloud site can be given by its address: paste it into Import on the home page or the import panel of an empty design, or give it to the command, in quotes:
 
 ```bash
 specfit import 'https://acme.atlassian.net/wiki/spaces/ENG/pages/123456/Booking' --name booking
@@ -116,6 +116,8 @@ It only reads: that one page, not the pages under it, and never writes to Conflu
 The page becomes one of the design's references, followed from the version that was read, which is kept as `source/confluence-<id>-v<version>.html`: a change made on Confluence after the import is offered at the next check, even one made before you first open the design.
 
 Specfit converts the document to Markdown as it is and keeps the original in `~/Specfit/<name>/source/`. Then the agent adds the flow, sequence, ER and API blocks, and leaves an open "To confirm" comment wherever the document does not say. Those wait in Discuss as questions with options; what you decide there becomes a comment to apply.
+
+If the agent stage fails, or never starts (a page closed while its files were still being sent, say), the converted text stays and the empty design's import panel names the document it kept, with **Run the import again**: it runs the agent stage on that document, with the design's files, as the import would have.
 
 The agent also gets read-only copies of the files that describe the design's data and API: schemas, migrations, models, routes and OpenAPI files, at most 40 files and 400 KB in all. A file whose path contains `seed`, `dump`, `backup`, `secret`, `credential`, `password` or `.env` is never copied, nor is one that a link leads to. The files come from the repos the design is linked to, each at one branch; with no link they come from the tracked files of the git work tree the designs folder sits in (which `~/Specfit` does not, unless you made it one; `--here` does), as they are checked out.
 

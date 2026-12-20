@@ -71,6 +71,8 @@ export interface DocView {
   prd: PrdView | null;
   /** Nothing structured in the design yet (no block, no comment): the page offers to import a document. */
   importable: boolean;
+  /** The document an import kept (`source/<file>`) whose agent stage has not drawn it: the panel offers to run it again. */
+  importAgain: string | null;
 }
 
 export interface PrdView {

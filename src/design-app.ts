@@ -83,7 +83,7 @@ import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, se
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
 import { decisionRecords } from './discuss/log.ts';
-import { exportedDesign, ImportError, importStage, prepareImport, seenOf, type ImportErrorCode, type ImportInput } from './importer.ts';
+import { exportedDesign, ImportError, importStage, prepareImport, seenOf, versioned, type ImportErrorCode, type ImportInput } from './importer.ts';
 import { sdkState } from './sdk.ts';
 import { atomicWrite, DesignStore, folderId, StaleError, type VersionEntry } from './store.ts';
 
@@ -800,6 +800,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       refs: refsView(),
       prd: prdView(),
       importable: importable(doc) && !existsSync(join(dir, PRD_FILE)),
+      importAgain: round ? null : importAgainSource(),
     };
   };
 
@@ -1125,7 +1126,23 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   /** Imports a document into this (empty) design: stage 1 now, the agent stage as the round. See the file comment. */
   const startImport = async (req: Request) => {
     const form = await importForm(req);
-    const input = await importFormInput(form);
+    // A Confluence page given by its address is read here (20-40 s in Chrome), then imported as the file it becomes.
+    const address = form.get('address');
+    let input: ImportInput;
+    if (typeof address === 'string' && address.trim()) {
+      if (round) throw new HttpError(409, `busy: the agent is ${doing()}; import when it is done`);
+      let page: Awaited<ReturnType<Pages['read']>>;
+      try {
+        page = await (opts.pages ?? livePages).read(address.trim(), () => {});
+      } catch (e) {
+        if (e instanceof ImportError) throw new HttpError(IMPORT_STATUS[e.code], e.message);
+        throw e;
+      }
+      input = page.version !== null ? { ...page.input, filename: versioned(page.input.filename, page.version) } : page.input;
+      form.set('ref', address.trim());
+      if (page.version !== null) form.set('version', String(page.version));
+      else form.delete('version');
+    } else input = await importFormInput(form);
     notClosed();
     const cfg = config();
     if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
@@ -1183,6 +1200,34 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       return { name: prep.name, source: prep.source, version: prep.version, held: true };
     }
     return runImportStage(prep, cfg);
+  };
+
+  /**
+   * The document an import kept whose agent stage has not drawn it: the held import's, else the one the
+   * newest `import <file> · text` version names, while the design is still importable and the file is in
+   * source/. A held import lost with its tab, or a stage that failed, can be run again from it.
+   */
+  const importAgainSource = (): string | null => {
+    if (!importable(store.read().doc) || existsSync(join(dir, PRD_FILE))) return null;
+    if (heldImport) return heldImport.source;
+    for (const h of [...store.history()].reverse()) {
+      const m = /^import (.+) · text$/.exec(h.note);
+      if (!m) continue;
+      const source = `source/${m[1]}`;
+      return existsSync(join(dir, source)) ? source : null;
+    }
+    return null;
+  };
+  /** POST /api/import/again: the agent stage of the import kept, as the round. */
+  const importAgain = () => {
+    notClosed();
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; go on when it is done`, 'busy');
+    if (heldImport) return goImport();
+    const source = importAgainSource();
+    if (!source) throw new HttpError(409, 'there is no imported document to draw again');
+    const cfg = config();
+    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
+    return runImportStage({ name: opts.name, dir, source, version: store.read().version }, cfg);
   };
 
   /** The stage of a prepared import held for its files, until POST /api/import/go. */
@@ -1546,6 +1591,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     } }],
     [/^\/api\/import$/, { POST: async req => json(await startImport(req), 202) }],
     [/^\/api\/import\/go$/, { POST: async () => json({ at: goImport().at }, 202) }],
+    [/^\/api\/import\/again$/, { POST: async () => json({ at: importAgain().at }, 202) }],
     [/^\/api\/prd\/regenerate$/, { POST: async req => json(await regenerate(req.body ? await body(req) : {}), 202) }],
     [/^\/api\/prd\/scope$/, { POST: async req => json(pickScope(await body(req)), 202) }],
     [/^\/api\/prd\/propose$/, { POST: async req => json(propose(req.body ? sentLang((await body(req)).lang) : undefined), 202) }],

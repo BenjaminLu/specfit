@@ -215,6 +215,34 @@ describe('POST /api/designs/import with hold', () => {
   });
 });
 
+describe('R5 an import whose agent stage never ran', () => {
+  test('a held import lost with its server is offered again from the document kept, and runs as the round', async () => {
+    mkdirSync(home);
+    const fake = join(import.meta.dir, 'fake-agent.ts');
+    const rec = join(root, 'ran.txt');
+    writeFileSync(join(home, 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import-nothing', `FAKE_RECORD=${rec}`, process.execPath, fake, '--restricted'] } }));
+    start();
+    expect((await upload('rules.md', '# Booking rules\n\ntext\n', { name: 'rules', hold: '1' })).status).toBe(202);
+    await server!.stop();
+    start();
+    const doc = (await (await fetch(`${origin()}/d/rules/api/doc`)).json()) as { importAgain: string | null };
+    expect(doc.importAgain).toBe('source/rules.md');
+    expect((await fetch(`${origin()}/d/rules/api/import/go`, { method: 'POST', headers: { origin: origin() } })).status).toBe(409);
+    const again = await fetch(`${origin()}/d/rules/api/import/again`, { method: 'POST', headers: { origin: origin() } });
+    expect(again.status).toBe(202);
+    for (let i = 0; i < 100 && !existsSync(rec); i++) await Bun.sleep(50);
+    expect(readFileSync(rec, 'utf8')).toContain('rules.md');
+  });
+
+  test('a design with nothing imported has nothing to run again', async () => {
+    mkdirSync(join(home, 'blank'), { recursive: true });
+    writeFileSync(join(home, 'blank', 'design.md'), '# blank\n');
+    start();
+    expect(((await (await fetch(`${origin()}/d/blank/api/doc`)).json()) as { importAgain: string | null }).importAgain).toBeNull();
+    expect((await fetch(`${origin()}/d/blank/api/import/again`, { method: 'POST', headers: { origin: origin() } })).status).toBe(409);
+  });
+});
+
 describe('POST /api/designs/import with a Confluence address', () => {
   const realFetch = globalThis.fetch;
   afterEach(() => {

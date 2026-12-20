@@ -3,7 +3,7 @@
 // edited in place (double-click); main.ts wires that to POST api/prose/:id.
 
 import { isBlock, plainTitle, type Block, type SeqItem } from '../../src/model.ts';
-import { T } from '../i18n.ts';
+import { T, Tf } from '../i18n.ts';
 import { blockHTML, codeHTML, inlineHTML, plainText } from '../markdown.ts';
 import { appendixHTML } from './appendix.ts';
 import { attrs, reg, S, UI, viewName, viewOf, type RC } from '../state.ts';
@@ -29,9 +29,17 @@ function summary(b: Block): string {
   }
 }
 
+/** The row that runs the agent stage again on the document an import kept, when it has not drawn it. */
+function again(source: string | null): string {
+  if (!source) return '';
+  const file = source.replace(/^source\//, '');
+  return `<div class="iz-row iz-again"><span class="iz-msg">${esc(Tf('{f} is in, but not drawn yet.', '{f} 已經放進來，但還沒畫成圖。', { f: file }))}</span><button class="btn" id="importAgain">${esc(T('Run the import again', '重新匯入'))}</button></div>`;
+}
+
 /**
  * The import panel of a design with nothing structured in it yet: drop or choose a
- * .md / .html file, or paste the text. main.ts wires it to POST api/import.
+ * .md / .html file, give a Confluence page's address, or paste the text. main.ts wires it
+ * to POST api/import, and its Run the import again to POST api/import/again.
  */
 function importPanel(): string {
   return `<section class="import-zone" id="importZone" aria-label="${esc(T('Import a document', '匯入文件'))}">
@@ -44,7 +52,8 @@ function importPanel(): string {
     <button type="button" role="radio" data-ikind="prd" aria-checked="${UI.importKind === 'prd'}"${UI.importKind === 'prd' ? ' class="on"' : ''}><b>PRD</b><span>${esc(T('Requirements, with nothing built yet. Pick your part first, then the design is written', '需求，還沒有實作。先選你負責的範圍，再產生 design'))}</span></button>
     <button type="button" role="radio" data-ikind="design" aria-checked="${UI.importKind === 'design'}"${UI.importKind === 'design' ? ' class="on"' : ''}><b>Design spec</b><span>${esc(T('A design that says how it is built: import it and go on from there', '已經有實作設計，直接匯入接著改'))}</span></button>
   </div>
-  <div class="iz-row"><button class="btn" id="importPick">${esc(T('Choose a file…', '選擇檔案…'))}</button><span class="iz-types mono">.md · .html</span><input type="file" id="importFile" accept=".md,.markdown,.txt,.html,.htm" hidden></div>
+  ${again(S.data?.importAgain ?? null)}<div class="iz-row"><button class="btn" id="importPick">${esc(T('Choose a file…', '選擇檔案…'))}</button><span class="iz-types mono">.md · .html</span><input type="file" id="importFile" accept=".md,.markdown,.txt,.html,.htm" hidden></div>
+  <div class="iz-row iz-addr"><input type="url" id="importAddr" autocomplete="off" spellcheck="false" aria-label="${esc(T('Address of a Confluence page', 'Confluence 頁面的網址'))}" placeholder="${esc(T('…or paste the address of a Confluence page', '…或貼上 Confluence 頁面的網址'))}"><button class="btn" id="importAddrGo">${esc(T('Read the page', '讀取頁面'))}</button></div>
   <textarea id="importPaste" rows="5" aria-label="${esc(T('Paste the text', '貼上文字'))}" placeholder="${esc(T('…or paste the text here', '…或把文字貼在這裡'))}"></textarea>
   <div class="iz-row"><span class="iz-msg" id="importMsg" role="status"></span><button class="btn primary" id="importGo">${esc(T('Import', '匯入'))}</button></div>
 </section>`;

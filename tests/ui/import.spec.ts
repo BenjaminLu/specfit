@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { el, expect, test, useFake } from './app.ts';
+import { el, expect, setPages, test, useFake } from './app.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const exportHtml = readFileSync(join(here, '../../fixtures/import/confluence-export.html'), 'utf8');
@@ -70,6 +70,47 @@ test.describe('an empty design', () => {
     expect(app.md()).toContain('![外部圖](http://192.0.2.1/pixel.png)');
     expect(app.md()).not.toContain('<script');
     expect(app.external).toEqual([]);
+    expect(app.errors).toEqual([]);
+  });
+
+  test('R5 a Confluence address in the import panel is read and imported, and the page followed from the version read', async ({ page, app }) => {
+    useFake(app, 'import');
+    const url = 'https://acme.atlassian.net/wiki/spaces/ENG/pages/555/Booking';
+    setPages(app, { [url]: 4 });
+    await page.goto(app.url);
+    await page.locator('[data-ikind=design]').click();
+    await expect(page.locator('#importAddr')).toHaveAttribute('placeholder', '…或貼上 Confluence 頁面的網址');
+    // Not a Confluence page: said in the panel, nothing made.
+    await page.locator('#importAddr').fill('https://example.com/doc');
+    await page.locator('#importAddrGo').click();
+    await expect(page.locator('#importMsg')).toContainText('沒有匯入');
+    await page.locator('#importAddr').fill(url);
+    await page.locator('#importAddrGo').click();
+    await expect(page.locator('.toast').last()).toContainText('匯入完成', { timeout: 20_000 });
+    expect(existsSync(join(app.dir, 'source', 'confluence-555-v4.html'))).toBe(true);
+    const local = JSON.parse(readFileSync(join(app.dir, '.local.json'), 'utf8')) as { refs: { url: string; seen?: { version: number } }[] };
+    expect(local.refs.find(r => r.url === url)?.seen?.version).toBe(4);
+    // The one refusal, of the address that is not a Confluence page, is all the console says.
+    expect(app.errors).toEqual([expect.stringContaining('415')]);
+  });
+
+  test('R5 an import whose agent stage failed offers to run it again from the document it kept', async ({ page, app }) => {
+    useFake(app, 'crash');
+    await page.goto(app.url);
+    await page.locator('[data-ikind=design]').click();
+    await drop(page, 'rules.md', '# 預約規則\n\n一堂課最多八人。\n', 'text/markdown');
+    await expect(page.locator('#applyMsg')).toContainText('按「重新匯入」再試一次', { timeout: 20_000 });
+    // The panel names the document kept, and runs the agent stage on it again.
+    await expect(page.locator('#importAgain')).toBeVisible();
+    await expect(page.locator('#importZone')).toContainText('rules.md 已經放進來，但還沒畫成圖。');
+    // Reloaded, the page still offers it: nothing is held in the tab.
+    await page.reload();
+    await expect(page.locator('#importAgain')).toHaveText('重新匯入');
+    useFake(app, 'import');
+    await page.locator('#importAgain').click();
+    await expect(page.locator('.toast').last()).toContainText('匯入完成', { timeout: 20_000 });
+    await expect(page.locator('.pane.show .chip')).toHaveCount(4);
+    await expect(page.locator('#importAgain')).toHaveCount(0);
     expect(app.errors).toEqual([]);
   });
 

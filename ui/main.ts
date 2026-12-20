@@ -245,6 +245,7 @@ function renderPane(v: ViewId): void {
   const paste = v === 'prose' ? content.querySelector<HTMLTextAreaElement>('#importPaste') : null;
   if (paste) {
     paste.value = importDraft;
+    content.querySelector<HTMLInputElement>('#importAddr')!.value = importAddr;
     showImportNote();
   }
 }
@@ -1450,6 +1451,8 @@ interface ImportDone {
 let pastedHtml: { html: string; text: string } | null = null;
 /** The paste box's text, kept across redraws of the prose view. */
 let importDraft = '';
+/** The address box's text, kept the same way. */
+let importAddr = '';
 
 /** A design the page imports into: nothing structured in it yet, and no round running. */
 const canImport = () => !!S.data?.importable && !S.preview && !S.imp && !S.round && !S.chat;
@@ -1489,18 +1492,19 @@ function endImport(): void {
   clearInterval(tick);
 }
 
-async function sendImport(form: FormData): Promise<void> {
+async function sendImport(form: FormData, doing = T('Converting…', '轉換中…')): Promise<void> {
   if (!canImport()) return toast(T('The agent is busy; import when it is done', 'agent 正在忙，等它結束再匯入'));
   form.set('kind', UI.importKind);
   const go = document.getElementById('importGo') as HTMLButtonElement | null;
   if (go) go.disabled = true;
-  importMsg(T('Converting…', '轉換中…'), false);
+  importMsg(doing, false);
   const seen = counters.events;
   try {
     const r = await fetch('api/import', { method: 'POST', body: form });
     const j = (await r.json().catch(() => ({}))) as { error?: string; source?: string; at?: string; prd?: boolean };
     if (!r.ok) throw new Error(j.error ?? String(r.status));
     importDraft = '';
+    importAddr = '';
     importNote = null;
     pastedHtml = null;
     // A PRD runs no agent stage: the page asks for the captain's part next.
@@ -1545,6 +1549,34 @@ function importPasted(): void {
   form.append('text', html ?? text);
   form.append('format', html ? 'html' : 'markdown');
   void sendImport(form);
+}
+
+/** A Confluence page by its address: the server reads it (in Chrome when it needs a login) and imports it as the file it becomes. */
+function importAddress(): void {
+  const address = importAddr.trim();
+  if (!address) return importMsg(T('Paste the address of a Confluence page first.', '先貼上 Confluence 頁面的網址。'));
+  const form = new FormData();
+  form.append('address', address);
+  void sendImport(form, T('Reading the page…', '讀取頁面中…'));
+}
+
+/** Runs the agent stage again on the document the import kept (S.data.importAgain). */
+async function importAgain(): Promise<void> {
+  if (!canImport()) return toast(T('The agent is busy; import when it is done', 'agent 正在忙，等它結束再匯入'));
+  const btn = document.getElementById('importAgain') as HTMLButtonElement | null;
+  if (btn) btn.disabled = true;
+  const seen = counters.events;
+  try {
+    const r = await fetch('api/import/again', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const j = (await r.json().catch(() => ({}))) as { error?: string; at?: string };
+    if (!r.ok) throw new Error(j.error ?? String(r.status));
+    showApplyMsg(null);
+    if (counters.events === seen) beginImport({ file: S.data?.importAgain ?? '', at: j.at ?? new Date().toISOString(), lines: [] });
+    void reload();
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    importMsg(Tf('Not imported: {m}', '沒有匯入：{m}', { m: (e as Error).message }));
+  }
 }
 
 function onImportDone(d: ImportDone): void {
@@ -1600,6 +1632,8 @@ function wireImport(): void {
       }
     } else if (t.closest('#importPick')) $<HTMLInputElement>('#importFile').click();
     else if (t.closest('#importGo')) importPasted();
+    else if (t.closest('#importAddrGo')) importAddress();
+    else if (t.closest('#importAgain')) void importAgain();
   });
   panesEl.addEventListener('change', e => {
     const input = e.target as HTMLInputElement;
@@ -1610,6 +1644,13 @@ function wireImport(): void {
   panesEl.addEventListener('input', e => {
     const ta = e.target as HTMLTextAreaElement;
     if (ta.id === 'importPaste') importDraft = ta.value;
+    if (ta.id === 'importAddr') importAddr = ta.value;
+  });
+  panesEl.addEventListener('keydown', e => {
+    if ((e.target as HTMLElement).id === 'importAddr' && e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      importAddress();
+    }
   });
   panesEl.addEventListener('paste', e => {
     const ta = e.target as HTMLTextAreaElement;

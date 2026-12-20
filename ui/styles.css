@@ -927,6 +927,10 @@ body.commenting .pane[data-view="er"] .el.table{cursor:inherit}
 .import-zone .iz-msg{flex:1;min-width:0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .import-zone .iz-msg.bad{color:var(--red)}
 .import-zone .btn.primary{margin-left:auto}
+.import-zone .iz-addr{margin-top:10px}
+.import-zone .iz-addr input{flex:1;min-width:0;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--fg);font:14px/1.5 var(--font);padding:7px 11px;outline:none;transition:border-color .15s,box-shadow .15s,background .15s}
+.import-zone .iz-addr input:focus{border-color:var(--accent-line);background:var(--surface);box-shadow:0 0 0 3px var(--accent-bg)}
+.import-zone .iz-again{margin-bottom:12px;padding:10px 12px;border-radius:12px;background:var(--surface-2)}
 body.dropping .import-zone{border-color:var(--accent);background:var(--accent-bg)}
 /* elements derived from existing code (`from:`), grey (spec §5.7); a change mark still wins */
 .el.from-code:not(.st-new):not(.st-mod):not(.st-bad) .shape,.el.field.from-code:not(.st-new):not(.st-mod) .frow{fill:var(--surface-3)}
