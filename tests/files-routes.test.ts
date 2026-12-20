@@ -231,3 +231,15 @@ test('a file of exactly the limit goes in in one request, and a move onto a file
   expect(mv.status).toBe(409);
   expect(mv.body.error).toMatch(/a\.md is a file, not a folder/);
 });
+
+test('dot-files and dot-folders of a dropped folder are refused by name, with a code', async () => {
+  start();
+  const r = await upload([['notes/a.md', '# A'], ['notes/.DS_Store', 'x'], ['notes/.git/HEAD', 'ref: main']]);
+  expect(r.status).toBe(201);
+  expect(r.body.added).toEqual(['notes/a.md']);
+  expect(r.body.refused.map((x: { path: string; code: string }) => [x.path, x.code])).toEqual([
+    ['notes/.DS_Store', 'hidden'],
+    ['notes/.git/HEAD', 'hidden'],
+  ]);
+  expect(existsSync(join(dir, 'files/notes/.git'))).toBe(false);
+});

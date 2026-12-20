@@ -276,6 +276,7 @@ function reason(r: { why: string; code?: string }): string {
     path: T('the path cannot be used', '路徑不能用'),
     size: T('larger than 2 MB', '大於 2 MB'),
     secret: T('its name looks like data or a secret', '檔名看起來像資料或機密'),
+    hidden: T('a hidden file or folder (its name starts with ".")', '隱藏檔或隱藏資料夾（名稱以「.」開頭）'),
     link: T('a link is in its path', '路徑裡有連結'),
     case: T('a name differing only in case is there', '已經有只差大小寫的同名檔案'),
     exists: T('a file of that name is there already', '已經有同名檔案'),
@@ -349,9 +350,13 @@ async function upload(items: { path: string; file: File }[], into?: string, repl
 async function dropped(dt: DataTransfer): Promise<{ path: string; file: File }[]> {
   // Entries must be taken while the drop event runs.
   const entries = [...dt.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() ?? null);
-  if (!entries.length || entries.some(e => !e)) return [...dt.files].map(f => ({ path: f.webkitRelativePath || f.name, file: f }));
+  // Hidden folders, and hidden files in a folder (.DS_Store, a .git/ tree), stay behind; a hidden file dropped by itself goes, and the server says why not.
+  const hidden = (path: string) => path.includes('/') && path.split('/').some(s => s.startsWith('.'));
+  if (!entries.length || entries.some(e => !e))
+    return [...dt.files].map(f => ({ path: f.webkitRelativePath || f.name, file: f })).filter(x => !hidden(x.path));
   const out: { path: string; file: File }[] = [];
   const walk = async (e: FileSystemEntry): Promise<void> => {
+    if (e.name.startsWith('.') && (e.isDirectory || hidden(e.fullPath.replace(/^\/+/, '')))) return;
     if (e.isFile) {
       const file = await new Promise<File>((res, rej) => (e as FileSystemFileEntry).file(res, rej));
       out.push({ path: e.fullPath.replace(/^\/+/, ''), file });

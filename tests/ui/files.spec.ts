@@ -342,3 +342,17 @@ test("a Design reference shows no marker comments: no ids, no comments", async (
   await expect(pane).not.toContainText('return 409');
   expect(app.errors).toEqual([]);
 });
+
+test('a dropped folder leaves its dot-files and dot-folders behind, without a word', async ({ page, app }) => {
+  await open(page, app, 'prose');
+  const posts: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/files')) posts.push(r.url());
+  });
+  await drop(page, '[data-dir="files"]', ['notes/a.md', 'notes/.DS_Store', '.git/HEAD', 'notes/.cache/x.md']);
+  await expect(page.locator('.toast').filter({ hasText: '已加入 1 個檔案' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: '沒有加入' })).toHaveCount(0);
+  expect(posts).toHaveLength(1);
+  expect(existsSync(join(app.dir, 'files/notes/.DS_Store'))).toBe(false);
+  expect(app.errors).toEqual([]);
+});

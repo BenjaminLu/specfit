@@ -18,7 +18,7 @@ export type Node =
   | { type: 'file'; path: string; name: string; size: number; added: string };
 
 /** Why a file was not added, as a word the page can say in its own language; `why` says it in English. */
-export type RefusalCode = 'path' | 'size' | 'secret' | 'link' | 'case' | 'exists' | 'folder' | 'file' | 'write';
+export type RefusalCode = 'path' | 'size' | 'secret' | 'hidden' | 'link' | 'case' | 'exists' | 'folder' | 'file' | 'write';
 export interface Refusal {
   path: string;
   why: string;
@@ -48,6 +48,9 @@ function badPath(p: unknown): string | null {
   if (parts.some(s => s === '..' || s === '.')) return 'the path has . or ..';
   return null;
 }
+
+/** Whether a part of the path is a dot-file or dot-folder (.DS_Store, .git/): never one of the captain's files. */
+const hidden = (p: string) => p.split('/').some(s => s.startsWith('.'));
 
 function mustBeValid(p: string): void {
   const why = badPath(p);
@@ -182,6 +185,7 @@ function refusal(dir: string, path: string, size: number, replace: boolean): Omi
   if (bad) return { why: bad, code: 'path' };
   if (size > MAX_FILE_BYTES) return { why: `larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`, code: 'size' };
   if (DENY.test(path)) return { why: 'its name looks like data or a secret (seed, dump, backup, secret, credential, password, .env)', code: 'secret' };
+  if (hidden(path)) return { why: 'a hidden file or folder (its name starts with ".")', code: 'hidden' };
   try {
     inside(dir, path);
   } catch (e) {
@@ -201,6 +205,7 @@ export function moveFile(dir: string, from: string, to: string): void {
   const dest = inside(dir, to);
   if (to === from || to.startsWith(`${from}/`)) throw new FilesError(`${from} cannot move into itself`, 'path');
   if (DENY.test(to)) throw new FilesError(`${to}: its name looks like data or a secret`, 'path');
+  if (hidden(to)) throw new FilesError(`${to}: a name may not start with "."`, 'path');
   const caseOnly = fold(to) === fold(from);
   if (!caseOnly) {
     const why = clash(dir, to, false);
