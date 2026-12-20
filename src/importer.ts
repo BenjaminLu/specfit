@@ -213,23 +213,39 @@ export function htmlToMarkdown(html: string): string {
 /** The longest run of whitespace passed to turndown, whose own patterns slow down on a longer one. */
 const MAX_BLANKS = 1000;
 
+// A no-break space spelled as an entity: one unit of a run, like the character.
+const NBSP_ENTITY = /&(?:nbsp|#0*160|#x0*a0);/iy;
+
+/** How long the blank at `i` is (a whitespace character or a no-break space entity), or 0. */
+function blankAt(html: string, i: number): number {
+  if (/\s/.test(html[i]!)) return 1;
+  if (html[i] !== '&') return 0;
+  NBSP_ENTITY.lastIndex = i;
+  return NBSP_ENTITY.test(html) ? NBSP_ENTITY.lastIndex - i : 0;
+}
+
 /**
- * `html` with every run of whitespace (spaces, tabs, nbsp, newlines) longer than MAX_BLANKS cut to
- * its first MAX_BLANKS characters. Outside <pre> HTML shows a run as one blank anyway, and no real page
- * has a run that long inside one.
+ * `html` with every run of blanks (spaces, tabs, nbsp, newlines, and nbsp written as `&nbsp;`,
+ * `&#160;` or `&#xa0;`) longer than MAX_BLANKS cut to its first MAX_BLANKS. Outside <pre> HTML shows a
+ * run as one blank anyway, and no real page has a run that long inside one.
  */
 export function shortBlanks(html: string): string {
   let out = '';
   let last = 0;
   for (let i = 0; i < html.length; ) {
-    if (!/\s/.test(html[i]!)) {
+    if (!blankAt(html, i)) {
       i++;
       continue;
     }
     let j = i;
-    while (j < html.length && /\s/.test(html[j]!)) j++;
-    if (j - i > MAX_BLANKS) {
-      out += html.slice(last, i + MAX_BLANKS);
+    let units = 0;
+    let keep = i;
+    for (let w = blankAt(html, j); w; w = j < html.length ? blankAt(html, j) : 0) {
+      j += w;
+      if (++units === MAX_BLANKS) keep = j;
+    }
+    if (units > MAX_BLANKS) {
+      out += html.slice(last, keep);
       last = j;
     }
     i = j;

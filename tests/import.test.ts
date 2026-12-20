@@ -853,7 +853,7 @@ describe('Round 6 sec: a long run of blanks in HTML', () => {
     ['<pre>', (w: string) => `<pre>a${w}b</pre>`],
     ['<pre><code>', (w: string) => `<pre><code>a${w}b</code></pre>`],
   ])('64 KB of blanks in %s is read in a moment', (_name, html) => {
-    for (const blank of [' ', '\t', '\u00a0', '\n']) {
+    for (const blank of [' ', '\t', '\u00a0', '\n', '&nbsp;', '&#160;', '&#XA0;', '&#x00a0;', ' &NBSP;']) {
       const t0 = performance.now();
       const md = htmlToMarkdown(html(blank.repeat(64 * 1024)));
       expect(performance.now() - t0).toBeLessThan(200);
