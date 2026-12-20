@@ -950,6 +950,8 @@ body.home{overflow:auto;height:auto;min-height:100%}
   .top .doc-id{min-width:124px}.top .brand{min-width:244px}}
 @media (min-width: 861px) and (max-width: 1500px){.actions .btn kbd{display:none}.top{gap:12px}.actions{gap:6px}}
 @media (min-width: 861px) and (max-width: 1300px){.actions .btn:not(#btnTheme,.lang){padding-inline:10px}.actions{gap:4px}}
+/* At 1100 px and under the status pill stays whole first; the title keeps about 9 characters. */
+@media (min-width: 861px) and (max-width: 1100px){.top .brand{min-width:0}.top .doc-id{min-width:96px}}
 #home{min-height:100%;padding:8px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px))}
 #home .top{margin:0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))) 4px}
 #home .status{flex:1}
