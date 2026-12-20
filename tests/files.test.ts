@@ -218,3 +218,25 @@ test('each refusal has a code beside its reason, for the page to say in its lang
     ['ln/z.md', 'link'],
   ]);
 });
+
+test('the names of files not read are capped, the rest counted: in the files block, generate, scope and Discuss', async () => {
+  for (let i = 1; i <= 25; i++) addFiles(dir, [item(`pics/p${String(i).padStart(2, '0')}.png`)]);
+  const { filesBlock, leftNames, MAX_NAMES } = await import('../src/files.ts');
+  expect(MAX_NAMES).toBe(20);
+  const block = filesBlock(dir);
+  expect(block).toContain('"files/pics/p20.png"');
+  expect(block).not.toContain('p21.png');
+  expect(block).toContain('and 5 more');
+  const left = taskFiles(dir, { files: 40, bytes: 1024 }).left;
+  expect(leftNames(left, n => `files/${n}`)).toEqual([...left.slice(0, 20).map(n => `files/${n}`), 'and 5 more']);
+  const { firstMessage } = await import('../src/discuss/prompt.ts');
+  const m = firstMessage(
+    { id: 'd1', scope: null, decisions: [], session: null, rounds: 0 } as never,
+    { md: '# D\n', version: 1, issues: [], comments: [] },
+    'en',
+    new Map(),
+    { files: new Map(), left },
+  );
+  expect(m).toContain('and 5 more');
+  expect(m).not.toContain('p21.png');
+});

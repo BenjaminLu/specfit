@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { cliName, LANG_NAME, NOT_LOGGED_IN, nonceFor, runAgent, type AgentConfig, type FailReason, type Lang } from './agent.ts';
-import { budgetLeft, FILES_BUDGET, FILES_SENTENCE, taskFiles } from './files.ts';
+import { budgetLeft, FILES_BUDGET, FILES_SENTENCE, leftNames, taskFiles } from './files.ts';
 import { repoFiles } from './importer.ts';
 import { MAX_REPO_BYTES, MAX_REPO_FILES } from './repo-read.ts';
 import { prdMarkdown, readPrd, writePrd, type Piece } from './prd.ts';
@@ -56,7 +56,7 @@ export async function proposeScope(dir: string, config: AgentConfig, opts: { lan
       ...fence('prd', files.map(f => f.name)),
       ...(refs.length ? ['', 'The pages this design comes from:', ...fence('refs', refs)] : []),
       ...(repo.size ? ['', 'Read-only copies of files from the repos this design is read against, under repo/:', ...fence('files', [...repo.keys()])] : []),
-      ...(own.files.size || own.left.length ? ['', FILES_SENTENCE, ...fence('design-files', [...own.files.keys(), ...own.left.map(n => `files/${n} (not read: not text, or over the budget)`)])] : []),
+      ...(own.files.size || own.left.length ? ['', FILES_SENTENCE, ...fence('design-files', [...own.files.keys(), ...leftNames(own.left, n => `files/${n} (not read: not text, or over the budget)`)])] : []),
       '',
       `Write the titles and summaries in ${LANG_NAME[opts.lang]}.`,
     ].join('\n');

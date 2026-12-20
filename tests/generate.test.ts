@@ -179,3 +179,15 @@ test('without a design reference the prompt has no upstream block', async () => 
   await generateDesign(dir, cfg(), { lang: 'en' });
   expect(readFileSync(record, 'utf8')).not.toMatch(/<upstream-[0-9a-f]+>/);
 });
+
+test('generate names at most 20 files it did not read, then how many more', async () => {
+  process.env.FAKE_AGENT = 'generate';
+  mkdirSync(join(dir, 'files'), { recursive: true });
+  for (let i = 1; i <= 23; i++) writeFileSync(join(dir, `files/p${String(i).padStart(2, '0')}.png`), 'x');
+  const r = await generateDesign(dir, cfg(), { lang: 'en' });
+  expect(r.ok).toBe(true);
+  const prompt = readFileSync(record, 'utf8');
+  expect(prompt).toContain('files/p20.png (not read');
+  expect(prompt).not.toContain('p21.png');
+  expect(prompt).toContain('and 3 more');
+});

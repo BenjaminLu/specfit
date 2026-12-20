@@ -8,11 +8,10 @@ import type { Lang } from '../agent.ts';
 import { LANG_NAME, nonceFor } from '../chat.ts';
 import type { Point } from '../points.ts';
 import type { Decision, Discussion } from './log.ts';
-import { FILES_SENTENCE } from '../files.ts';
+import { FILES_SENTENCE, leftNames } from '../files.ts';
 import { MAX_OWN } from './session.ts';
 
 const MAX_REPO_BYTES = 100 * 1024;
-const MAX_NAMES = 20;
 
 /** Named blocks of data, then the message around them, which gets `fence(name)` to place each one. */
 function withFences(data: Record<string, string>, body: (fence: (name: string) => string[]) => string[]): string {
@@ -83,8 +82,8 @@ export function firstMessage(
 ): string {
   const repo = pickFiles(repoFiles);
   const mine = pickFiles(own.files);
-  const mineOut = [...mine.out, ...own.left.map(n => JSON.stringify(`files/${n}`))];
-  const out = repo.out.length > MAX_NAMES ? [...repo.out.slice(0, MAX_NAMES), `and ${repo.out.length - MAX_NAMES} more`] : repo.out;
+  const mineOut = leftNames([...mine.out, ...own.left.map(n => JSON.stringify(`files/${n}`))], n => n);
+  const out = leftNames(repo.out, n => n);
   const data = {
     design: trimEnd(doc.md),
     comments: jsonLines(doc.comments),
