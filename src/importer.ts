@@ -294,12 +294,16 @@ export function asIsMarkdown(filename: string, given: string): string {
     taken.add(safe);
     return safe;
   };
+  // The first heading of level 1 is the design's title (see parseDoc).
+  const titleAt = lines.findIndex((l, i) => !fenced.has(i) && !opens.has(i) && /^#[ \t]/.test(l));
   const out: string[] = [];
   lines.forEach((line, i) => {
     const open = opens.get(i);
     const idLine = !fenced.has(i) && !opens.has(i) ? ID_LINE.exec(line.replace(/\r?\n$/, '')) : null;
     if (open && !isSafeId(open.id)) {
       out.push(line.slice(0, open.at) + rename(open.id, 'block') + line.slice(open.at + open.id.length));
+    } else if (idLine && !isSafeId(idLine[1]!) && i === titleAt - 1) {
+      // Right above the title it is dropped: renamed, it would make the title a heading, and the design untitled.
     } else if (idLine && !isSafeId(idLine[1]!)) {
       // An @id line with an unsafe id is renamed in place, as a block id is.
       // The line is written anew, keeping only what ends it: its id may hold anything, `<!--` included.

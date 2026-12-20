@@ -240,3 +240,11 @@ describe('Round 5 lows', () => {
     expect(d.title).toBe('My design');
   });
 });
+
+test('Round 6 L1 an unsafe @id line right above the first heading: import and parse both keep the title', () => {
+  const src = '<!-- @id a"b -->\n# My design\n\nPara.\n';
+  expect(parseDoc(src).title).toBe('My design');
+  const out = asIsMarkdown('x.md', src);
+  expect(parseDoc(out).title).toBe('My design');
+  expect(out).not.toContain('@id');
+});
