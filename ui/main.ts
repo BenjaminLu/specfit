@@ -40,7 +40,7 @@ import { langMenu, pickLang, wireLang } from './lang.ts';
 import { drawMermaid, onTheme } from './mermaid.ts';
 import { initTheme, themeButton, toggleTheme } from './theme.ts';
 import { enableTableDrag } from './layout-er.ts';
-import { fitSide, initSideWidth } from './side-width.ts';
+import { fitSide, initSideWidth, inWhole, setWhole, sideActsHTML } from './side-width.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
 import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, liveComments, noteText, pageName, points, REG, S, shown, statusOf, UI, updated, VIEWS, viewName, viewOf, type ChatInfo, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
 import { $, $$, copyText, esc, isEnter, reduced, store, toast } from './util.ts';
@@ -126,6 +126,7 @@ function skeleton(d: DocView): string {
     <button class="tab" data-tab="chat">${T('Chat', '對話')}</button>
     <button class="tab" data-tab="comments">${T('Comments', '評論')} <span class="tc" id="tcComments">0</span></button>
     <button class="tab" data-tab="changes">${T('This round', '本輪改動')} <span class="tc" id="tcChanges">0</span></button>
+    ${sideActsHTML()}
   </div>
   <div class="side-body" id="sideBody"></div>
   <div class="dfoot" id="discFoot" hidden></div>
@@ -1829,6 +1830,11 @@ function wire(): void {
         return renderRail();
       }
       if (UI.commenting) return setCommenting(false);
+      if (UI.modelOpen) {
+        UI.modelOpen = false;
+        return renderSide();
+      }
+      if (inWhole()) return setWhole(false);
       // What is selected or pinned stays so on the way back.
       if (UI.max) return setMax(false);
       if (S.preview) return exitPreview();

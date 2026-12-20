@@ -1022,14 +1022,12 @@ a.hm-row:active{transform:scale(.995)}
 body.resizing{cursor:col-resize;user-select:none}
 #app>.stage{grid-column:2;grid-row:2} #app>.side{grid-column:3;grid-row:2}
 #app.max>.stage{grid-column:1;grid-row:1}
-#app.max>.side-grip,#app.side-fixed>.side-grip,#app.side-fixed .widen{display:none}
+#app.max>.side-grip,#app.side-fixed>.side-grip,#app.side-fixed [data-side="wide"]{display:none}
 @media (max-width: 1100px){ .chat-head{gap:5px} .chat-head .cli-note{display:none} }
 .msg-u{white-space:pre-wrap}
-.widen{display:inline-grid;place-items:center;margin-right:-4px}
-.widen svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .view-head{container:head / inline-size}
 @container head (max-width: 640px){ .legend{display:none} }
-@media (max-width: 860px){ .side-grip,.widen{display:none} }
+@media (max-width: 860px){ .side-grip{display:none} }
 
 /* References (ui/refs-modal.ts), and the References section in Prose */
 .rf-modal{width:min(560px,100%);max-height:100%;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--edge),var(--shadow-lg);padding:20px;animation:popup .2s both}
@@ -1183,6 +1181,7 @@ button.rf-tag{cursor:pointer}
 #app.sidemax{grid-template-columns:0 0 minmax(0,1fr)!important;column-gap:0}
 #app.sidemax>:not(.top):not(.side){display:none!important}
 #app.sidemax .side-body{max-width:860px;margin:0 auto;width:100%}
+#app.sidemax :is(.dfoot,.composer){padding-inline:max(14px,calc((100% - 860px) / 2))}
 @media (max-width: 860px){
   .ftree{margin:0;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:6px;box-shadow:var(--edge)}
   .fnode{padding:9px 6px 9px calc(6px + var(--lv) * 18px);font-size:14px}.fnode .fm{opacity:1;width:28px;height:28px}

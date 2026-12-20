@@ -617,3 +617,65 @@ test('a narrow window has the talk under the options', async ({ page, app }) => 
   await expect(card(page, 'race').locator('.dask input')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+const sideW = (page: Page) => page.locator('.side').evaluate(e => Math.round(e.getBoundingClientRect().width));
+
+test('Discuss can be widened from its own tab', async ({ page, app }) => {
+  await open(page, app, 'flow');
+  await page.keyboard.press('d');
+  await expect(page.locator('.tab.active')).toHaveText('討論');
+  expect(await sideW(page)).toBe(336);
+  const wide = page.locator('.side-acts [data-side="wide"]');
+  await expect(wide).toHaveAttribute('aria-pressed', 'false');
+  await expect(wide).toHaveAttribute('title', '把面板加寬到約半個視窗');
+  await wide.click();
+  expect(await sideW(page)).toBe(692);
+  await expect(wide).toHaveAttribute('aria-pressed', 'true');
+  await expect(wide).toHaveAttribute('title', '回到一般寬度');
+  for (const t of ['chat', 'comments', 'changes']) {
+    await page.locator(`.tab[data-tab="${t}"]`).click();
+    await expect(page.locator('.side-acts [data-side="wide"]')).toBeVisible();
+  }
+  await page.locator('.side-acts [data-side="wide"]').click();
+  expect(await sideW(page)).toBe(336);
+  await expect(page.locator('[data-chat="wide"]')).toHaveCount(0);
+  expect(app.errors).toEqual([]);
+});
+
+test('the whole window shows only the header and the panel, and Esc comes back', async ({ page, app }) => {
+  await open(page, app, 'flow');
+  await page.keyboard.press('d');
+  const full = page.locator('.side-acts [data-side="whole"]');
+  await expect(full).toHaveAttribute('title', '整個視窗（再按一次回來）');
+  await full.click();
+  await expect(page.locator('#app')).toHaveClass(/sidemax/);
+  await expect(page.locator('.top')).toBeVisible();
+  await expect(page.locator('.stage')).toBeHidden();
+  await expect(page.locator('.rail')).toBeHidden();
+  expect(await sideW(page)).toBeGreaterThan(1300);
+  await expect(full).toHaveAttribute('title', '回到原本的版面');
+  await expect(full).toHaveAttribute('aria-pressed', 'true');
+  // a menu open: Esc closes it first
+  await page.locator('.tab[data-tab="chat"]').click();
+  await page.locator('[data-chat="model"]').click();
+  await expect(page.locator('[data-chat="model"]')).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-chat="model"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#app')).toHaveClass(/sidemax/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#app')).not.toHaveClass(/sidemax/);
+  await expect(page.locator('.stage')).toBeVisible();
+  await full.click();
+  await expect(page.locator('#app')).toHaveClass(/sidemax/);
+  await full.click();
+  await expect(page.locator('#app')).not.toHaveClass(/sidemax/);
+  expect(app.errors).toEqual([]);
+});
+
+test('the buttons do not show on a phone', async ({ page, app }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, app, 'flow');
+  await expect(page.locator('.tab').first()).toBeVisible();
+  await expect(page.locator('.side-acts')).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

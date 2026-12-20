@@ -282,7 +282,7 @@ test('the panel widens by button, drag and keys; Fit follows, the width is kept,
   const fit = async () => Number(/\d+/.exec((await page.locator('#zoomLabel').textContent())!)![0]);
   expect(await width('.side')).toBe(336);
   const fit0 = await fit();
-  await page.locator('[data-chat="wide"]').click();
+  await page.locator('[data-side="wide"]').click();
   // Half the window, capped so the middle keeps 420 px beside the 264 px rail.
   const wide = 1440 - 32 - 32 - 264 - 420;
   expect(await width('.side')).toBe(wide);
@@ -302,7 +302,7 @@ test('the panel widens by button, drag and keys; Fit follows, the width is kept,
   expect(await width('.stage')).toBe(420);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(() => width('.side')).toBe(wide);
-  await page.locator('[data-chat="wide"]').click();
+  await page.locator('[data-side="wide"]').click();
   expect(await width('.side')).toBe(336);
 
   const grip = page.locator('#sideGrip');
@@ -324,7 +324,7 @@ test('the panel widens by button, drag and keys; Fit follows, the width is kept,
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(grip).toBeHidden();
-  await expect(page.locator('[data-chat="wide"]')).toBeHidden();
+  await expect(page.locator('[data-side="wide"]')).toBeHidden();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   expect(app.errors).toEqual([]);
 });

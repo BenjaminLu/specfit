@@ -13,7 +13,6 @@ import { getLang, T, Tf } from './i18n.ts';
 import { install } from './discuss.ts';
 import { replyHTML } from './reply.ts';
 import { KIND, renderSide, setSide, undo } from './side.ts';
-import { isWide, toggleWide } from './side-width.ts';
 import { api, counters, fullLabel, hooks, REG, S, SEEN, UI, VIEWS, viewName, viewOf, type ChatInfo, type DocView } from './state.ts';
 import { $, composing, esc, isEnter, reduced, store, toast } from './util.ts';
 
@@ -318,17 +317,11 @@ function suggestions(): { text: string; sel: string | null }[] {
   return out;
 }
 
-function wideButton(): string {
-  const wide = isWide();
-  const name = wide ? T('Back to the normal width', '回到一般寬度') : T('Widen the chat to about half the window', '把對話加寬到約半個視窗');
-  return `<button class="lnk2 widen" data-chat="wide" aria-pressed="${wide}" aria-label="${esc(name)}" title="${esc(name)}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="${wide ? 'M3 8h9M8.5 4.5 12 8l-3.5 3.5M14 3v10' : 'M13 8H4M7.5 4.5 4 8l3.5 3.5M2 3v10'}"/></svg></button>`;
-}
-
 export function chatHTML(): string {
   const lines = S.log.lines;
   let s = `<div class="chat-head"><button class="model" data-chat="model" title="${esc(T('Pick the agent and the model', '選 agent 和模型'))}" aria-haspopup="menu" aria-expanded="${UI.modelOpen}">✳ <span class="ml">${esc(curAgent().label)}</span> <span class="muted">▾</span></button><span class="cli-note">${T('The CLI on your machine', '你機器上的 CLI')}</span>${UI.modelOpen ? modelMenu() : ''}<span class="sp"></span>${
     lines.length ? `<button class="lnk2" data-chat="new" title="${esc(T('Clear this conversation (the design does not change)', '清掉這段對話（設計不會變）'))}">＋ ${T('New chat', '新對話')}</button>` : ''
-  }${wideButton()}</div>`;
+  }</div>`;
   if (!lines.length && !busy()) {
     const sugs = suggestions();
     return `${s}<div class="chat-empty"><b>${T('Just tell the agent.', '直接跟 agent 說。')}</b><br>${T(
@@ -588,11 +581,7 @@ export function initChat(): void {
       if (UI.modelOpen) $('#sideBody').scrollTop = 0;
     } else if (a === 'pick') void pickModel(b.dataset.cli!, b.dataset.model!);
     else if (a === 'undo') void undo();
-    else if (a === 'wide') {
-      toggleWide();
-      renderSide();
-      $<HTMLElement>('[data-chat="wide"]').focus({ preventScroll: true });
-    } else if (a === 'resume') void queueDo('POST', 'api/chat/queue/resume');
+    else if (a === 'resume') void queueDo('POST', 'api/chat/queue/resume');
     else if (a === 'unqueue') void queueDo('DELETE', `api/chat/queue/${encodeURIComponent(b.dataset.id!)}`);
     else if (a === 'install') void install();
     else if (a === 'nooffer') {
