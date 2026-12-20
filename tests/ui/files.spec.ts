@@ -19,13 +19,13 @@ function files(app: App, list: Record<string, string>) {
 
 const node = (page: Page, name: string) => page.locator('#ftree .fnode').filter({ has: page.locator('.fn', { hasText: new RegExp(`^${name.replace(/[.]/g, '\\.')}$`) }) });
 
-/** A drop on `target` of files named by their relative paths; `big` names one over 2 MB. */
+/** A drop on `target` of files named by their relative paths; `big` names one over 20 MB. */
 async function drop(page: Page, target: string, paths: string[], big: string[] = []) {
   await page.evaluate(
     ({ target, paths, big }) => {
       const dt = new DataTransfer();
       for (const p of paths) dt.items.add(new File(['hello ' + p], p, { type: 'text/plain' }));
-      for (const p of big) dt.items.add(new File([new Uint8Array(2 * 1024 * 1024 + 10)], p));
+      for (const p of big) dt.items.add(new File([new Uint8Array(20 * 1024 * 1024 + 10)], p));
       const el = document.querySelector(target)!;
       el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
       el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
@@ -140,6 +140,19 @@ test('dropping a folder adds its files in place', async ({ page, app }) => {
   expect(app.errors).toEqual([]);
 });
 
+test('a 3 MB file dropped into the tree is added', async ({ page, app }) => {
+  await open(page, app, 'prose');
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(3 * 1024 * 1024).fill(120)], 'three.txt', { type: 'text/plain' }));
+    const el = document.querySelector('[data-dir="files"]')!;
+    el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(node(page, 'three.txt')).toBeVisible();
+  expect(existsSync(join(app.dir, 'files/three.txt'))).toBe(true);
+});
+
 test('a refused file is named with its reason', async ({ page, app }) => {
   await open(page, app, 'prose');
   const posts: string[] = [];
@@ -147,7 +160,7 @@ test('a refused file is named with its reason', async ({ page, app }) => {
     if (r.method() === 'POST' && r.url().endsWith('/api/files')) posts.push(r.url());
   });
   await drop(page, '[data-dir="files"]', ['ok.md', '.env'], ['huge.bin']);
-  await expect(page.locator('.toast').filter({ hasText: '沒有加入' })).toContainText('huge.bin（大於 2 MB）');
+  await expect(page.locator('.toast').filter({ hasText: '沒有加入' })).toContainText('huge.bin（大於 20 MB）');
   // The server's reasons, in the page's language; the list stays long enough to read.
   await expect(page.locator('.toast').filter({ hasText: '沒有加入' })).toContainText('.env（檔名看起來像資料或機密）');
   await expect(node(page, 'ok.md')).toBeVisible();
@@ -167,7 +180,7 @@ test('while the agent works, a dropped folder gives one toast naming every file'
   await expect(t).toHaveCount(1);
   await expect(t).toContainText('a.md（agent 正在處理，等它結束再加）');
   await expect(t).toContainText('b.md（agent 正在處理，等它結束再加）');
-  await expect(t).toContainText('huge.bin（大於 2 MB）');
+  await expect(t).toContainText('huge.bin（大於 20 MB）');
   await page.waitForTimeout(500);
   await expect(page.locator('.toast')).toHaveCount(1);
 });

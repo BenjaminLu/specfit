@@ -28,14 +28,20 @@ test('files are listed folders first, then names case-insensitively, with the co
   expect(listFiles(join(home, 'none'))).toEqual([]);
 });
 
-test('a dropped folder with .env and a 3 MB file: the good ones go in, each refused one is named with its reason', () => {
-  const r = addFiles(dir, [item('spec/a.md'), item('spec/.env', 'K=1'), item('spec/big.txt', 'x'.repeat(3 * 1024 * 1024)), item('spec/b.csv')]);
+test('a dropped folder with .env and a 21 MB file: the good ones go in, each refused one is named with its reason', () => {
+  const r = addFiles(dir, [item('spec/a.md'), item('spec/.env', 'K=1'), item('spec/big.txt', 'x'.repeat(21 * 1024 * 1024)), item('spec/b.csv')]);
   expect(r.added).toEqual(['spec/a.md', 'spec/b.csv']);
   expect(r.refused.map(x => x.path)).toEqual(['spec/.env', 'spec/big.txt']);
   expect(r.refused[0]!.why).toMatch(/secret|\.env/);
-  expect(r.refused[1]!.why).toMatch(/larger than 2 MB/);
+  expect(r.refused[1]!.why).toMatch(/larger than 20 MB/);
   expect(existsSync(join(dir, 'files/spec/.env'))).toBe(false);
   expect(addFiles(dir, [{ path: 'ok.txt', bytes: new Uint8Array(MAX_FILE_BYTES) }]).added).toEqual(['ok.txt']);
+});
+
+test('a 19 MB file is added; a 21 MB file is refused with code size, naming 20 MB', () => {
+  expect(addFiles(dir, [{ path: 'm.bin', bytes: new Uint8Array(19 * 1024 * 1024) }]).added).toEqual(['m.bin']);
+  const r = addFiles(dir, [{ path: 'n.bin', bytes: new Uint8Array(21 * 1024 * 1024) }]);
+  expect(r.refused.map(x => [x.code, x.why])).toEqual([['size', 'larger than 20 MB']]);
 });
 
 test('a path with .., absolute, an empty part or a NUL is refused and nothing is written outside files/', () => {
@@ -199,7 +205,7 @@ test('each refusal has a code beside its reason, for the page to say in its lang
   symlinkSync(join(dir, 'files/d'), join(dir, 'files/ln'));
   const r = addFiles(dir, [
     item('../x.md'),
-    item('big.txt', 'x'.repeat(3 * 1024 * 1024)),
+    item('big.txt', 'x'.repeat(21 * 1024 * 1024)),
     item('.env'),
     item('A.md'),
     item('a.md'),

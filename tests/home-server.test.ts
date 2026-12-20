@@ -195,6 +195,26 @@ describe('POST /api/designs/import', () => {
   });
 });
 
+describe('POST /api/designs/import with hold', () => {
+  test('hold=1 makes the design and converts the document but starts no agent; go then runs it', async () => {
+    mkdirSync(home);
+    const fake = join(import.meta.dir, 'fake-agent.ts');
+    const rec = join(root, 'ran.txt');
+    writeFileSync(join(home, 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=import-nothing', `FAKE_RECORD=${rec}`, process.execPath, fake, '--restricted'] } }));
+    start();
+    const a = await upload('rules.md', '# Booking rules\n\ntext\n', { name: 'rules', hold: '1' });
+    expect(a.status).toBe(202);
+    expect(await a.json()).toMatchObject({ name: 'rules', held: true });
+    expect(readFileSync(join(home, 'rules', 'design.md'), 'utf8')).toContain('Booking rules');
+    await Bun.sleep(300);
+    expect(existsSync(rec)).toBe(false);
+    const go = await fetch(`${origin()}/d/rules/api/import/go`, { method: 'POST', headers: { origin: origin() } });
+    expect(go.status).toBe(202);
+    for (let i = 0; i < 100 && !existsSync(rec); i++) await Bun.sleep(50);
+    expect(existsSync(rec)).toBe(true);
+  });
+});
+
 describe('POST /api/designs/import with a Confluence address', () => {
   const realFetch = globalThis.fetch;
   afterEach(() => {

@@ -13,7 +13,7 @@ import { $, esc, store, toast } from './util.ts';
 type Page = DocView['refs']['pages'][number];
 
 /** The page refuses a file over this itself: the server would refuse the request whole. */
-const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_BYTES = 20 * 1024 * 1024;
 
 const ICON: Record<string, string> = {
   md: '<svg viewBox="0 0 16 16"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 1.8V5.3h3.5M6 8.5h4.5M6 11h3"/></svg>',
@@ -274,7 +274,7 @@ export async function loadTree(): Promise<void> {
 function reason(r: { why: string; code?: string }): string {
   const say: Record<string, string> = {
     path: T('the path cannot be used', '路徑不能用'),
-    size: T('larger than 2 MB', '大於 2 MB'),
+    size: T('larger than 20 MB', '大於 20 MB'),
     secret: T('its name looks like data or a secret', '檔名看起來像資料或機密'),
     hidden: T('a hidden file or folder (its name starts with ".")', '隱藏檔或隱藏資料夾（名稱以「.」開頭）'),
     link: T('a link is in its path', '路徑裡有連結'),
@@ -292,7 +292,7 @@ function reason(r: { why: string; code?: string }): string {
 async function upload(items: { path: string; file: File }[], into?: string, replace = false): Promise<void> {
   const refused: { path: string; why: string; code?: string }[] = [];
   const added: string[] = [];
-  const big = { why: 'larger than 2 MB', code: 'size' };
+  const big = { why: 'larger than 20 MB', code: 'size' };
   let busy = '';
   for (const it of items) {
     if (it.file.size > MAX_BYTES) {

@@ -198,14 +198,14 @@ test('a link in the middle of a path is refused by move, remove, view and raw', 
   expect(readdirSync(out)).toEqual(['x.md']);
 });
 
-test('a file just under 2 MB goes in; a 3 MB request is refused with 413 and a JSON error', async () => {
+test('a 19 MB file goes in; a 21 MB request is refused with 413 and a JSON error', async () => {
   start();
-  const big = 'x'.repeat(1_990_000);
+  const big = 'x'.repeat(19 * 1024 * 1024);
   const ok = await upload([['big.txt', big]]);
   expect(ok.status).toBe(201);
   expect(ok.body.added).toEqual(['big.txt']);
   const form = new FormData();
-  form.append('file', new File(['x'.repeat(3 * 1024 * 1024)], 'huge.txt'));
+  form.append('file', new File(['x'.repeat(21 * 1024 * 1024)], 'huge.txt'));
   const r = await fetch(url('/api/files'), { method: 'POST', headers: { origin: originOf(server!.url) }, body: form });
   expect(r.status).toBe(413);
   expect(existsSync(join(dir, 'files/huge.txt'))).toBe(false);

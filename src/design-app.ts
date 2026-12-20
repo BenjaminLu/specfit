@@ -1145,6 +1145,31 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       changed();
       return { name: prep.name, source: prep.source, version: prep.version };
     }
+    // With files still to come (the home page's Import form), nothing starts: `go` does, once they are in.
+    // No round is set meanwhile, so POST /api/files takes them.
+    if (form.get('hold') === '1') {
+      heldImport = prep;
+      changed();
+      return { name: prep.name, source: prep.source, version: prep.version, held: true };
+    }
+    return runImportStage(prep, cfg);
+  };
+
+  /** The stage of a prepared import held for its files, until POST /api/import/go. */
+  let heldImport: ReturnType<typeof prepareImport> | null = null;
+  const goImport = () => {
+    notClosed();
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; go on when it is done`);
+    if (!heldImport) throw new HttpError(409, 'no import is held for this design');
+    const prep = heldImport;
+    heldImport = null;
+    const cfg = config();
+    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
+    return runImportStage(prep, cfg);
+  };
+
+  /** Starts the agent stage of a prepared import as the round; both `startImport` and `goImport` end here. */
+  const runImportStage = (prep: ReturnType<typeof prepareImport>, cfg: ReturnType<typeof config>) => {
     installCleanup();
     const r: Round = { kind: 'import', file: prep.source, ids: [], known: new Set(), at: new Date().toISOString(), lines: [], stop: new AbortController() };
     round = r;
@@ -1488,6 +1513,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       return json(exportText(store, kind, { lang: config().lang, delta: q.get('delta') === '1', comments: q.get('comments') === '1' }));
     } }],
     [/^\/api\/import$/, { POST: async req => json(await startImport(req), 202) }],
+    [/^\/api\/import\/go$/, { POST: async () => json({ at: goImport().at }, 202) }],
     [/^\/api\/prd\/regenerate$/, { POST: async req => json(await regenerate(req.body ? await body(req) : {}), 202) }],
     [/^\/api\/prd\/scope$/, { POST: async req => json(pickScope(await body(req)), 202) }],
     [/^\/api\/prd\/propose$/, { POST: async req => json(propose(req.body ? sentLang((await body(req)).lang) : undefined), 202) }],

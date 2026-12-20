@@ -37,7 +37,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'specfit-import-'));
 });
 afterEach(() => {
-  for (const k of ['FAKE_AGENT', 'FAKE_RECORD', 'FAKE_STEP']) delete process.env[k];
+  for (const k of ['FAKE_AGENT', 'FAKE_RECORD', 'FAKE_STEP', 'FAKE_FILES']) delete process.env[k];
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -155,6 +155,23 @@ describe('importDocument', () => {
     expect(existsSync(join(root, 'design', r.name, '.apply'))).toBe(false);
     // A comment added later does not reuse an imported id.
     expect(s.addComment(['erd:core#classes'], '再看看').id).toBe('c3');
+  });
+
+  test('importStage gives the agent the design\'s files: named in the prompt, text in files/; one over the budget is named, not read', async () => {
+    mkdirSync(join(root, 'design', 'coffee', 'files'), { recursive: true });
+    const prep = prepareImport({ filename: 'prd.md', bytes: readFileSync(prdMd) }, { home: join(root, 'design'), name: 'coffee' });
+    writeFileSync(join(prep.dir, 'files', 'brand.md'), 'Seats are held for ten minutes.');
+    writeFileSync(join(prep.dir, 'files', 'zbig.md'), 'BIGTEXT '.repeat(20_000));
+    const rec = join(root, 'prompt.txt');
+    const seen = join(root, 'files.json');
+    env('import', { FAKE_RECORD: rec, FAKE_FILES: seen });
+    const r = await importStage(prep, { config: cfg(), repo: false, timeoutMs: 10_000 });
+    if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
+    const prompt = readFileSync(rec, 'utf8');
+    expect(prompt).toContain('Files the captain added to this design, as background:');
+    expect(prompt).toContain('files/brand.md');
+    expect(prompt).toContain('files/zbig.md (not read');
+    expect(JSON.parse(readFileSync(seen, 'utf8'))).toEqual({ 'files/brand.md': 'Seats are held for ten minutes.' });
   });
 
   test('#2 a comment the captain adds mid-import keeps its id; the import agent\'s "to confirm" comments are numbered after it', async () => {
@@ -403,6 +420,39 @@ describe('POST /api/import and specfit import', () => {
     });
     expect(readFileSync(join(dir, 'source', 'export.html'), 'utf8')).toBe(readFileSync(confluence, 'utf8'));
     expect(readFileSync(join(dir, 'design.md'), 'utf8')).toContain('### 使用者流程');
+  });
+
+  test('hold: the import is made and no agent runs; files go in; go starts it and the agent reads them; a second go is 409', async () => {
+    const rec = join(root, 'ran.txt');
+    const seen = join(root, 'files.json');
+    env('import', { FAKE_RECORD: rec, FAKE_FILES: seen });
+    const dir = startOn('fresh', '# fresh\n');
+    const f = file('export.html', readFileSync(confluence, 'utf8'));
+    f.append('hold', '1');
+    const r = await post(f);
+    expect(r.status).toBe(202);
+    expect(await r.json()).toMatchObject({ name: 'fresh', source: 'source/export.html', held: true });
+    expect(readFileSync(join(dir, 'design.md'), 'utf8')).toContain('### 使用者流程');
+    const state = (await (await fetch(`${server!.url}api/doc`)).json()) as { import: unknown };
+    expect(state.import ?? null).toBeNull();
+    // Files go in while held: no round, so no 409.
+    const up = new FormData();
+    up.append('file', new File(['Seats are held for ten minutes.'], 'brand.md'));
+    expect((await fetch(`${server!.url}api/files`, { method: 'POST', headers: { origin: originOf(server!.url) }, body: up })).status).toBe(201);
+    await Bun.sleep(300);
+    expect(existsSync(rec)).toBe(false);
+    const go = await fetch(`${server!.url}api/import/go`, { method: 'POST', headers: { origin: originOf(server!.url) } });
+    expect(go.status).toBe(202);
+    expect(await go.json()).toHaveProperty('at');
+    await until(async () => !((await (await fetch(`${server!.url}api/doc`)).json()) as { import: unknown }).import && existsSync(seen));
+    expect(JSON.parse(readFileSync(seen, 'utf8'))).toEqual({ 'files/brand.md': 'Seats are held for ten minutes.' });
+    expect((await fetch(`${server!.url}api/import/go`, { method: 'POST', headers: { origin: originOf(server!.url) } })).status).toBe(409);
+  });
+
+  test('go on a design nothing was held for is 409', async () => {
+    env('import');
+    startOn('fresh', '# fresh\n');
+    expect((await fetch(`${server!.url}api/import/go`, { method: 'POST', headers: { origin: originOf(server!.url) } })).status).toBe(409);
   });
 
   test('pasted text goes in as Markdown; pasted HTML as HTML', async () => {

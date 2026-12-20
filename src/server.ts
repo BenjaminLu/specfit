@@ -33,8 +33,8 @@ import { folderId } from './store.ts';
 export const DEFAULT_PORT = 4870;
 /** How many ports from the first one it tries, here and in a second `specfit` looking for the first. */
 export const PORT_TRIES = 20;
-/** A file of MAX_FILE_BYTES (src/files.ts) and the multipart around it fit: the margin. Bun answers an over-cap request 413 itself, with no body, before any route: the page refuses a file over 2 MB on its own and reads a bodyless 413 as "larger than 2 MB". */
-const MAX_BODY_BYTES = 2 * 1024 * 1024 + 64 * 1024;
+/** A file of MAX_FILE_BYTES (src/files.ts) and the multipart around it fit: the margin. Bun answers an over-cap request 413 itself, with no body, before any route: the page refuses a file over 20 MB on its own and reads a bodyless 413 as "larger than 20 MB". */
+const MAX_BODY_BYTES = 20 * 1024 * 1024 + 64 * 1024;
 const HOST = '127.0.0.1';
 
 export interface SpecfitServer {

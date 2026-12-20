@@ -11,7 +11,7 @@ import { nonceFor } from './agent.ts';
 import { DENY } from './repo-read.ts';
 
 export const FILES_DIR = 'files';
-export const MAX_FILE_BYTES = 2 * 1024 * 1024; // the import limit
+export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 export type Node =
   | { type: 'dir'; path: string; name: string; count: number; children: Node[] }
