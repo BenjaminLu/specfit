@@ -84,7 +84,7 @@ Elements have targets of the form `<kind>:<blockId>#<elementId>`:
 A new block opens with its kind and an id, for example "```flow id=checkout". Without the id it is not drawn.
 
 Keep an element's id when you reword or move it: comments and links point at it. Give it another id only when the
-captain asks for that, or when it becomes a different thing. Give new elements short, readable ids that are not taken, made of letters (any script), digits and `-` `_` `.` only. Flowchart node ids and sequence participants are ASCII letters, digits, `_` and `-` only (their labels may be in any language).
+captain asks for that, or when it becomes a different thing. Give new elements short, readable ids that are not taken, made of letters (any script), digits and `-` `_` `.` only. Flowchart node ids and sequence participants are ASCII letters, digits, `_` and `-` only (their labels may be in any language). ERD table and field names are ASCII letters, digits and `_` only (notes may be in any language).
 
 ## Your reply
 

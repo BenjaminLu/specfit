@@ -31,7 +31,7 @@ Leave the References section as it is: everything from `<!-- specfit:references 
 
 ## The four blocks
 
-Add one block of each kind, each with a short id that is unique in the file, made of letters (any script), digits and `-` `_` `.` only. Flowchart node ids and sequence participants are ASCII letters, digits, `_` and `-` only (their labels may be in any language). The blocks:
+Add one block of each kind, each with a short id that is unique in the file, made of letters (any script), digits and `-` `_` `.` only. Flowchart node ids and sequence participants are ASCII letters, digits, `_` and `-` only (their labels may be in any language). ERD table and field names are ASCII letters, digits and `_` only (notes may be in any language). The blocks:
 
 - ```` ```flow id=<id> ````: a Mermaid flowchart of what the user does. Only this subset: a `flowchart LR` header;
   nodes `id([start or end])`, `id[step]`, `id{{decision}}`; edges `a --> b`, `a -.-> b`, `a -->|label| b`;

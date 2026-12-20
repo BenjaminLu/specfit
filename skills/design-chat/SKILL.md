@@ -61,7 +61,7 @@ Rules for ids:
 - Every new element gets a new, unique id: a `%% @id <id>` line above a new sequence message or `alt`, an
   `operationId` on a new operation, a `<!-- @id <id> -->` line above a new heading or paragraph, a new node id in a
   flowchart. Use short, readable ids that are not already taken. Block ids, `@id` and `%% @id` ids and
-  operationIds are letters (any script), digits and `-` `_` `.` only. Flowchart node ids and sequence participants are ASCII letters, digits, `_` and `-` only (their labels may be in any language).
+  operationIds are letters (any script), digits and `-` `_` `.` only. Flowchart node ids and sequence participants are ASCII letters, digits, `_` and `-` only (their labels may be in any language). ERD table and field names are ASCII letters, digits and `_` only (notes may be in any language).
 - Keep every `%% @api METHOD /path` annotation that is still true, and add one to a new message or flowchart node that
   calls an API.
 
