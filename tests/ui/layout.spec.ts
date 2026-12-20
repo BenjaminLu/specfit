@@ -101,16 +101,21 @@ for (const lang of ['en', 'zh-TW'] as const) {
         await page.setViewportSize({ width, height: 900 });
         await open(page, app, 'prose');
         await expect(page.locator('#statBtn')).toBeVisible();
-        const title = (await page.locator('#docTitle').boundingBox())!;
-        const status = (await page.locator('#statBtn').boundingBox())!;
-        expect(title.x + title.width, `${width}`).toBeLessThanOrEqual(status.x + 0.5);
+        // The pill settles once its observer has fitted it: wait for that, under load too.
+        await expect
+          .poll(async () => {
+            const title = (await page.locator('#docTitle').boundingBox())!;
+            const status = (await page.locator('#statBtn').boundingBox())!;
+            return title.x + title.width - status.x;
+          }, { message: `${width}` })
+          .toBeLessThanOrEqual(0.5);
         const room = await page.locator('#docTitle').evaluate(el => {
           const c = document.createElement('canvas').getContext('2d')!;
           c.font = getComputedStyle(el).font;
           return { has: el.clientWidth, needs: Math.floor(c.measureText((el.textContent ?? '').slice(0, 6)).width) };
         });
         expect(room.has, JSON.stringify(room)).toBeGreaterThanOrEqual(room.needs);
-        expect(await cutItems(page)).toEqual([]);
+        await expect.poll(() => cutItems(page)).toEqual([]);
         expect(app.errors).toEqual([]);
       });
     }
