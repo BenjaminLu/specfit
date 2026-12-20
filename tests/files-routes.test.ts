@@ -82,7 +82,7 @@ test('a folder dropped as multipart keeps its structure; the .env inside is refu
   const r = await upload([['notes/a.md', '# A'], ['notes/.env', 'K=1'], ['notes/deep/b.csv', 'a,b']]);
   expect(r.status).toBe(201);
   expect(r.body.added).toEqual(['notes/a.md', 'notes/deep/b.csv']);
-  expect(r.body.refused).toEqual([{ path: 'notes/.env', why: expect.stringMatching(/secret|\.env/) }]);
+  expect(r.body.refused).toEqual([{ path: 'notes/.env', why: expect.stringMatching(/secret|\.env/), code: 'secret' }]);
   expect(r.body.tree[0]).toMatchObject({ type: 'dir', name: 'notes', count: 2 });
   expect(readFileSync(join(dir, 'files/notes/a.md'), 'utf8')).toBe('# A');
   expect((await sub.until('files:changed')).data.tree[0].name).toBe('notes');

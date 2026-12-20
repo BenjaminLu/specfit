@@ -31,7 +31,8 @@ export const store = {
   },
 };
 
-export function toast(msg: string, kind?: 'ok'): void {
+/** A line at the bottom right for a few seconds; `long` is a list to read, kept longer and wrapped. */
+export function toast(msg: string, kind?: 'ok' | 'long'): void {
   const t = document.createElement('div');
   t.className = `toast${kind ? ` ${kind}` : ''}`;
   t.textContent = msg;
@@ -40,10 +41,13 @@ export function toast(msg: string, kind?: 'ok'): void {
   const input = document.getElementById('composer')?.getBoundingClientRect();
   box.style.bottom = input?.height && input.top < innerHeight && input.bottom > 0 ? `${Math.max(18, innerHeight - input.top + 8)}px` : '';
   box.appendChild(t);
-  setTimeout(() => {
-    t.classList.add('out');
-    setTimeout(() => t.remove(), 260);
-  }, 2600);
+  setTimeout(
+    () => {
+      t.classList.add('out');
+      setTimeout(() => t.remove(), 260);
+    },
+    kind === 'long' ? Math.min(20_000, 5000 + msg.length * 60) : 2600,
+  );
 }
 
 /** The key belongs to a word being composed: Safari has `isComposing` false when one ends, and only the keyCode says so. */

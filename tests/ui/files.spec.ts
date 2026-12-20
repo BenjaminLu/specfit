@@ -148,12 +148,116 @@ test('a refused file is named with its reason', async ({ page, app }) => {
   });
   await drop(page, '[data-dir="files"]', ['ok.md', '.env'], ['huge.bin']);
   await expect(page.locator('.toast').filter({ hasText: '沒有加入' })).toContainText('huge.bin（大於 2 MB）');
-  await expect(page.locator('.toast').filter({ hasText: '沒有加入' })).toContainText('.env（');
+  // The server's reasons, in the page's language; the list stays long enough to read.
+  await expect(page.locator('.toast').filter({ hasText: '沒有加入' })).toContainText('.env（檔名看起來像資料或機密）');
   await expect(node(page, 'ok.md')).toBeVisible();
+  await page.waitForTimeout(4000);
+  await expect(page.locator('.toast').filter({ hasText: '沒有加入' })).toBeVisible();
   expect(existsSync(join(app.dir, 'files/huge.bin'))).toBe(false);
   // The big one never left the page.
   expect(posts).toHaveLength(2);
   expect(app.errors.filter(e => !/status of 4\d\d/.test(e))).toEqual([]);
+});
+
+test('while the agent works, a dropped folder gives one toast naming every file', async ({ page, app }) => {
+  await open(page, app, 'prose');
+  await page.route('**/api/files', r => (r.request().method() === 'POST' ? r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'busy: the agent is applying comments' }) }) : r.fallback()));
+  await drop(page, '[data-dir="files"]', ['a.md', 'b.md'], ['huge.bin']);
+  const t = page.locator('.toast').filter({ hasText: '沒有加入' });
+  await expect(t).toHaveCount(1);
+  await expect(t).toContainText('a.md（agent 正在處理，等它結束再加）');
+  await expect(t).toContainText('b.md（agent 正在處理，等它結束再加）');
+  await expect(t).toContainText('huge.bin（大於 2 MB）');
+  await page.waitForTimeout(500);
+  await expect(page.locator('.toast')).toHaveCount(1);
+});
+
+test('a read that failed is tried again the next time', async ({ page, app }) => {
+  await open(page, app, 'prose');
+  let fail = true;
+  await page.route('**/api/refs/view?**', r => (fail ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"disk on fire"}' }) : r.fallback()));
+  await node(page, 'Coffee class booking').click();
+  await expect(page.locator('.pane.show .ro-bar')).toContainText('disk on fire');
+  fail = false;
+  await node(page, 'design.md').click();
+  await node(page, 'Coffee class booking').click();
+  await expect(page.locator('.pane.show .content h1')).toHaveText('Page 2001');
+});
+
+test('a long tree scrolls in the rail; the views, the versions and a low menu stay on screen', async ({ page, app }) => {
+  const many: Record<string, string> = {};
+  for (let i = 0; i < 30; i++) many[`a/f${String(i).padStart(2, '0')}.md`] = 'x';
+  for (let i = 0; i < 30; i++) many[`b/g${String(i).padStart(2, '0')}.md`] = 'x';
+  files(app, many);
+  await page.addInitScript(() => localStorage.setItem('sf-tree-open:coffee', JSON.stringify(['refs', 'files', 'files/a', 'files/b'])));
+  await open(page, app, 'prose');
+  await expect(node(page, 'g29.md')).toHaveCount(1);
+  await expect(page.locator('#verPill')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.vbtn[data-view="api"]')).toBeInViewport({ ratio: 1 });
+  const tree = page.locator('#ftree');
+  expect(await tree.evaluate(t => t.scrollHeight > t.clientHeight)).toBe(true);
+  // A menu on a row at the bottom of what shows is not cut off by the scrolling tree.
+  const low = await tree.evaluate(t => {
+    const r = t.getBoundingClientRect();
+    const rows = [...t.querySelectorAll<HTMLElement>('.fnode[data-node^="file:"]')].filter(n => {
+      const b = n.getBoundingClientRect();
+      return b.top >= r.top && b.bottom <= r.bottom;
+    });
+    return rows.at(-1)!.dataset.node!;
+  });
+  await page.locator(`[data-node="${low}"]`).hover();
+  await page.locator(`[data-node="${low}"] .fm`).click();
+  await expect(page.locator('#ftree .fmenu')).toBeInViewport({ ratio: 1 });
+  const box = (await page.locator('#ftree .fmenu').boundingBox())!;
+  const hit = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.fmenu'), { x: box.x + 20, y: box.y + box.height - 12 });
+  expect(hit).toBe(true);
+  expect(app.errors).toEqual([]);
+});
+
+test('a folder renamed while open stays open, and the file shown in it stays shown', async ({ page, app }) => {
+  files(app, { 'notes/brand-copy.md': '# Brand copy\n' });
+  await open(page, app, 'prose');
+  await page.locator('[data-dir="files/notes"]').click();
+  await node(page, 'brand-copy.md').click();
+  await expect(page.locator('.pane.show .content h1')).toHaveText('Brand copy');
+  // The ⋯ is reached by keyboard.
+  await page.locator('[data-dir="files/notes"] .fm').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#ftree .fmenu')).toBeVisible();
+  await expect(page.locator('#ftree .fmenu .vitem').first()).toBeFocused();
+  await page.locator('#ftree .fmenu [data-act="rename"]').press('Enter');
+  await page.locator('#ftree .frename').fill('copy');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-dir="files/copy"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(node(page, 'brand-copy.md')).toHaveClass(/\bon\b/);
+  await expect(page.locator('.pane.show .content h1')).toHaveText('Brand copy');
+  await expect(page.locator('#viewBlock')).toHaveText('files/copy/brand-copy.md');
+  await page.reload();
+  await expect(node(page, 'brand-copy.md')).toBeVisible();
+  expect(app.errors).toEqual([]);
+});
+
+test('nothing read-only takes a comment', async ({ page, app }) => {
+  await open(page, app, 'prose');
+  await node(page, 'Coffee class booking').click();
+  await expect(page.locator('.pane.show .content h1')).toHaveText('Page 2001');
+  await page.keyboard.press('c');
+  await expect(page.locator('body')).not.toHaveClass(/commenting/);
+  await expect(page.locator('.toast').last()).toContainText('唯讀');
+  // Comment mode on, then a reference opened: it goes off; a drag on the page places nothing.
+  await node(page, 'design.md').click();
+  await page.keyboard.press('c');
+  await expect(page.locator('body')).toHaveClass(/commenting/);
+  await node(page, 'Coffee class booking').click();
+  await expect(page.locator('body')).not.toHaveClass(/commenting/);
+  const h = (await page.locator('.pane.show .content h1').boundingBox())!;
+  await page.mouse.move(h.x + 5, h.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 200, h.y + 80, { steps: 5 });
+  await page.mouse.up();
+  await page.mouse.click(h.x + 20, h.y + 20);
+  await expect(page.locator('#popover')).toBeHidden();
+  expect(app.errors).toEqual([]);
 });
 
 test('Remove moves a file to the trash', async ({ page, app }) => {

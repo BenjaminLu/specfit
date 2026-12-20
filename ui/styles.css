@@ -1198,3 +1198,6 @@ button.rf-tag{cursor:pointer}
 .fask{display:inline-flex;gap:4px;flex:none}.fask .btn{padding:1px 8px;font-size:11.5px}
 .fhead:has(.fask) .fn{white-space:normal}
 .ro-bar a.btn{color:inherit;text-decoration:none}
+.toast.long{border-radius:14px;max-width:min(560px,calc(100vw - 36px));line-height:1.5}
+/* A long tree scrolls under Document; the rest of the rail stays put. The 1px inset keeps a row's outline inside the scroll box. */
+@media (min-width: 861px){.rail{min-height:0}.ftree{min-height:0;overflow:auto;padding:1px;margin:1px -1px 7px 5px}}

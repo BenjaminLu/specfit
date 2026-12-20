@@ -193,3 +193,28 @@ test('a file where a folder is wanted is a readable refusal, never a raw error o
   expect(() => moveFile(dir, 'b.md', 'a.md/x.md')).toThrow(/a\.md is a file, not a folder/);
   expect(() => fileView(dir, 'a.md/x.md')).toThrow(/no a\.md\/x\.md/);
 });
+
+test('each refusal has a code beside its reason, for the page to say in its language', () => {
+  addFiles(dir, [item('a.md'), item('d/x.md')]);
+  symlinkSync(join(dir, 'files/d'), join(dir, 'files/ln'));
+  const r = addFiles(dir, [
+    item('../x.md'),
+    item('big.txt', 'x'.repeat(3 * 1024 * 1024)),
+    item('.env'),
+    item('A.md'),
+    item('a.md'),
+    item('d'),
+    item('a.md/y.md'),
+    item('ln/z.md'),
+  ]);
+  expect(r.refused.map(x => [x.path, x.code])).toEqual([
+    ['../x.md', 'path'],
+    ['big.txt', 'size'],
+    ['.env', 'secret'],
+    ['A.md', 'case'],
+    ['a.md', 'exists'],
+    ['d', 'folder'],
+    ['a.md/y.md', 'file'],
+    ['ln/z.md', 'link'],
+  ]);
+});

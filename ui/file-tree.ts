@@ -30,6 +30,8 @@ let picker: HTMLInputElement | null = null;
 let last = '';
 /** The node whose ⋯ menu is open, and whether it lists the folders to move to. */
 let menu: string | null = null;
+/** The menu was opened from the keyboard: its first item takes the focus. */
+let menuByKey = false;
 let moving = false;
 /** A folder being renamed, or asked about before it is removed. */
 let renaming: string | null = null;
@@ -128,7 +130,7 @@ function menuHTML(id: string): string {
 
 const more = (id: string) => {
   const name = T('More', '更多');
-  return `<span class="fm${menu === id ? ' open' : ''}" data-fm="${esc(id)}" role="button" aria-label="${esc(name)}" title="${esc(name)}">⋯</span>${menu === id ? menuHTML(id) : ''}`;
+  return `<span class="fm${menu === id ? ' open' : ''}" data-fm="${esc(id)}" role="button" tabindex="0" aria-haspopup="menu" aria-expanded="${menu === id}" aria-label="${esc(name)}" title="${esc(name)}">⋯</span>${menu === id ? menuHTML(id) : ''}`;
 };
 
 const pad = (lv: number) => `style="--lv:${lv}"`;
@@ -198,19 +200,41 @@ function treeHTML(d: DocView): string {
 export function renderTree(): void {
   if (!box || !S.data) return;
   // What was shown is gone: design.md again.
-  if (UI.node && !exists(UI.node)) queueMicrotask(() => UI.node && !exists(UI.node) && hooks.show(null));
+  if (UI.node && !exists(UI.node) && !changing) queueMicrotask(() => UI.node && !exists(UI.node) && !changing && hooks.show(null));
   box.hidden = phone() && UI.view !== 'prose';
   box.classList.toggle('drop', !!drag);
   const html = treeHTML(S.data);
   if (html === last) return;
   last = html;
   box.innerHTML = html;
+  placeMenu();
+  if (menuByKey) box.querySelector<HTMLElement>('.fmenu .vitem')?.focus();
+  menuByKey = false;
   const input = box.querySelector<HTMLInputElement>('.frename');
   if (input && renaming) {
     input.value = basename(renaming);
     input.focus();
     input.select();
   }
+}
+
+/**
+ * The open menu, fixed on the screen beside its row (on a phone, under it): the tree scrolls, and would
+ * cut off a menu inside it.
+ */
+function placeMenu(): void {
+  const m = box?.querySelector<HTMLElement>('.fmenu');
+  const row = m?.closest('.fnode')?.getBoundingClientRect();
+  if (!m || !row) return;
+  const w = m.offsetWidth;
+  const h = m.offsetHeight;
+  let left = row.right + 6;
+  let top = Math.max(8, Math.min(row.top - 6, innerHeight - h - 8));
+  if (phone()) {
+    left = row.right - w;
+    top = row.bottom + 4 + h > innerHeight - 8 ? Math.max(8, row.top - 4 - h) : row.bottom + 4;
+  }
+  Object.assign(m.style, { position: 'fixed', left: `${Math.max(8, left)}px`, top: `${top}px`, right: 'auto', bottom: 'auto' });
 }
 
 /** Puts the tree in its place: under Document in the rail, or on a phone under the rail. */
@@ -228,8 +252,11 @@ export function placeTree(): void {
 
 export function setTree(t: Node[]): void {
   tree = t;
-  if (UI.node && !exists(UI.node)) hooks.show(null);
-  hooks.filesChanged();
+  // While a change of ours is out, its answer says where the node went (the event may come first).
+  const gone = !!UI.node && !exists(UI.node);
+  if (gone && !changing) hooks.show(null);
+  // A node not there (yet) is not read again.
+  if (!gone || !changing) hooks.filesChanged();
   renderTree();
 }
 
@@ -243,14 +270,37 @@ export async function loadTree(): Promise<void> {
 
 /* ---------- adding files ---------- */
 
+/** A refusal in the page's language: the server's code, its English reason when the code is new. */
+function reason(r: { why: string; code?: string }): string {
+  const say: Record<string, string> = {
+    path: T('the path cannot be used', '路徑不能用'),
+    size: T('larger than 2 MB', '大於 2 MB'),
+    secret: T('its name looks like data or a secret', '檔名看起來像資料或機密'),
+    link: T('a link is in its path', '路徑裡有連結'),
+    case: T('a name differing only in case is there', '已經有只差大小寫的同名檔案'),
+    exists: T('a file of that name is there already', '已經有同名檔案'),
+    folder: T('a folder of that name is there', '那裡是同名的資料夾'),
+    file: T('a file is where a folder would go', '資料夾的位置上是一個檔案'),
+    write: T('it could not be written', '寫不進去'),
+    busy: T('the agent is working; add it when it is done', 'agent 正在處理，等它結束再加'),
+  };
+  return (r.code && say[r.code]) || r.why;
+}
+
 /** Sends each file on its own and says in one toast which were not added, and why. */
 async function upload(items: { path: string; file: File }[], into?: string, replace = false): Promise<void> {
-  const refused: { path: string; why: string }[] = [];
+  const refused: { path: string; why: string; code?: string }[] = [];
   const added: string[] = [];
-  const big = T('larger than 2 MB', '大於 2 MB');
+  const big = { why: 'larger than 2 MB', code: 'size' };
+  let busy = '';
   for (const it of items) {
     if (it.file.size > MAX_BYTES) {
-      refused.push({ path: it.path, why: big });
+      refused.push({ path: it.path, ...big });
+      continue;
+    }
+    // A round started: the rest are not sent, and are named with the rest.
+    if (busy) {
+      refused.push({ path: it.path, why: busy, code: 'busy' });
       continue;
     }
     const form = new FormData();
@@ -260,14 +310,15 @@ async function upload(items: { path: string; file: File }[], into?: string, repl
     try {
       const r = await fetch('api/files', { method: 'POST', body: form });
       if (r.status === 413) {
-        refused.push({ path: it.path, why: big });
+        refused.push({ path: it.path, ...big });
         continue;
       }
       const text = await r.text();
-      const j = (text ? JSON.parse(text) : {}) as { error?: string; added?: string[]; refused?: { path: string; why: string }[]; tree?: Node[] };
+      const j = (text ? JSON.parse(text) : {}) as { error?: string; added?: string[]; refused?: { path: string; why: string; code?: string }[]; tree?: Node[] };
       if (r.status === 409) {
-        toast(Tf('Not added: {m}', '沒有加入：{m}', { m: j.error ?? '409' }));
-        break;
+        busy = j.error ?? '409';
+        refused.push({ path: it.path, why: busy, code: 'busy' });
+        continue;
       }
       if (!r.ok) {
         refused.push({ path: it.path, why: j.error ?? String(r.status) });
@@ -289,8 +340,8 @@ async function upload(items: { path: string; file: File }[], into?: string, repl
   setTree(tree);
   if (added.length) toast(Tf('Added {n} file(s)', '已加入 {n} 個檔案', { n: added.length }), 'ok');
   if (refused.length) {
-    const list = refused.map(r => T(`${r.path} (${r.why})`, `${r.path}（${r.why}）`)).join(T('; ', '、'));
-    setTimeout(() => toast(Tf('Not added: {list}', '沒有加入：{list}', { list })), added.length ? 300 : 0);
+    const list = refused.map(r => T(`${r.path} (${reason(r)})`, `${r.path}（${reason(r)}）`)).join(T('; ', '、'));
+    setTimeout(() => toast(Tf('Not added: {list}', '沒有加入：{list}', { list }), 'long'), added.length ? 300 : 0);
   }
 }
 
@@ -374,12 +425,24 @@ function picked(): void {
 
 /* ---------- the ⋯ menus ---------- */
 
+/** `from` is now `to`: a folder open stays open, a file shown stays shown. */
+function moved(from: string, to: string): void {
+  const re = (x: string, prefix: string) => (x === `${prefix}${from}` || x.startsWith(`${prefix}${from}/`) ? `${prefix}${to}${x.slice(prefix.length + from.length)}` : x);
+  store.set(openKey(), JSON.stringify([...opened()].map(id => re(id, 'files/'))));
+  if (UI.node) UI.node = re(UI.node, 'file:');
+}
+
+let changing = 0;
 async function change(method: string, b: Record<string, unknown>, done?: (r: { tree: Node[]; trash?: string }) => void): Promise<void> {
+  changing++;
   try {
     const r = await api<{ tree: Node[]; trash?: string }>(method, 'api/files', b);
+    if (method === 'PATCH') moved(String(b.from), String(b.to));
+    changing--;
     setTree(r.tree);
     done?.(r);
   } catch (e) {
+    changing--;
     toast((e as Error).message);
   }
 }
@@ -493,6 +556,7 @@ export function initTree(h: typeof hooks): void {
     moving = false;
     if (fm) {
       menu = was === fm.dataset.fm ? null : fm.dataset.fm!;
+      menuByKey = e.detail === 0 && !!menu;
       return renderTree();
     }
     if (t.closest('.fadd')) return pick(undefined);
@@ -525,7 +589,7 @@ export function initTree(h: typeof hooks): void {
       menu = null;
       return renderTree();
     }
-    if ((e.key === 'Enter' || e.key === ' ') && t.matches('[role="treeitem"]')) {
+    if ((e.key === 'Enter' || e.key === ' ') && t.matches('[role="treeitem"],[data-fm]')) {
       e.preventDefault();
       t.click();
     }
@@ -563,4 +627,6 @@ export function initTree(h: typeof hooks): void {
     void dropped(e.dataTransfer!).then(items => upload(items, into));
   });
   matchMedia('(max-width: 860px)').addEventListener('change', placeTree);
+  addEventListener('scroll', placeMenu, true);
+  addEventListener('resize', placeMenu);
 }

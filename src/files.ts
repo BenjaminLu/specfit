@@ -16,6 +16,14 @@ export type Node =
   | { type: 'dir'; path: string; name: string; count: number; children: Node[] }
   | { type: 'file'; path: string; name: string; size: number; added: string };
 
+/** Why a file was not added, as a word the page can say in its own language; `why` says it in English. */
+export type RefusalCode = 'path' | 'size' | 'secret' | 'link' | 'case' | 'exists' | 'folder' | 'file' | 'write';
+export interface Refusal {
+  path: string;
+  why: string;
+  code: RefusalCode;
+}
+
 export class FilesError extends Error {
   constructor(message: string, readonly code: 'path' | 'none' | 'exists') {
     super(message);
@@ -99,22 +107,22 @@ const sibling = (parent: string, name: string) => {
 };
 
 /** Why `path` cannot be written under files/, or null: a symlink or a file in the way, a name that differs only in case. */
-function clash(dir: string, path: string, replace: boolean): string | null {
+function clash(dir: string, path: string, replace: boolean): Omit<Refusal, 'path'> | null {
   let at = root(dir);
   const parts = path.split('/');
   for (const [i, part] of parts.entries()) {
     const have = sibling(at, part);
     const last = i === parts.length - 1;
-    if (have !== undefined && have !== part) return `a name differing only in case exists: ${have}`;
+    if (have !== undefined && have !== part) return { why: `a name differing only in case exists: ${have}`, code: 'case' };
     if (have === undefined) return null;
     at = join(at, part);
     const st = kind(at)!;
-    if (st.isSymbolicLink()) return `${part} is a link`;
+    if (st.isSymbolicLink()) return { why: `${part} is a link`, code: 'link' };
     if (last) {
-      if (st.isDirectory()) return `${path} is a folder`;
-      return replace ? null : `${path} exists already`;
+      if (st.isDirectory()) return { why: `${path} is a folder`, code: 'folder' };
+      return replace ? null : { why: `${path} exists already`, code: 'exists' };
     }
-    if (!st.isDirectory()) return `${parts.slice(0, i + 1).join('/')} is a file, not a folder`;
+    if (!st.isDirectory()) return { why: `${parts.slice(0, i + 1).join('/')} is a file, not a folder`, code: 'file' };
   }
   return null;
 }
@@ -146,14 +154,14 @@ export function listFiles(dir: string): Node[] {
  * Adds files; each is refused on its own, with the reason, and the rest go in. `into` is a folder to put them
  * in, `replace` lets a file overwrite the one at exactly its path.
  */
-export function addFiles(dir: string, items: { path: string; bytes: Uint8Array }[], into?: string, replace = false): { added: string[]; refused: { path: string; why: string }[] } {
+export function addFiles(dir: string, items: { path: string; bytes: Uint8Array }[], into?: string, replace = false): { added: string[]; refused: Refusal[] } {
   const added: string[] = [];
-  const refused: { path: string; why: string }[] = [];
+  const refused: Refusal[] = [];
   for (const item of items) {
     const path = into ? `${into}/${item.path}` : item.path;
     const why = refusal(dir, path, item.bytes.length, replace);
     if (why) {
-      refused.push({ path: item.path, why });
+      refused.push({ path: item.path, ...why });
       continue;
     }
     try {
@@ -162,21 +170,22 @@ export function addFiles(dir: string, items: { path: string; bytes: Uint8Array }
       writeFileSync(to, item.bytes);
       added.push(path);
     } catch (e) {
-      refused.push({ path: item.path, why: `could not be written (${(e as NodeJS.ErrnoException).code ?? 'error'})` });
+      refused.push({ path: item.path, why: `could not be written (${(e as NodeJS.ErrnoException).code ?? 'error'})`, code: 'write' });
     }
   }
   return { added, refused };
 }
 
-function refusal(dir: string, path: string, size: number, replace: boolean): string | null {
+function refusal(dir: string, path: string, size: number, replace: boolean): Omit<Refusal, 'path'> | null {
   const bad = badPath(path);
-  if (bad) return bad;
-  if (size > MAX_FILE_BYTES) return `larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`;
-  if (DENY.test(path)) return 'its name looks like data or a secret (seed, dump, backup, secret, credential, password, .env)';
+  if (bad) return { why: bad, code: 'path' };
+  if (size > MAX_FILE_BYTES) return { why: `larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`, code: 'size' };
+  if (DENY.test(path)) return { why: 'its name looks like data or a secret (seed, dump, backup, secret, credential, password, .env)', code: 'secret' };
   try {
     inside(dir, path);
   } catch (e) {
-    return e instanceof Error ? e.message : String(e);
+    const why = e instanceof Error ? e.message : String(e);
+    return { why, code: / is a link$/.test(why) ? 'link' : 'path' };
   }
   return clash(dir, path, replace);
 }
@@ -194,7 +203,7 @@ export function moveFile(dir: string, from: string, to: string): void {
   const caseOnly = fold(to) === fold(from);
   if (!caseOnly) {
     const why = clash(dir, to, false);
-    if (why) throw new FilesError(`${to}: ${why}`, 'exists');
+    if (why) throw new FilesError(`${to}: ${why.why}`, 'exists');
   }
   mkdirSync(dirname(dest), { recursive: true });
   renameSync(src, dest);

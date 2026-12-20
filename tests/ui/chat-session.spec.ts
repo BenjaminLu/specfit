@@ -283,7 +283,7 @@ test('the panel widens by button, drag and keys; Fit follows, the width is kept,
   expect(await width('.side')).toBe(336);
   const fit0 = await fit();
   await page.locator('[data-chat="wide"]').click();
-  // Half the window, as far as the middle keeps 420 px beside the 264 px rail.
+  // Half the window, capped so the middle keeps 420 px beside the 264 px rail.
   const wide = 1440 - 32 - 32 - 264 - 420;
   expect(await width('.side')).toBe(wide);
   expect(await width('.stage')).toBeGreaterThanOrEqual(420);

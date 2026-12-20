@@ -11,6 +11,8 @@ import { esc } from './util.ts';
 /** The last node read, by a key that changes with what it shows. */
 let cache: { key: string; html: string } | null = null;
 let reading: string | null = null;
+/** A read that failed: shown once, then read again the next time. */
+let failed: { key: string; html: string } | null = null;
 
 const keyOf = (id: string) => (id.startsWith('ref:') ? `${id}|${refOf(id)?.seen?.version ?? ''}` : id);
 
@@ -84,16 +86,27 @@ async function read(id: string): Promise<string> {
 export function nodeHTML(id: string, redraw: () => void): string {
   const key = keyOf(id);
   if (cache?.key === key) return cache.html;
+  if (failed?.key === key) {
+    const html = failed.html;
+    failed = null;
+    return html;
+  }
   if (reading !== key) {
     reading = key;
-    void read(id)
-      .catch((e: unknown) => page(bar(Tf('Could not read it: {m}', '讀不到：{m}', { m: (e as Error).message }))))
-      .then(html => {
+    void read(id).then(
+      html => {
         if (reading !== key) return;
         reading = null;
         cache = { key, html };
         redraw();
-      });
+      },
+      (e: unknown) => {
+        if (reading !== key) return;
+        reading = null;
+        failed = { key, html: page(bar(Tf('Could not read it: {m}', '讀不到：{m}', { m: (e as Error).message }))) };
+        redraw();
+      },
+    );
   }
   return page(`<p class="muted">${esc(T('Reading…', '讀取中…'))}</p>`);
 }

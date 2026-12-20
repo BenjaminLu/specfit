@@ -719,6 +719,7 @@ function showNode(id: string | null): void {
   if (UI.view !== 'prose' || (!id && UI.node)) switchView('prose');
   if (id === UI.node) return renderTree();
   UI.node = id;
+  if (id && UI.commenting) setCommenting(false);
   hideHover();
   renderPane('prose');
   renderHead();
@@ -1942,7 +1943,10 @@ async function boot(): Promise<void> {
     exportAll: openExport,
     filesChanged: () => {
       forgetFiles();
-      if (UI.node?.startsWith('file:')) renderPane('prose');
+      if (UI.node?.startsWith('file:')) {
+        renderPane('prose');
+        renderHead();
+      }
     },
   });
   void loadTree();

@@ -49,7 +49,8 @@
 // is given, but for the optional `repo` field (an absolute path to a git work tree) and `branch`
 // (default: the one checked out): linked to the design (src/link.ts) and read only from then on.
 //
-// /api/files lists, adds (multipart: `file` parts named by their relative path, `into`, `replace`), moves
+// /api/files lists, adds (multipart: `file` parts named by their relative path, `into`, `replace`; each file
+// refused is named with `why` and a `code` the page words in its language), moves
 // (PATCH {from, to}) and removes (DELETE {path}, to the trash) the design's own files (src/files.ts), 409 while a
 // round runs; GET /api/files/view and /raw show and download one. Each change goes out as `files:changed`.
 // POST /api/refs/review `{ url }` reviews a followed page's newer version (src/upstream.ts) as the

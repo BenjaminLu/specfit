@@ -107,6 +107,11 @@ export function setCommenting(on: boolean): void {
     toast(T('You cannot comment on an old version you are previewing', '預覽舊版本時不能留評論'));
     return;
   }
+  // A reference page or a file shown from the tree is read-only.
+  if (on && UI.node && UI.view === 'prose') {
+    toast(T('This page is read-only: open design.md to comment', '這頁是唯讀的，回到 design.md 再留評論'));
+    return;
+  }
   if (UI.commenting === on) return;
   UI.commenting = on;
   document.body.classList.toggle('commenting', on);
