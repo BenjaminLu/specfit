@@ -149,11 +149,13 @@ for (const lang of ['en', 'zh-TW'] as const) {
           await expect(coach).toBeVisible();
           const bad = await coach.evaluate(c => {
             const box = c.getBoundingClientRect();
-            const parts = [...c.querySelectorAll<HTMLElement>('.lead, .step, button')].map(e => ({ t: e.textContent, r: e.getBoundingClientRect() }));
+            // Line by line: a step that wraps has one box per line.
+            const parts = [...c.querySelectorAll<HTMLElement>('.lead, .step, button')].flatMap(e => [...e.getClientRects()].filter(r => r.width > 0).map(r => ({ t: e.textContent, r })));
             const out: string[] = [];
             for (const p of parts) if (p.r.right > box.right + 0.5 || p.r.left < box.left - 0.5) out.push(`outside: ${p.t}`);
             for (let i = 0; i < parts.length; i++)
               for (let j = i + 1; j < parts.length; j++) {
+                if (parts[i]!.t === parts[j]!.t) continue;
                 const a = parts[i]!.r, b = parts[j]!.r;
                 if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push(`${parts[i]!.t} × ${parts[j]!.t}`);
               }
