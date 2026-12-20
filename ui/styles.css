@@ -99,6 +99,9 @@ kbd{font:500 10px/1 var(--mono);padding:2px 5px;border-radius:5px;border:1px sol
 .stat .ok{color:var(--green-ink);font-weight:600}
 .stat .upd{color:var(--amber-ink)}
 .stat .ver{font-weight:600;color:var(--fg)}
+/* Whole items only: fitStatus() hides items from the right that the pill has no room for. */
+.stat .si{display:inline-flex;gap:7px;align-items:center}
+.stat .si.gone{display:none}
 .actions{display:flex;gap:8px;align-items:center;flex:none}
 .btn{border:1px solid var(--line);background:var(--surface);box-shadow:var(--edge),0 1px 2px #0000000a;border-radius:999px;padding:7px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-weight:500;transition:background .15s,border-color .15s,transform .1s,box-shadow .15s}
 .btn:hover{border-color:var(--line-strong);background:var(--surface-2)}
@@ -687,6 +690,16 @@ svg.diagram{display:block;margin:0 auto;overflow:visible}
 .tabs{gap:2px;padding-left:10px;padding-right:6px;overflow-x:auto;scrollbar-width:none}
 .tab{padding-left:6px;padding-right:6px;gap:5px;font-size:13px;white-space:nowrap;margin-bottom:0}
 .tab .tc{padding:0 5px}
+/* At the panel's normal width the tabs and Widen / Whole window do not fit with full labels: a tab
+   takes its short label and the row tightens, so no label is cut mid-word. */
+.side{container-type:inline-size}
+.tab .ts{display:none}
+@container (max-width: 400px){
+  .tabs{gap:0;padding-left:6px;padding-right:4px}
+  .tab{padding-left:4px;padding-right:4px;gap:4px}
+  .tab .tc{padding:0 4px}
+  .tab .tl{display:none}.tab .ts{display:inline}
+}
 .dfoot{border-top:1px solid var(--line);padding:10px 12px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface)}
 .dfoot[hidden]{display:none}
 .dfoot .sp{flex:1}
@@ -795,7 +808,8 @@ body.max{overflow:hidden}
 
 /* ---------- narrow ---------- */
 @media (max-width: 1100px){
-  #app{--rail:150px;--side-normal:300px}
+  /* The panel keeps its normal width: its tabs need it. */
+  #app{--rail:150px}
   .legend{display:none}
   .actions .btn kbd{display:none}
   .top{gap:12px}.actions{gap:4px}.actions .btn:not(#btnTheme,.lang){padding-inline:10px}

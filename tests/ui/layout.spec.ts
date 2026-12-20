@@ -36,3 +36,45 @@ for (const lang of ['en', 'zh-TW'] as const) {
     }
   });
 }
+
+// U3: a side tab's label is never cut mid-word, at the default panel width; U4: the status pill shows
+// whole items only, dropping them from the right, with the whole line in its title.
+for (const lang of ['en', 'zh-TW'] as const) {
+  test.describe(`${lang} tabs and status`, () => {
+    test.use({ fixture: 'upstream', lang });
+    for (const width of [1440, 1180, 1100]) {
+      test(`at ${width} px every side tab is whole and the status pill shows whole items only`, async ({ page, app }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await open(page, app, 'prose');
+        await expect(page.locator('#statBtn .upd')).toHaveCount(1);
+        // Each tab: its text not cut inside the button, and the button not under Widen / Whole window.
+        const acts = (await page.locator('.side-acts').boundingBox())!;
+        const tabsBox = (await page.locator('.side .tabs').boundingBox())!;
+        for (const t of await page.locator('.side .tab').all()) {
+          const name = (await t.textContent())!.trim();
+          expect(await t.evaluate(b => b.scrollWidth - b.clientWidth), name).toBeLessThanOrEqual(0);
+          const b = (await t.boundingBox())!;
+          expect(b.x, name).toBeGreaterThanOrEqual(tabsBox.x);
+          expect(b.x + b.width, name).toBeLessThanOrEqual(acts.x + 0.5);
+          if (['comments', 'changes'].includes((await t.getAttribute('data-tab'))!)) await expect(t.locator('.tc'), name).toBeVisible();
+        }
+        // The status pill: each item is either wholly inside it or wholly out of view; the title holds the line.
+        const stat = page.locator('#statBtn');
+        const cut = await stat.evaluate(btn => {
+          const box = btn.getBoundingClientRect();
+          const pad = parseFloat(getComputedStyle(btn).paddingRight);
+          const right = box.right - pad + 0.5;
+          return [...btn.children].filter(c => {
+            const r = c.getBoundingClientRect();
+            const shown = r.top < box.bottom && r.bottom > box.top && r.left < box.right;
+            return shown && r.right > right;
+          }).map(c => c.textContent);
+        });
+        expect(cut, `${width}`).toEqual([]);
+        const full = (await stat.textContent())!.replace(/\s+/g, ' ').trim();
+        expect(await stat.getAttribute('title')).toContain(full);
+        expect(app.errors).toEqual([]);
+      });
+    }
+  });
+}

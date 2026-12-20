@@ -125,7 +125,7 @@ function skeleton(d: DocView): string {
     <button class="tab" data-tab="discuss" title="${esc(T('Discuss (D)', '討論（D）'))}">${T('Discuss', '討論')} <span class="tc" id="tcDiscuss"></span></button>
     <button class="tab" data-tab="chat">${T('Chat', '對話')}</button>
     <button class="tab" data-tab="comments">${T('Comments', '評論')} <span class="tc" id="tcComments">0</span></button>
-    <button class="tab" data-tab="changes">${T('This round', '本輪改動')} <span class="tc" id="tcChanges">0</span></button>
+    <button class="tab" data-tab="changes" title="${esc(T('This round', '本輪改動'))}"><span class="tl">${T('This round', '本輪改動')}</span><span class="ts">${T('Round', '本輪')}</span> <span class="tc" id="tcChanges">0</span></button>
     ${sideActsHTML()}
   </div>
   <div class="side-body" id="sideBody"></div>
@@ -683,9 +683,24 @@ function renderTop(): void {
   const ni = issueCount(d);
   const nc = liveComments().length;
   const np = points().length;
-  $('#status').innerHTML = `<button class="stat" id="statBtn" title="${esc(T('Jump to an inconsistency', '跳到不一致處'))}"><span class="ver">v${d.version}</span> · <span>${esc(T(`${nc} comments`, `${nc} 則評論`))}</span> · ${np ? `<span>${esc(T(`${np} to decide`, `${np} 個待決定`))}</span> · ` : ''}${
+  // Each item after the version carries its own ` · `, so an item the pill has no room for drops out whole
+  // (fitStatus); the title holds the whole line.
+  const item = (html: string) => `<span class="si"> · ${html}</span>`;
+  const items = `<span class="ver">v${d.version}</span>${item(`<span>${esc(T(`${nc} comments`, `${nc} 則評論`))}</span>`)}${np ? item(`<span>${esc(T(`${np} to decide`, `${np} 個待決定`))}</span>`) : ''}${item(
     ni ? `<span class="bad">${esc(T(`${ni} inconsistent`, `${ni} 處不一致`))}</span>` : `<span class="ok">${esc(T('✓ All consistent', '✓ 全部一致'))}</span>`
-  }${updatedHTML(d)}</button>`;
+  )}${updatedHTML(d)}`;
+  const line = new DOMParser().parseFromString(items, 'text/html').body.textContent!.replace(/\s+/g, ' ').trim();
+  $('#status').innerHTML = `<button class="stat" id="statBtn" title="${esc(`${line}\n${T('Jump to an inconsistency', '跳到不一致處')}`)}">${items}</button>`;
+  fitStatus();
+}
+
+/** Hides the status pill's items from the right, whole, until the rest fits. */
+function fitStatus(): void {
+  const btn = document.getElementById('statBtn');
+  if (!btn) return;
+  const items = [...btn.querySelectorAll<HTMLElement>('.si')];
+  for (const i of items) i.classList.remove('gone');
+  for (let n = items.length - 1; n >= 0 && btn.scrollWidth > btn.clientWidth; n--) items[n]!.classList.add('gone');
 }
 
 /** ` · 1 reference updated`, naming each page and its versions in the tooltip. */
@@ -693,7 +708,7 @@ function updatedHTML(d: DocView): string {
   const ups = d.refs.pages.filter(updated);
   if (!ups.length) return '';
   const tip = ups.map(p => `${pageName(p.url)}：v${p.seen!.version} → v${p.latest}`).join('\n');
-  return ` · <span class="upd" title="${esc(tip)}">${esc(T(`${ups.length} reference${ups.length === 1 ? '' : 's'} updated`, `${ups.length} 個參考有更新`))}</span>`;
+  return `<span class="si"> · <span class="upd" title="${esc(tip)}">${esc(T(`${ups.length} reference${ups.length === 1 ? '' : 's'} updated`, `${ups.length} 個參考有更新`))}</span></span>`;
 }
 
 function renderRail(): void {
@@ -1952,6 +1967,7 @@ function wire(): void {
     clearTimeout(rz);
     rz = setTimeout(() => {
       fitSide();
+      fitStatus();
       relayout();
       if (UI.max) showLit();
       placePopover();
