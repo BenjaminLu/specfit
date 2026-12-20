@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { appendChat, linksIn, MAX_REPLY_CHARS, readChat, replyText } from '../src/chat.ts';
 import { append, readDiscussion, startDiscussion } from '../src/discuss/log.ts';
 import { parseDoc } from '../src/parse/doc.ts';
-import { replyHTML } from '../ui/reply.ts';
+import { bold, replyHTML } from '../ui/reply.ts';
 
 (globalThis as { localStorage?: unknown }).localStorage ??= { getItem: () => null, setItem: () => {} };
 (globalThis as { matchMedia?: unknown }).matchMedia ??= () => ({ matches: false, addEventListener() {} });
@@ -156,4 +156,49 @@ describe('Round 5: the 64 KB cap holds for every agent text kept, written or rea
     writeFileSync(f, `${readFileSync(f, 'utf8')}${JSON.stringify({ t: 'say', role: 'agent', text: big })}\n`);
     expect(readDiscussion(dir, d.id)!.said.at(-1)!.text.length).toBeLessThan(MAX_REPLY_CHARS + 20);
   });
+});
+
+describe('Round 6 lows', () => {
+  test('L2 the cut never splits an emoji', () => {
+    const t = `${'a'.repeat(MAX_REPLY_CHARS - 1)}😀tail`;
+    const cut = replyText(t);
+    expect(cut.endsWith('…(cut)')).toBe(true);
+    const body = cut.slice(0, -'…(cut)'.length);
+    expect(body.at(-1)).toBe('a');
+    expect(/[\uD800-\uDBFF]$/.test(body)).toBe(false);
+  });
+
+  test('L3 a 100 KB message from the person reads back whole; an agent line is still cut', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'specfit-cap-'));
+    try {
+      const mine = 'b'.repeat(100 * 1024);
+      appendChat(dir, 'c3', { role: 'user', text: mine, at: '2026-01-01T00:00:00Z' });
+      appendChat(dir, 'c3', { role: 'agent', text: mine, at: '2026-01-01T00:00:01Z' });
+      const [u, a] = readChat(dir, 'c3');
+      expect(u!.text).toBe(mine);
+      expect(a!.text.endsWith('…(cut)')).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('L4 bold counts what the reader sees: 390 Chinese characters and <>& inside ** are bold', () => {
+    const inner = `${'字'.repeat(390)}<>&`;
+    expect(replyHTML(`**${inner}**`, [])).toBe(`<p><b>${'字'.repeat(390)}&lt;&gt;&amp;</b></p>`);
+    const t0 = performance.now();
+    replyHTML('**a '.repeat(16 * 1024), []);
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+});
+
+test('L4 the one-pass bold reads as the old bold regex did (20,000 random lines)', () => {
+  const old = (t: string) => t.replace(/(?<![\w*])\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*(?!\*)/g, '<b>$1</b>');
+  const al = ['*', '*', '*', 'a', ' ', '\n', '字', '_', '1'];
+  let seed = 7;
+  const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+  for (let k = 0; k < 20_000; k++) {
+    let t = '';
+    for (let i = 1 + rand(30); i > 0; i--) t += al[rand(al.length)];
+    expect(bold(t), JSON.stringify(t)).toBe(old(t));
+  }
 });

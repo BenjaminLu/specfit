@@ -6,6 +6,39 @@ import { fullLabel, REG } from './state.ts';
 import { esc } from './util.ts';
 import { MAX_TARGET, TARGET_START, targetFinder } from '../src/reply-targets.ts';
 
+/**
+ * `**bold**` within one line, read as the regex /(?<![\w*])\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*(?!\*)/g
+ * would, in one pass: an unclosed ** costs nothing, however long the text.
+ */
+export function bold(s: string): string {
+  const word = /[A-Za-z0-9_]/;
+  const space = /\s/;
+  // Where each ** could close: after a character that is neither space nor *, before no *.
+  const closers: number[] = [];
+  for (let p = 1; p + 1 < s.length; p++) if (s[p] === '*' && s[p + 1] === '*' && !space.test(s[p - 1]!) && s[p - 1] !== '*' && s[p + 2] !== '*') closers.push(p);
+  // The end of the line each index is on.
+  const eol: number[] = new Array(s.length + 1);
+  for (let p = s.length, e = s.length; p >= 0; p--) {
+    if (s[p] === '\n') e = p;
+    eol[p] = e;
+  }
+  let out = '';
+  let last = 0;
+  let j = 0;
+  for (let o = 0; o + 1 < s.length; o++) {
+    if (s[o] !== '*' || s[o + 1] !== '*' || (o > 0 && (word.test(s[o - 1]!) || s[o - 1] === '*'))) continue;
+    const first = s[o + 2];
+    if (first === undefined || space.test(first) || first === '*') continue;
+    while (j < closers.length && closers[j]! < o + 3) j++;
+    const c = closers[j];
+    if (c === undefined || c > eol[o]!) continue;
+    out += `${s.slice(last, o)}<b>${s.slice(o + 2, c)}</b>`;
+    last = c + 2;
+    o = c + 1;
+  }
+  return out + s.slice(last);
+}
+
 /** Words with code, links and bold. */
 function inline(text: string, known: Set<string>, find: ReturnType<typeof targetFinder>): string {
   // A code span, or where a target may start (see reply-targets.ts): the longest known target there is
@@ -54,8 +87,7 @@ function inline(text: string, known: Set<string>, find: ReturnType<typeof target
     last = end;
   }
   out += esc(text.slice(last));
-  // Bold within one line and 400 characters, so an unclosed ** costs little.
-  return out.replace(/(?<![\w*])\*\*(?=[^\s*])([^\n]{1,400}?)(?<=[^\s*])\*\*(?!\*)/g, '<b>$1</b>').replace(/(\d+)/g, (_, i: string) => done[Number(i)]!);
+  return bold(out).replace(/(\d+)/g, (_, i: string) => done[Number(i)]!);
 }
 
 /** `links`: the targets that resolve. */
