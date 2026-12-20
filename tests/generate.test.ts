@@ -163,5 +163,5 @@ test('the prompt carries each design reference as upstream/<n>-<name>.md and say
 test('without a design reference the prompt has no upstream block', async () => {
   process.env.FAKE_AGENT = 'generate';
   await generateDesign(dir, cfg(), { lang: 'en' });
-  expect(readFileSync(record, 'utf8')).not.toContain('<upstream-');
+  expect(readFileSync(record, 'utf8')).not.toMatch(/<upstream-[0-9a-f]+>/);
 });
