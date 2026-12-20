@@ -10,7 +10,10 @@ import { checkDoc } from '../src/check.ts';
 import { asIsMarkdown, exportedDesign, ImportError, prepareImport } from '../src/importer.ts';
 import { assignIds } from '../src/ids.ts';
 import { isBlock, type ApiBlock } from '../src/model.ts';
-import { parseDoc, serializeDoc } from '../src/parse/doc.ts';
+import { isSafeId, parseDoc, serializeDoc } from '../src/parse/doc.ts';
+import { linksIn } from '../src/chat.ts';
+import { escHtml } from '../src/design-app.ts';
+import { replyHTML } from '../ui/reply.ts';
 
 (globalThis as { localStorage?: unknown }).localStorage ??= { getItem: () => null, setItem: () => {} };
 (globalThis as { matchMedia?: unknown }).matchMedia ??= () => ({ matches: false, addEventListener() {} });
@@ -112,5 +115,61 @@ describe('S2 a page exported from Specfit, imported as it is', () => {
     const input = exported(md);
     const asIs = exportedDesign(input)!;
     expect(() => prepareImport(input, { home, name: 'big', kind: 'design', md: asIs.md })).toThrow(ImportError);
+  });
+});
+
+describe('Round 3: what the skills say about ids matches what the parsers take', () => {
+  const RULE = 'Flowchart node ids and sequence participants are ASCII letters, digits, `_` and `-` only';
+  for (const name of ['design-apply', 'design-chat', 'design-chat-session', 'design-import']) {
+    test(`${name} says flowchart node ids and sequence participants are ASCII`, () => {
+      const text = readFileSync(join(import.meta.dir, `../skills/${name}/SKILL.md`), 'utf8').replace(/\s+/g, ' ');
+      expect(text).toContain(RULE);
+      expect(text).not.toMatch(/a new node id in a flowchart\. Use short, readable ids that are not already taken, made of letters \(any script\)/);
+    });
+  }
+
+  test('the parsers: a Chinese node id or participant is an error; a Chinese label is not', () => {
+    const block = (md: string) => parseDoc(md).nodes.filter(isBlock)[0]!;
+    expect(block('# T\n\n```flow id=f\nflowchart LR\n  開始([開始]) --> b[B]\n```\n').error).toBeTruthy();
+    expect(block('# T\n\n```flow id=f\nflowchart LR\n  start([開始]) --> pay[付款]\n```\n').error).toBeFalsy();
+    expect(block('# T\n\n```sequence id=s\nsequenceDiagram\n  participant 用戶\n  participant api\n  用戶->>api: 送出\n```\n').error).toBeTruthy();
+    expect(block('# T\n\n```sequence id=s\nsequenceDiagram\n  participant user as 用戶\n  participant api\n  %% @id 送出\n  user->>api: 送出\n```\n').error).toBeFalsy();
+  });
+});
+
+describe('Round 3: a link to a Chinese id in a chat reply', () => {
+  const md = '# T\n\n<!-- @id 登入 -->\nSome paragraph.\n\n```flow id=結帳\nflowchart LR\n  a[A] --> b[B]\n```\n';
+  test('linksIn finds prose:doc#登入 and flow:結帳#a', () => {
+    expect(linksIn('See prose:doc#登入 and flow:結帳#a, and `flow:結帳#b`.', parseDoc(md))).toEqual(['prose:doc#登入', 'flow:結帳#a', 'flow:結帳#b']);
+  });
+  test('the reply shows them as links', () => {
+    const html = replyHTML('See prose:doc#登入 and `flow:結帳#a`.', ['prose:doc#登入', 'flow:結帳#a']);
+    expect(html).toContain('data-jump="prose:doc#登入"');
+    expect(html).toContain('data-jump="flow:結帳#a"');
+  });
+});
+
+describe('Round 3: invisible characters and non-NFC twins are not ids', () => {
+  const twins = ['a\u034Fb', '\u3164', 'ok\uFE0F', 'e\u0301x', 'a\u200Bb'];
+  test('SAFE_ID / isSafeId refuse them, and take the NFC form', () => {
+    for (const id of twins) expect(isSafeId(id), JSON.stringify(id)).toBe(false);
+    expect(isSafeId('\u00E9x')).toBe(true);
+    expect(isSafeId('結帳')).toBe(true);
+  });
+  test('a block with one is an error block, and an @id line with one gives no id', () => {
+    for (const id of twins) {
+      const doc = parseDoc(`# T\n\n<!-- @id ${id} -->\nA paragraph.\n\n\`\`\`flow id=${id}\nflowchart LR\n  a --> b\n\`\`\`\n`);
+      // The paragraph takes no id from the line; the block is an error block, drawn as nothing.
+      expect(doc.nodes[0]!.id, JSON.stringify(id)).toBe('');
+      expect(doc.nodes.filter(isBlock)[0]!.error, JSON.stringify(id)).toBeTruthy();
+    }
+  });
+  test('an as-is import renames such a block id: NFC first, an invisible character becomes -', () => {
+    expect(asIsMarkdown('x.html', '# T\n\n```flow id=e\u0301x\nflowchart LR\n  a --> b\n```\n')).toContain('```flow id=\u00E9x\n');
+    expect(asIsMarkdown('x.html', '# T\n\n```flow id=a\u034Fb\nflowchart LR\n  a --> b\n```\n')).toContain('```flow id=a-b\n');
+    expect(asIsMarkdown('x.html', '# T\n\n<!-- @id a\u034Fb -->\nA paragraph.\n')).not.toContain('@id a\u034Fb');
+  });
+  test("escHtml escapes ' too", () => {
+    expect(escHtml(`a'b"<>&`)).toBe('a&#39;b&quot;&lt;&gt;&amp;');
   });
 });
