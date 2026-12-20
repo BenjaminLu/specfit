@@ -24,7 +24,7 @@ import { diffDocs } from './diff.ts';
 import { FILES_BUDGET, FILES_DIR, FILES_SENTENCE, leftNames, taskFiles } from './files.ts';
 import { targetsOf } from './ids.ts';
 import { targetsIn } from './reply-targets.ts';
-import { capText, MAX_LINKS } from './text-cap.ts';
+import { capText, cut, MAX_LINKS, MAX_OWN_CHARS } from './text-cap.ts';
 import type { DesignDoc } from './model.ts';
 import { atomicWrite, type DesignStore } from './store.ts';
 
@@ -136,12 +136,15 @@ const strs = (v: unknown) => (Array.isArray(v) ? v.filter(isStr) : undefined);
  * repo, a teammate's commit), and its lines reach the page and the next prompt: only
  * well-typed fields are kept, and everything else is dropped.
  */
+/** An agent's text is held to 64 KB; the person's own only to a far larger bound. */
+const capped = (role: ChatLine['role'], text: string) => (role === 'agent' ? capText(text) : cut(text, MAX_OWN_CHARS));
+
 function cleanLine(v: unknown): ChatLine | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const j = v as Record<string, unknown>;
   if ((j.role !== 'user' && j.role !== 'agent') || !isStr(j.text) || !isStr(j.at)) return null;
   // Cut as when it was written: the file may have been written by another hand.
-  const l: ChatLine = { role: j.role, text: capText(j.text), at: j.at };
+  const l: ChatLine = { role: j.role, text: capped(j.role, j.text), at: j.at };
   if (j.kind === 'apply') l.kind = 'apply';
   for (const k of ['target', 'view', 'model', 'agent'] as const) if (isStr(j[k])) l[k] = j[k];
   if (j.version === null || (typeof j.version === 'number' && Number.isInteger(j.version))) l.version = j.version;
@@ -211,7 +214,7 @@ export function appendChat(dir: string, conversation: string, line: ChatLine): v
   mkdirSync(join(dir, CHAT_DIR), { recursive: true });
   const f = chatFile(dir, conversation);
   const before = existsSync(f) ? readFileSync(f, 'utf8') : '';
-  const kept: ChatLine = { ...line, text: capText(line.text), ...(line.links ? { links: line.links.slice(0, MAX_LINKS) } : {}) };
+  const kept: ChatLine = { ...line, text: capped(line.role, line.text), ...(line.links ? { links: line.links.slice(0, MAX_LINKS) } : {}) };
   atomicWrite(f, `${before}${before && !before.endsWith('\n') ? '\n' : ''}${JSON.stringify(kept)}\n`);
 }
 

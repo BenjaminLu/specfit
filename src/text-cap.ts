@@ -7,4 +7,14 @@ export const MAX_REPLY_CHARS = 64 * 1024;
 export const MAX_LINKS = 500;
 
 /** `t`, cut to MAX_REPLY_CHARS with a visible note. */
-export const capText = (t: string) => (t.length > MAX_REPLY_CHARS ? `${t.slice(0, MAX_REPLY_CHARS)}…(cut)` : t);
+export const capText = (t: string) => cut(t, MAX_REPLY_CHARS);
+
+/** The longest text of the person's own kept: far larger, only so a log cannot fill memory. */
+export const MAX_OWN_CHARS = 1024 * 1024;
+
+/** `t` cut to `max` with a visible note, never between the two halves of a surrogate pair. */
+export function cut(t: string, max: number): string {
+  if (t.length <= max) return t;
+  const at = /[\uD800-\uDBFF]/.test(t[max - 1]!) ? max - 1 : max;
+  return `${t.slice(0, at)}…(cut)`;
+}
