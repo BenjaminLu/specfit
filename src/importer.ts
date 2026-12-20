@@ -257,7 +257,7 @@ export function seenOf(version: number | null | undefined, asIs: { name: string;
 }
 
 /** An `@id` line with an id that is not a safe id (see SAFE_ID). */
-const UNSAFE_ID_LINE = /^<!-- @id (?![A-Za-z0-9_.:-]+ -->)\S+ -->[ \t]*$/;
+const UNSAFE_ID_LINE = /^<!-- @id (?![\p{L}\p{N}\p{M}_.:-]+ -->)\S+ -->[ \t]*$/u;
 
 /**
  * design.md from a page exported from Specfit, made safe to write as it is: whoever made the page may
@@ -288,7 +288,7 @@ export function asIsMarkdown(filename: string, given: string): string {
   lines.forEach((line, i) => {
     const id = opens.get(i);
     if (id && !SAFE_ID.test(id)) {
-      const base = id.replace(/[^A-Za-z0-9_.:-]+/g, '-').replace(/^-+|-+$/g, '') || 'block';
+      const base = id.replace(/[^\p{L}\p{N}\p{M}_.:-]+/gu, '-').replace(/^-+|-+$/g, '') || 'block';
       let safe = base;
       for (let n = 2; taken.has(safe); n++) safe = `${base}-${n}`;
       taken.add(safe);

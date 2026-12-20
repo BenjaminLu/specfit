@@ -16,11 +16,12 @@ type BlockKind = (typeof BLOCK_KINDS)[number];
 export const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
 const HEADING_RE = /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 /**
- * What an id may hold: block, prose and marker ids reach the page's HTML attributes and selectors, so
- * anything else (a quote, `<`, `>`) is never taken as an id. A block with another id is an error block.
+ * What an id may hold: letters and digits of any script, and `_ . : -`. Block, prose and marker ids reach
+ * the page's HTML attributes and selectors, so anything else (a quote, `<`, `>`) is never taken as an id.
+ * A block with another id is an error block.
  */
-export const SAFE_ID = /^[A-Za-z0-9_.:-]+$/;
-const ID_LINE_RE = /^<!-- @id ([A-Za-z0-9_.:-]+) -->[ \t]*$/;
+export const SAFE_ID = /^[\p{L}\p{N}\p{M}_.:-]+$/u;
+const ID_LINE_RE = /^<!-- @id ([\p{L}\p{N}\p{M}_.:-]+) -->[ \t]*$/u;
 const MARKER_RE = /^<!-- @sf-(comment|question)[\s-]/;
 const STATUSES: readonly CommentStatus[] = ['open', 'applying', 'applied'];
 

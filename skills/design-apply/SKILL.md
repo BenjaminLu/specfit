@@ -40,7 +40,7 @@ Rules for ids:
 - Never rename or remove an existing id, unless the comment asks for that element to be deleted.
 - Every new element gets a new, unique id: a `%% @id <id>` line above a new sequence message or `alt`, an
   `operationId` on a new operation, a `<!-- @id <id> -->` line above a new heading or paragraph, a new node id in a
-  flowchart. Use short, readable ids that are not already taken, made of letters, digits and `-` `_` `.` only.
+  flowchart. Use short, readable ids that are not already taken, made of letters (any script), digits and `-` `_` `.` only.
 - Keep every `%% @api METHOD /path` annotation that is still true, and add one to a new message or flowchart node that
   calls an API.
 

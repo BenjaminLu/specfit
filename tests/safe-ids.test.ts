@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MAX_WORKING_BYTES } from '../src/agent.ts';
 import { checkDoc } from '../src/check.ts';
-import { exportedDesign, ImportError, prepareImport } from '../src/importer.ts';
+import { asIsMarkdown, exportedDesign, ImportError, prepareImport } from '../src/importer.ts';
+import { assignIds } from '../src/ids.ts';
 import { isBlock, type ApiBlock } from '../src/model.ts';
 import { parseDoc, serializeDoc } from '../src/parse/doc.ts';
 
@@ -65,6 +66,22 @@ describe('S1 ids are letters, digits and - _ . :', () => {
   });
 });
 
+describe('N1 ids may be letters and digits of any script', () => {
+  test('a block, an @id line and a comment with Chinese ids parse as written, and nothing gets a new id', () => {
+    const md = '# T\n\n<!-- @id 登入 -->\nSome paragraph.\n\n```flow id=結帳\nflowchart LR\n  a[A] --> b[B]\n```\n\n<!-- @sf-comment id=c1 target="prose:doc#登入" at=2026-01-01 status=open -->hi<!-- /@sf-comment -->\n';
+    const doc = parseDoc(md);
+    expect(doc.nodes.map(n => n.id)).toEqual(['登入', '結帳']);
+    expect(doc.nodes.filter(isBlock).every(b => !b.error)).toBe(true);
+    expect(doc.comments.map(c => c.target)).toEqual([['prose:doc#登入']]);
+    expect(assignIds(doc).added).toEqual([]);
+    expect(serializeDoc(doc)).toBe(md);
+  });
+
+  test('an as-is import keeps a Chinese block id', () => {
+    expect(asIsMarkdown('x.html', '# T\n\n```flow id=結帳\nflowchart LR\n  a --> b\n```\n')).toContain('```flow id=結帳');
+  });
+});
+
 describe('S2 a page exported from Specfit, imported as it is', () => {
   let home: string;
   beforeEach(() => {
@@ -81,7 +98,7 @@ describe('S2 a page exported from Specfit, imported as it is', () => {
     const doc = parseDoc(written);
     const ids = doc.nodes.filter(isBlock).map(b => b.id);
     expect(ids.length).toBe(2);
-    expect(ids.every(id => /^[A-Za-z0-9_.:-]+$/.test(id))).toBe(true);
+    expect(ids.every(id => /^[\p{L}\p{N}_.:-]+$/u.test(id))).toBe(true);
     expect(new Set(ids).size).toBe(2);
     expect(doc.nodes.filter(isBlock).every(b => !b.error)).toBe(true);
     expect(written).not.toContain('<img');

@@ -440,3 +440,24 @@ test('a flow with many loops is drawn as a path with references, and a reference
   await expect(page.locator('.fx-pulse')).toHaveCount(1);
   expect(app.errors).toEqual([]);
 });
+
+test('N1 a design whose block and paragraph ids are Chinese draws in every view, and takes a comment', async ({ page, app }) => {
+  // Element ids inside a block follow Mermaid's and DBML's own rules (the parsers take ASCII names); the block's id and a paragraph's may be any letters.
+  app.write(`# 統一碼\n\n<!-- @id 登入 -->\n先登入。\n\n\`\`\`flow id=結帳\nflowchart LR\n  pick[選課] --> pay[付款]\n\`\`\`\n\n\`\`\`sequence id=流程\nsequenceDiagram\n  %% @id user\n  participant user as 使用者\n  %% @id api\n  participant api as API\n  %% @id m1\n  user->>api: 送出\n\`\`\`\n\n\`\`\`erd id=資料\nTable classes {\n  id int [pk]\n}\n\`\`\`\n`);
+  await open(page, app, 'flow');
+  await expect(el(page, 'flow:結帳#pay')).toBeVisible();
+  await page.keyboard.press('3');
+  await expect(el(page, 'sequence:流程#m1')).toBeVisible();
+  await page.keyboard.press('4');
+  await expect(el(page, 'erd:資料#classes')).toBeVisible();
+  await page.keyboard.press('1');
+  await expect(el(page, 'prose:doc#登入')).toBeVisible();
+  await expect(page.locator('.block-error')).toHaveCount(0);
+  await page.evaluate(() => fetch('api/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 'flow:結帳#pay', text: '付款要先確認' }) }));
+  await expect.poll(() => app.md()).toContain('target="flow:結帳#pay"');
+  await page.keyboard.press('2');
+  await page.locator('.side .tab[data-tab="comments"]').click();
+  await expect(page.locator('#sideBody')).toContainText('付款要先確認');
+  expect(app.md()).toContain('<!-- @id 登入 -->\n先登入。');
+  expect(app.errors).toEqual([]);
+});
