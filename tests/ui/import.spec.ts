@@ -94,6 +94,29 @@ test.describe('an empty design', () => {
     expect(app.errors).toEqual([expect.stringContaining('415')]);
   });
 
+  test('N3 N4 while a page is read for an import, Read the page and Enter are off, and a hidden page keeps listening', async ({ page, app }) => {
+    useFake(app, 'import');
+    const url = 'https://acme.atlassian.net/wiki/spaces/ENG/pages/556/Rules';
+    setPages(app, { [url]: 2, delay: 1500 });
+    let posts = 0;
+    page.on('request', r => void (r.url().endsWith('/api/import') && r.method() === 'POST' && posts++));
+    await page.goto(app.url);
+    await page.locator('[data-ikind=design]').click();
+    await page.locator('#importAddr').fill(url);
+    await page.locator('#importAddrGo').click();
+    await expect(page.locator('#importAddrGo')).toBeDisabled();
+    await expect(page.locator('#importAddr')).toBeDisabled();
+    await page.locator('#importAddr').press('Enter').catch(() => {});
+    // Hidden while the page is read: the stream stays, so the round and its end are heard without coming back.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.locator('.toast').last()).toContainText('匯入完成', { timeout: 20_000 });
+    expect(posts).toBe(1);
+    expect(app.errors).toEqual([]);
+  });
+
   test('R5 an import whose agent stage failed offers to run it again from the document it kept', async ({ page, app }) => {
     useFake(app, 'crash');
     await page.goto(app.url);

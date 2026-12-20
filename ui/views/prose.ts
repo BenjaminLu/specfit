@@ -53,9 +53,9 @@ function importPanel(): string {
     <button type="button" role="radio" data-ikind="design" aria-checked="${UI.importKind === 'design'}"${UI.importKind === 'design' ? ' class="on"' : ''}><b>Design spec</b><span>${esc(T('A design that says how it is built: import it and go on from there', '已經有實作設計，直接匯入接著改'))}</span></button>
   </div>
   ${again(S.data?.importAgain ?? null)}<div class="iz-row"><button class="btn" id="importPick">${esc(T('Choose a file…', '選擇檔案…'))}</button><span class="iz-types mono">.md · .html</span><input type="file" id="importFile" accept=".md,.markdown,.txt,.html,.htm" hidden></div>
-  <div class="iz-row iz-addr"><input type="url" id="importAddr" autocomplete="off" spellcheck="false" aria-label="${esc(T('Address of a Confluence page', 'Confluence 頁面的網址'))}" placeholder="${esc(T('…or paste the address of a Confluence page', '…或貼上 Confluence 頁面的網址'))}"><button class="btn" id="importAddrGo">${esc(T('Read the page', '讀取頁面'))}</button></div>
+  <div class="iz-row iz-addr"><input type="url" id="importAddr"${UI.importSending ? ' disabled' : ''} autocomplete="off" spellcheck="false" aria-label="${esc(T('Address of a Confluence page', 'Confluence 頁面的網址'))}" placeholder="${esc(T('…or paste the address of a Confluence page', '…或貼上 Confluence 頁面的網址'))}"><button class="btn" id="importAddrGo"${UI.importSending ? ' disabled' : ''}>${esc(T('Read the page', '讀取頁面'))}</button></div>
   <textarea id="importPaste" rows="5" aria-label="${esc(T('Paste the text', '貼上文字'))}" placeholder="${esc(T('…or paste the text here', '…或把文字貼在這裡'))}"></textarea>
-  <div class="iz-row"><span class="iz-msg" id="importMsg" role="status"></span><button class="btn primary" id="importGo">${esc(T('Import', '匯入'))}</button></div>
+  <div class="iz-row"><span class="iz-msg" id="importMsg" role="status"></span><button class="btn primary" id="importGo"${UI.importSending ? ' disabled' : ''}>${esc(T('Import', '匯入'))}</button></div>
 </section>`;
 }
 

@@ -215,6 +215,8 @@ export const UI = {
   node: null as string | null,
   /** What a document imported into an empty design is: a PRD (the default, as on the home page) or a design spec. */
   importKind: 'prd' as 'prd' | 'design',
+  /** An import is being sent (a page given by its address may take 40 s to read): the panel's controls are off. */
+  importSending: false,
   side: 'chat' as 'discuss' | 'chat' | 'comments' | 'changes',
   modelOpen: false,
   sel: null as string | null,
@@ -366,3 +368,21 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 
 /** What to say for a refusal: `busy` in the page's language when the server said busy, else the server's reason. */
 export const whyRefused = (e: unknown, busy: string) => ((e as { code?: string }).code === 'busy' ? busy : e instanceof Error ? e.message : String(e));
+
+/**
+ * The event stream a hidden page gives back (main.ts) is kept while `held` requests are out that start a
+ * round once they are answered (a regenerate or an import reading Confluence pages first): the round's
+ * start and end come only through the stream. `sync` is main.ts's, run when one is answered.
+ */
+export const stream = { held: 0, sync: () => {} };
+
+/** Runs `send` with the event stream kept. */
+export async function holdingStream<R>(send: () => Promise<R>): Promise<R> {
+  stream.held++;
+  try {
+    return await send();
+  } finally {
+    stream.held--;
+    stream.sync();
+  }
+}

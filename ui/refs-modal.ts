@@ -5,7 +5,7 @@
 
 import { closePopover } from './comment-mode.ts';
 import { T, Tf } from './i18n.ts';
-import { api, S, updated, whyRefused, type DocView } from './state.ts';
+import { api, holdingStream, S, updated, whyRefused, type DocView } from './state.ts';
 import { $, esc, toast } from './util.ts';
 
 type Page = DocView['refs']['pages'][number];
@@ -140,7 +140,8 @@ async function regenerate(): Promise<void> {
     b.textContent = T('Reading the PRD…', '讀取 PRD 中…');
   }
   try {
-    const r = await api<{ notes: string[] }>('POST', 'api/prd/regenerate', { lang: document.documentElement.lang });
+    // The PRD pages are read before the round starts: the stream stays to hear it, even with the page hidden.
+    const r = await holdingStream(() => api<{ notes: string[] }>('POST', 'api/prd/regenerate', { lang: document.documentElement.lang }));
     closeRefs();
     for (const n of r.notes) toast(n);
   } catch (e) {

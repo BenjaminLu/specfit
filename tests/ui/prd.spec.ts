@@ -122,3 +122,32 @@ test('R8 while the design is written the page keeps its event stream, hidden or 
   await expect(page.locator('#docSub')).toHaveText(/^v\d+ · 從 PRD 產生$/, { timeout: 20_000 });
   expect(app.errors).toEqual([]);
 });
+
+test('N3 a page hidden while Regenerate reads the PRD keeps its event stream and hears the design written again', async ({ page, app }) => {
+  useFake(app, 'prd', { FAKE_WAIT: '1200' });
+  await page.goto(app.url);
+  await dropPrd(page);
+  await page.locator('#scopeCard [data-piece=booking-api]').check();
+  await page.locator('#scGo').click();
+  await expect(page.locator('.sc-intro')).toBeVisible({ timeout: 20_000 });
+  await page.locator('#btnRefs').click();
+  await page.locator('#rfUrl').fill('https://example.com/prd-v2');
+  await page.locator('#rfPrd').check();
+  await page.locator('#rfAdd button').click();
+  await expect(page.locator('.rf-warn')).toContainText('PRD 變了。');
+  // Reading the PRD pages takes a while: the request reaches the server late.
+  await page.route('**/api/prd/regenerate', async route => {
+    await new Promise(r => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.locator('#rfRegen').click();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(async () => ((await (await fetch(`${app.url}api/doc`)).json()) as { history: { note: string }[] }).history.at(-1)!.note, { timeout: 20_000 }).toBe('regenerate');
+  // Heard while hidden: the page shows the new version without being shown again.
+  const v = ((await (await fetch(`${app.url}api/doc`)).json()) as { version: number }).version;
+  await expect(page.locator('#docSub')).toHaveText(`v${v} · 從 PRD 產生`);
+  expect(app.errors).toEqual([]);
+});

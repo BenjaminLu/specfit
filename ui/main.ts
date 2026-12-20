@@ -42,7 +42,7 @@ import { initTheme, themeButton, toggleTheme } from './theme.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { fitSide, initSideWidth, inWhole, setWhole, sideActsHTML } from './side-width.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
-import { api, counters, DIAGRAM, fromCodeOf, fullLabel, hooks, liveComments, noteText, pageName, points, REG, S, shown, statusOf, UI, updated, VIEWS, viewName, viewOf, type ChatInfo, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
+import { api, counters, holdingStream, stream, DIAGRAM, fromCodeOf, fullLabel, hooks, liveComments, noteText, pageName, points, REG, S, shown, statusOf, UI, updated, VIEWS, viewName, viewOf, type ChatInfo, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
 import { $, $$, copyText, esc, isEnter, reduced, store, toast } from './util.ts';
 import { fillSignatures, copyStore, renderApiBlock, resetApiStore } from './views/api.ts';
 import { renderBlocks } from './views/common.ts';
@@ -1217,8 +1217,9 @@ function listen(): void {
   const sync = () => {
     if (!document.hidden) {
       if (!es) connect();
-    } else if (!(S.round || S.chat || S.imp || S.data?.prd?.stage === 'generating' || (S.info.queue.items.length && !S.info.queue.held))) drop();
+    } else if (!(S.round || S.chat || S.imp || stream.held || S.data?.prd?.stage === 'generating' || (S.info.queue.items.length && !S.info.queue.held))) drop();
   };
+  stream.sync = sync;
   sync();
   document.addEventListener('visibilitychange', sync);
   window.addEventListener('beforeunload', drop);
@@ -1495,30 +1496,43 @@ function endImport(): void {
 
 async function sendImport(form: FormData, doing = T('Converting…', '轉換中…')): Promise<void> {
   if (!canImport()) return toast(T('The agent is busy; import when it is done', 'agent 正在忙，等它結束再匯入'));
+  if (UI.importSending) return;
   form.set('kind', UI.importKind);
-  const go = document.getElementById('importGo') as HTMLButtonElement | null;
-  if (go) go.disabled = true;
+  sending(true);
   importMsg(doing, false);
   const seen = counters.events;
   try {
-    const r = await fetch('api/import', { method: 'POST', body: form });
-    const j = (await r.json().catch(() => ({}))) as { error?: string; source?: string; at?: string; prd?: boolean };
-    if (!r.ok) throw new Error(j.error ?? String(r.status));
-    importDraft = '';
-    importAddr = '';
-    importNote = null;
-    pastedHtml = null;
-    // A PRD runs no agent stage: the page asks for the captain's part next.
-    if (j.prd) {
-      UI.side = 'discuss';
-      return void reload();
-    }
-    // The stream usually says so first.
-    if (counters.events === seen) beginImport({ file: j.source ?? '', at: j.at ?? new Date().toISOString(), lines: [] });
-    void reload();
+    // Held until the round is known here (beginImport), so a page hidden meanwhile still hears it.
+    await holdingStream(async () => {
+      const r = await fetch('api/import', { method: 'POST', body: form });
+      const j = (await r.json().catch(() => ({}))) as { error?: string; source?: string; at?: string; prd?: boolean };
+      if (!r.ok) throw new Error(j.error ?? String(r.status));
+      importDraft = '';
+      importAddr = '';
+      importNote = null;
+      pastedHtml = null;
+      // A PRD runs no agent stage: the page asks for the captain's part next.
+      if (j.prd) {
+        UI.side = 'discuss';
+        return void reload();
+      }
+      // The stream usually says so first.
+      if (counters.events === seen) beginImport({ file: j.source ?? '', at: j.at ?? new Date().toISOString(), lines: [] });
+      void reload();
+    });
   } catch (e) {
-    if (go) go.disabled = false;
     importMsg(Tf('Not imported: {m}', '沒有匯入：{m}', { m: (e as Error).message }));
+  } finally {
+    sending(false);
+  }
+}
+
+/** Turns the import panel's controls off while an import is sent, and on again after. */
+function sending(on: boolean): void {
+  UI.importSending = on;
+  for (const id of ['importGo', 'importAddrGo', 'importAddr', 'importPick', 'importAgain']) {
+    const b = document.getElementById(id) as HTMLButtonElement | HTMLInputElement | null;
+    if (b) b.disabled = on;
   }
 }
 
