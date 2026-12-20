@@ -323,7 +323,7 @@ function swallowingFlag(argv: string[]): string | null {
   return name && VARIADIC.has(name) ? name : null;
 }
 
-export type Skill = 'design-apply' | 'design-chat' | 'design-chat-session' | 'design-import' | 'design-discuss' | 'design-scope' | 'design-generate';
+export type Skill = 'design-apply' | 'design-chat' | 'design-chat-session' | 'design-import' | 'design-discuss' | 'design-scope' | 'design-generate' | 'design-review-upstream';
 
 const skillBody = (skill: Skill) => readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '').trim();
 
@@ -987,12 +987,16 @@ export async function importRound(
     files?: Map<string, Uint8Array>;
     firstComment: number;
     onStart?(workPath: string): void;
-    /** design-generate writes the whole design for a PRD's scope (src/generate.ts): its own text may change, the references section may not. */
-    skill?: 'design-import' | 'design-generate';
+    /**
+     * design-generate writes the whole design for a PRD's scope (src/generate.ts): its own text may change, the references section may not.
+     * design-review-upstream only adds "to confirm" comments (src/upstream.ts); adding none is an answer, and makes no version.
+     */
+    skill?: 'design-import' | 'design-generate' | 'design-review-upstream';
   },
 ): Promise<(RoundOk | Fail) & { timing: Timing }> {
   let work: DesignDoc | null = null;
   const generate = opts.skill === 'design-generate';
+  const review = opts.skill === 'design-review-upstream';
   return workingRound(
     store,
     config,
@@ -1004,8 +1008,10 @@ export async function importRound(
         if (typeof prompt !== 'string') return { stop: { ok: false, reason: 'contract', detail: prompt.tooLong } };
         return { workMd: start.md, prompt, files: opts.files };
       },
+      unchangedIsAnswer: review,
       check: (w, end) => {
         work = w;
+        if (review) return reviewProblems(w, end);
         return (generate ? generateProblems : importProblems)(w, end, new Set([...(opts.files?.keys() ?? [])].filter(f => f.startsWith('repo/'))));
       },
       // Numbered after the comments the captain added meanwhile, which go into the result too.
@@ -1053,6 +1059,24 @@ function importProblems(work: DesignDoc, end: DesignDoc, given: Set<string>): st
     if (isBlock(n) || !n.id || !endProse.has(n.id)) continue;
     if (endProse.get(n.id) !== n.text) problems.push(`the text of prose:doc#${n.id} was changed; keep the imported text as it is`);
   }
+  problems.push(...commentProblems(work, end));
+  // Every element greyed in the result that was not greyed (with that path) in the working copy names a file the agent got.
+  const was = fromMarks(work);
+  for (const [t, p] of fromMarks(end)) {
+    if (was.get(t) === p) continue;
+    if (!p) problems.push(`${t} is marked as from existing code but names no file`);
+    else if (!given.has(`repo/${p}`)) problems.push(`${t} is marked from: ${p}, a file that was not given to the agent (${given.size ? `given: ${[...given].map(g => g.slice(5)).join(', ')}` : 'no repo files were given'})`);
+  }
+  problems.push(...questionProblems(work, end));
+  const blocks = (d: DesignDoc) => new Set(d.nodes.filter(isBlock).map(b => `${b.kind}:${b.id}`));
+  const before = blocks(work);
+  if (![...blocks(end)].some(b => !before.has(b))) problems.push('the agent added no flow, sequence, ER or API block');
+  return problems;
+}
+
+/** The comments already there are kept as they were; every new one is an open "to confirm" question on an element of `end`. */
+function commentProblems(work: DesignDoc, end: DesignDoc): string[] {
+  const problems: string[] = [];
   const targets = targetsOf(end);
   const { added, missing } = newComments(work, end);
   for (const c of missing) problems.push(`comment ${c.id} was changed or removed`);
@@ -1063,20 +1087,29 @@ function importProblems(work: DesignDoc, end: DesignDoc, given: Set<string>): st
     if (!c.target.length) problems.push(`${what} has no target`);
     for (const t of c.target) if (!targets.has(t)) problems.push(`${what} points at ${t}, which is not in the design`);
   }
-  // Every element greyed in the result that was not greyed (with that path) in the working copy names a file the agent got.
-  const was = fromMarks(work);
-  for (const [t, p] of fromMarks(end)) {
-    if (was.get(t) === p) continue;
-    if (!p) problems.push(`${t} is marked as from existing code but names no file`);
-    else if (!given.has(`repo/${p}`)) problems.push(`${t} is marked from: ${p}, a file that was not given to the agent (${given.size ? `given: ${[...given].map(g => g.slice(5)).join(', ')}` : 'no repo files were given'})`);
-  }
+  return problems;
+}
+
+/** The question markers already there are kept, and none is added. */
+function questionProblems(work: DesignDoc, end: DesignDoc): string[] {
+  const problems: string[] = [];
   const qkey = (q: Question) => `${q.id}|${q.for}|${q.text}`;
   const endQ = new Set(end.questions.map(qkey));
   for (const q of work.questions) if (!endQ.has(qkey(q))) problems.push(`question ${q.id || `for ${q.for}`} was changed or removed`);
   if (end.questions.length > work.questions.length) problems.push('a question marker was added; leave a "to confirm" comment instead');
-  const blocks = (d: DesignDoc) => new Set(d.nodes.filter(isBlock).map(b => `${b.kind}:${b.id}`));
-  const before = blocks(work);
-  if (![...blocks(end)].some(b => !before.has(b))) problems.push('the agent added no flow, sequence, ER or API block');
+  return problems;
+}
+
+/** design.md without its comment markers, blank lines evened out: what a review round must leave as it was. */
+const withoutComments = (doc: DesignDoc) => serializeDoc(doc.comments.reduce((d, c) => removeComment(d, c.id), doc)).replace(/\n{3,}/g, '\n\n').trim();
+
+/**
+ * A review of an upstream change (skill design-review-upstream): the agent only adds "to confirm" comments, each on an
+ * element of the design, and changes nothing else; adding none is fine.
+ */
+export function reviewProblems(work: DesignDoc, end: DesignDoc): string[] {
+  const problems = [...commentProblems(work, end), ...questionProblems(work, end)];
+  if (withoutComments(work) !== withoutComments(end)) problems.push('the agent changed design.md outside its comments; add "to confirm" comments only');
   return problems;
 }
 

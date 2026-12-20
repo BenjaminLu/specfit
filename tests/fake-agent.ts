@@ -380,6 +380,12 @@ switch (prdMode) {
   case 'import-bad-comment':
     write(`${read()}\n${IMPORT_BLOCKS.replace('待確認：名額滿了回哪個狀態碼？', '名額滿了回 409')}`);
     break;
+  case 'review':
+    // The design-review-upstream round on the coffee design: one "to confirm" comment on the booking endpoint, nothing else.
+    if (!/<change-[0-9a-f]+>/.test(prompt)) throw new Error('no change in the prompt');
+    write(read().replace('<!-- @id h-out -->', '<!-- @sf-comment id=c1 target="openapi:api#postBookings" at=0 status=open -->To confirm: the upstream page now asks for a phone; does this endpoint take one?<!-- /@sf-comment -->\n\n<!-- @id h-out -->'));
+    console.log('Left 1 to-confirm comment.');
+    break;
   case 'import-question':
     write(`${read()}\n${IMPORT_BLOCKS}<!-- @sf-question id=q1 for=c1 target="erd:core#bookings" -->要不要記錄取消？<!-- /@sf-question -->\n`);
     break;

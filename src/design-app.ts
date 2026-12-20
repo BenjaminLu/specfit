@@ -48,6 +48,10 @@
 // `import:error`. The page sends the file's content; the server never reads a path it
 // is given, but for the optional `repo` field (an absolute path to a git work tree) and `branch`
 // (default: the one checked out): linked to the design (src/link.ts) and read only from then on.
+//
+// POST /api/refs/review `{ url }` reviews a followed page's newer version (src/upstream.ts) as the
+// one round, 202 at once: `review:start`, `review:line`, `review:preview`, then `review:done`
+// (with how many "to confirm" comments it added) or `review:error`, and `refs:changed`.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs';
@@ -69,7 +73,7 @@ import { addLink, linkedPath, LinkError, readLinks, removeLinks, resolveLink, ty
 import { generateDesign } from './generate.ts';
 import { PRD_FILE, prdMarkdown, readPrdDetailed, refreshSources, writePrd } from './prd.ts';
 import { proposeScope } from './scope.ts';
-import { checkRefs, livePages, type CheckResult, type Pages } from './upstream.ts';
+import { checkRefs, livePages, reviewUpstream, type CheckResult, type Pages } from './upstream.ts';
 import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, setRole, withReferences } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
@@ -297,9 +301,11 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
 
   // The round in progress, if any: an apply round, a chat message or an import's agent stage.
   interface Round {
-    kind: 'apply' | 'chat' | 'import' | 'generate';
+    kind: 'apply' | 'chat' | 'import' | 'generate' | 'review';
     /** The imported document, as kept in source/, and the repo files the agent got (`repo/<path>`). */
     file?: string;
+    /** The reference whose change is reviewed. */
+    url?: string;
     repo?: string[];
     /** The chat message: its text, selected element, view and conversation. */
     msg?: { text: string; target?: string; view: string; conversation: string };
@@ -323,7 +329,9 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   const roundState = () => (round?.kind === 'apply' ? { ids: round.ids, known: [...round.known], at: round.at, lines: round.lines } : null);
   const chatState = () => (round?.kind === 'chat' ? { ...round.msg!, known: [...round.known], at: round.at, lines: round.lines } : null);
   const importState = () => (round?.kind === 'import' ? { file: round.file!, repo: round.repo ?? [], at: round.at, lines: round.lines } : null);
-  const doing = () => (round?.kind === 'chat' ? 'working on a chat message' : round?.kind === 'import' ? 'importing a document' : round?.kind === 'generate' ? 'writing the design' : 'applying comments');
+  const reviewState = () => (round?.kind === 'review' ? { url: round.url!, at: round.at, lines: round.lines } : null);
+  const DOING: Record<Round['kind'], string> = { apply: 'applying comments', chat: 'working on a chat message', import: 'importing a document', generate: 'writing the design', review: "reviewing a page's change" };
+  const doing = () => DOING[round?.kind ?? 'apply'];
   /** A request that was still arriving when the design closed starts no round: nobody would stop it. */
   const notClosed = () => {
     if (closed) throw new HttpError(409, 'Specfit is closing this design');
@@ -558,6 +566,43 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     return { refs: refsView() };
   };
 
+  /** POST /api/refs/review: `{ url }` a reference with a newer version, reviewed as the design's round. */
+  const startReview = (b: Record<string, unknown>) => {
+    notClosed();
+    if (typeof b.url !== 'string') throw new HttpError(400, 'url must be a string');
+    const url = b.url.trim();
+    if (round) throw new HttpError(409, `busy: the agent is ${doing()}; review the change when it is done`);
+    const ref = readRefs(dir).find(r => r.url === url);
+    if (!ref) throw new HttpError(404, `${url} is not a reference`);
+    if (ref.latest === undefined || !ref.seen) throw new HttpError(400, `${url} has no newer version to review`);
+    const cfg = config();
+    if (cfg.configError) throw new HttpError(400, `specfit.json: ${cfg.configError}`);
+    installCleanup();
+    const r: Round = { kind: 'review', url, ids: [], known: new Set(), at: new Date().toISOString(), lines: [], stop: new AbortController() };
+    round = r;
+    broadcast('review:start', { url, at: r.at });
+    const fail = { url, loginHint: cfg.agent.loginHint, agent: cliName(cfg.agent.command) };
+    r.done = reviewUpstream(dir, cfg, url, opts.pages ?? livePages, {
+      lang: replyLang(dir, sentLang(b.lang), cfg),
+      signal: r.stop.signal,
+      onStart: work => watchWorkingCopy(r, work),
+      onLine: l => {
+        const line = trimLine(l);
+        r.lines = [...r.lines, line].slice(-KEEP_LINES);
+        broadcast('review:line', { line });
+      },
+    })
+      .then(res => endRound(r, res.ok ? 'review:done' : 'review:error', res.ok ? { url, version: res.version, added: res.added } : { reason: res.reason, detail: res.detail, ...fail }))
+      .catch((e: unknown) => {
+        console.error('specfit: the review round failed:', e);
+        endRound(r, 'review:error', { reason: 'internal', detail: e instanceof Error ? e.message : String(e), ...fail });
+      })
+      .finally(() => {
+        if (!closed) broadcast('refs:changed', refsView());
+      });
+    return { url, at: r.at };
+  };
+
   const view = (md: string, version: number, history: VersionEntry[]) => {
     const doc = parseDoc(md);
     const at = history.findIndex(h => h.v === version);
@@ -584,6 +629,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       apply: roundState(),
       chat: chatState(),
       import: importState(),
+      review: reviewState(),
       refs: refsView(),
       prd: prdView(),
       importable: importable(doc) && !existsSync(join(dir, PRD_FILE)),
@@ -1294,6 +1340,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     [/^\/api\/prd\/scope$/, { POST: async req => json(pickScope(await body(req)), 202) }],
     [/^\/api\/prd\/propose$/, { POST: async req => json(propose(req.body ? sentLang((await body(req)).lang) : undefined), 202) }],
     [/^\/api\/refs\/check$/, { POST: async req => json(checkNow(req.body ? await body(req) : {}), 202) }],
+    [/^\/api\/refs\/review$/, { POST: async req => json(startReview(await body(req)), 202) }],
     [/^\/api\/refs$/, {
       POST: async req => json(editRefs('POST', await body(req)), 201),
       PATCH: async req => json(editRefs('PATCH', await body(req))),

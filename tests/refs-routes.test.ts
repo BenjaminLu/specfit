@@ -149,3 +149,32 @@ test('stopping the design stops a running check: nothing is written after it', a
   expect(JSON.parse(readFileSync(join(dir, '.local.json'), 'utf8')).refs[0].seen).toBeUndefined();
   expect(() => readFileSync(join(dir, 'source', 'confluence-1-v2.html'))).toThrow();
 });
+
+test('POST /api/refs/review answers 202 and runs as the round; a second one is 409; no update is 400, no reference 404', async () => {
+  const { addRef, setSeen } = await import('../src/refs.ts');
+  const OTHER = 'https://acme.atlassian.net/wiki/spaces/X/pages/2/B';
+  mkdirSync(join(dir, 'source'));
+  writeFileSync(join(dir, 'source', 'confluence-1-v2.html'), '<h1>A</h1>\n<p>Bookings need a name and an email.</p>');
+  addRef(dir, { url: PRD, kind: 'page', role: 'prd' });
+  setSeen(dir, PRD, { version: 2, source: 'source/confluence-1-v2.html' }, 3);
+  addRef(dir, { url: OTHER, kind: 'page' });
+  setSeen(dir, OTHER, { version: 1, source: 'source/confluence-1-v2.html' });
+  writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ agent: { command: ['env', 'FAKE_AGENT=review', process.execPath, fake], loginHint: 'fake login' }, lang: 'en' }));
+  let release!: () => void;
+  const gate = new Promise<void>(r => (release = r));
+  const page = { title: 'A', input: { filename: 'confluence-1.html', bytes: Buffer.from('<h1>A</h1>\n<p>Bookings need a name, an email and a phone.</p>') }, images: 0, macros: [], version: 3, design: null };
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: { read: async () => { await gate; return page; }, version: async () => 3 } });
+  expect((await send('POST', '/api/refs/review', { url: OTHER })).status).toBe(400);
+  expect((await send('POST', '/api/refs/review', { url: 'https://acme.atlassian.net/wiki/spaces/X/pages/9/Z' })).status).toBe(404);
+  expect((await send('POST', '/api/refs/review', { url: PRD })).status).toBe(202);
+  expect((await get('/api/doc')).review).toMatchObject({ url: PRD });
+  expect((await send('POST', '/api/refs/review', { url: PRD })).status).toBe(409);
+  release();
+  for (let i = 0; i < 200 && (await get('/api/doc')).review; i++) await Bun.sleep(25);
+  const d = await get('/api/doc');
+  expect(d.review).toBeNull();
+  expect(d.refs.pages[0].seen).toEqual({ version: 3, source: 'source/confluence-1-v3.html' });
+  expect(d.refs.pages[0].latest).toBeUndefined();
+  expect(d.doc.comments.filter((c: any) => c.status === 'open').length).toBe(1);
+  expect(d.history.at(-1).note).toBe('review');
+});

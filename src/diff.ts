@@ -19,7 +19,7 @@ function walkSeq(items: SeqItem[], fn: (it: SeqItem) => void): void {
 }
 
 /** target -> JSON of the element's own fields (nested child elements left out). */
-function ownFields(doc: DesignDoc): Map<string, string> {
+export function ownFields(doc: DesignDoc): Map<string, string> {
   const out = new Map<string, string>();
   const put = (t: string, v: unknown) => out.set(t, stable(v));
   for (const n of doc.nodes) {

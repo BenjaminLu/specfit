@@ -3,7 +3,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyRound, confined, defaultConfig, loadConfig, unrestricted, type AgentConfig } from '../src/agent.ts';
+import { applyRound, confined, defaultConfig, loadConfig, reviewProblems, unrestricted, type AgentConfig } from '../src/agent.ts';
+import { parseDoc } from '../src/parse/doc.ts';
 import { DesignStore } from '../src/store.ts';
 
 const fixture = join(import.meta.dir, '../fixtures/coffee/design.md');
@@ -665,6 +666,33 @@ describe('applyRound', () => {
     if (!r.ok) throw new Error(r.reason);
     expect(r.version).toBe(v);
     expect(r.diff.size).toBe(0);
+  });
+});
+
+describe('reviewProblems', () => {
+  const work = () => parseDoc(readFileSync(fixture, 'utf8'));
+  const withComment = (md: string, target: string, text: string) =>
+    md.replace('<!-- @id h-out -->', `<!-- @sf-comment id=c1 target="${target}" at=0 status=open -->${text}<!-- /@sf-comment -->\n\n<!-- @id h-out -->`);
+
+  test('accepts one open to-confirm comment on an element', () => {
+    const end = parseDoc(withComment(readFileSync(fixture, 'utf8'), 'openapi:api#postBookings', 'To confirm: the upstream design now requires phone; send it?'));
+    expect(reviewProblems(work(), end)).toEqual([]);
+  });
+
+  test('reviewProblems accepts no comment', () => {
+    expect(reviewProblems(work(), work())).toEqual([]);
+  });
+
+  test('reviewProblems refuses an edit outside comments', () => {
+    const md = withComment(readFileSync(fixture, 'utf8'), 'openapi:api#postBookings', 'To confirm: phone?').replace('required: [class_id, name, email]', 'required: [class_id, name, email, phone]');
+    expect(reviewProblems(work(), parseDoc(md)).join('; ')).toContain('changed design.md outside its comments');
+  });
+
+  test('refuses a comment that is not a to-confirm, or points at nothing', () => {
+    const plain = parseDoc(withComment(readFileSync(fixture, 'utf8'), 'openapi:api#postBookings', 'phone is required now'));
+    expect(reviewProblems(work(), plain).join('; ')).toContain('must start with "To confirm:"');
+    const nowhere = parseDoc(withComment(readFileSync(fixture, 'utf8'), 'openapi:api#postOrders', 'To confirm: phone?'));
+    expect(reviewProblems(work(), nowhere).join('; ')).toContain('which is not in the design');
   });
 });
 
