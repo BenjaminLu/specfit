@@ -11,7 +11,7 @@ import { append, startDiscussion, type Answer, type Discussion, type Draft, type
 import { answersMessage, firstMessage } from '../src/discuss/prompt.ts';
 import { discussModel, installSdk, limits, openSdkSession, sdkState } from '../src/discuss/sdk.ts';
 import { openSession, sandbox } from '../src/sdk.ts';
-import { atomicWrite } from '../src/store.ts';
+import { atomicWrite, DesignStore } from '../src/store.ts';
 import { addFiles, moveFile, removePath } from '../src/files.ts';
 import type { PermissionAnswer, PermissionAsk, PermissionDenied, ToolStep } from '../src/agent-tools.ts';
 import { checkDrafts, checkPlan, checkRound, type Handlers, type TurnEnd } from '../src/discuss/session.ts';
@@ -349,6 +349,7 @@ interface Run {
   emit(m: Record<string, unknown>): void;
   exit(error?: string): void;
   call(tool: string, args: unknown): Promise<{ isError?: boolean; content: { text: string }[] }>;
+  onClose?(): void;
 }
 const FAKE_SDK = `
 export const tool = (name, description, schema, handler) => ({ name, description, schema, handler });
@@ -364,7 +365,7 @@ export function query({ prompt, options }) {
   globalThis.__runs.push(run);
   (async () => { for await (const m of prompt) { run.sent.push(m.message.content); } })();
   return {
-    close() { run.closed = true; run.exit(); },
+    close() { run.onClose?.(); run.closed = true; run.exit(); },
     async *[Symbol.asyncIterator]() {
       for (;;) {
         while (out.length) yield out.shift();
@@ -661,6 +662,66 @@ describe('openSdkSession', () => {
       await until(() => runs[1]?.sent.length);
       runs[1]!.emit(ok());
       expect(await second).toEqual({ ok: true, session: 's1' });
+      s.close();
+    });
+
+    test("the agent's process is stopped before the check, so a command still running cannot write after it", async () => {
+      const s = tools();
+      writeFileSync(join(design, 'design.md'), '# Booking\n');
+      const turn = s.send('go');
+      await until(() => runs[0]?.sent.length);
+      writeFileSync(join(design, 'design.md'), '# Owned\n');
+      let atClose = '';
+      runs[0]!.onClose = () => void (atClose = readFileSync(join(design, 'design.md'), 'utf8'));
+      runs[0]!.emit(ok());
+      expect(await turn).toMatchObject({ ok: false, reason: 'agent' });
+      // Closed while the agent's text was still there: the check came after.
+      expect(atClose).toBe('# Owned\n');
+      expect(runs[0]!.closed).toBe(true);
+      expect(readFileSync(join(design, 'design.md'), 'utf8')).toBe('# Booking\n');
+      s.close();
+    });
+
+    test("during a turn a shell write to design.md is never taken as a manual edit, nor kept by Specfit's next write", async () => {
+      const s = tools();
+      writeFileSync(join(design, 'design.md'), '# Booking\n\nText.\n');
+      const store = new DesignStore(design);
+      const turn = s.send('go');
+      await until(() => runs[0]?.sent.length);
+      writeFileSync(join(design, 'design.md'), '# Owned\n\nText.\n');
+      // What the page's watcher does, and an edit through Specfit while the agent's text is on disk.
+      expect(store.read().md).toBe('# Booking\n\nText.\n');
+      store.addComment(['prose:booking'], 'a note');
+      expect(store.history().map(v => v.note)).not.toContain('manual edit');
+      runs[0]!.emit(ok());
+      const end = await turn;
+      expect(end).toMatchObject({ ok: false, reason: 'agent' });
+      expect((end as { detail: string }).detail).toContain('booking/design.md');
+      const md = readFileSync(join(design, 'design.md'), 'utf8');
+      expect(md).toContain('# Booking');
+      expect(md).toContain('a note');
+      for (const v of store.history()) expect(store.readVersion(v.v)).not.toContain('Owned');
+      s.close();
+    });
+
+    test("a hand edit between turns is the person's: a version before the next turn, kept through it", async () => {
+      const s = tools();
+      writeFileSync(join(design, 'design.md'), '# Booking\n');
+      const store = new DesignStore(design);
+      const first = s.send('one');
+      await until(() => runs[0]?.sent.length);
+      runs[0]!.emit(ok());
+      expect((await first).ok).toBe(true);
+      writeFileSync(join(design, 'design.md'), '# Booking\n\nBy hand.\n');
+      const second = s.send('two');
+      await until(() => runs.at(-1)!.sent.includes('two'));
+      expect(store.history().at(-1)!.note).toBe('manual edit');
+      store.addComment(['prose:booking'], 'a note');
+      runs.at(-1)!.emit(ok());
+      expect((await second).ok).toBe(true);
+      const md = readFileSync(join(design, 'design.md'), 'utf8');
+      expect(md).toContain('By hand.');
+      expect(md).toContain('a note');
       s.close();
     });
 

@@ -63,6 +63,25 @@ export const recordGone = (path: string) => void lastWrite.set(resolve(path), GO
 /** True when what Specfit last did to `path` was to remove it. */
 export const storeRemoved = (path: string) => lastWrite.get(resolve(path)) === GONE;
 
+// The design folders an agent turn with a shell is running in (src/sdk.ts). There a change to design.md
+// that Specfit did not write is the agent's: it is never taken as a manual edit, and the store goes on from
+// the last version; the turn's check (src/turn-guard.ts) puts it back and fails the turn.
+const holding = new Map<string, number>();
+
+/** Holds foreign changes to design.md in `dir` until the returned function is called. */
+export function holdForeign(dir: string): () => void {
+  const d = resolve(dir);
+  holding.set(d, (holding.get(d) ?? 0) + 1);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const n = (holding.get(d) ?? 1) - 1;
+    if (n > 0) holding.set(d, n);
+    else holding.delete(d);
+  };
+}
+
 /** Records a move Specfit is about to make, of a file or a folder: each file is gone from `from`, and written at `to`. */
 export function recordMove(from: string, to: string): void {
   const st = lstatSync(from, { throwIfNoEntry: false });
@@ -162,9 +181,17 @@ export class DesignStore {
     return join(this.histDir, `${v}.md`);
   }
 
-  /** Records a hand edit of design.md as its own version. */
-  private sync(h: HistoryFile): HistoryFile {
+  /** design.md as the store goes on from: the last version, while an agent turn holds a change Specfit did not write. */
+  private text(h: HistoryFile): string {
     const md = readFileSync(this.mdPath, 'utf8');
+    if (!holding.has(resolve(this.dir)) || storeWrote(this.mdPath, sha(md))) return md;
+    const last = readFileSync(this.snap(h.versions[h.cursor]!.v), 'utf8');
+    return sha(md) === sha(last) ? md : last;
+  }
+
+  /** Records a hand edit of design.md as its own version; not one held during an agent turn. */
+  private sync(h: HistoryFile): HistoryFile {
+    const md = this.text(h);
     const cur = h.versions[h.cursor]!;
     if (sha(md) === sha(readFileSync(this.snap(cur.v), 'utf8'))) return h;
     // The content is already on disk. Writing it back would replace the file under
@@ -190,7 +217,7 @@ export class DesignStore {
   read(): { doc: DesignDoc; md: string; version: number; hash: string } {
     return withLock(this.dir, () => {
       const h = this.sync(this.loadHist());
-      const md = readFileSync(this.mdPath, 'utf8');
+      const md = this.text(h);
       return { doc: parseDoc(md), md, version: h.versions[h.cursor]!.v, hash: sha(md) };
     });
   }
@@ -198,8 +225,8 @@ export class DesignStore {
   /** With `expectHash`, a design.md that changed since that read is recorded as a manual edit and StaleError is thrown. */
   writeMd(md: string, note: string, opts?: { expectHash?: string }): number {
     return withLock(this.dir, () => {
-      const onDisk = sha(readFileSync(this.mdPath, 'utf8'));
       const synced = this.sync(this.loadHist());
+      const onDisk = sha(this.text(synced));
       if (opts?.expectHash !== undefined && opts.expectHash !== onDisk) throw new StaleError();
       const h = this.commit(synced, md, note);
       return h.versions[h.cursor]!.v;
@@ -210,7 +237,7 @@ export class DesignStore {
   private mutate(note: string | (() => string), edit: (doc: DesignDoc) => DesignDoc | void): void {
     withLock(this.dir, () => {
       const h = this.sync(this.loadHist());
-      const doc = parseDoc(readFileSync(this.mdPath, 'utf8'));
+      const doc = parseDoc(this.text(h));
       const out = edit(doc) ?? doc;
       this.commit(h, serializeDoc(out), typeof note === 'string' ? note : note());
     });
@@ -219,7 +246,7 @@ export class DesignStore {
   ensureIds(): string[] {
     return withLock(this.dir, () => {
       const h = this.sync(this.loadHist());
-      const { doc, added } = assignIds(parseDoc(readFileSync(this.mdPath, 'utf8')));
+      const { doc, added } = assignIds(parseDoc(this.text(h)));
       if (added.length) this.commit(h, serializeDoc(doc), `ids ${added.length}`);
       return added;
     });
@@ -229,7 +256,7 @@ export class DesignStore {
   nextCommentNumber(): number {
     return withLock(this.dir, () => {
       const h = this.loadHist();
-      return Math.max(h.nextCommentN ?? 1, maxCommentN(readFileSync(this.mdPath, 'utf8')) + 1);
+      return Math.max(h.nextCommentN ?? 1, maxCommentN(this.text(h)) + 1);
     });
   }
 

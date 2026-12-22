@@ -21,6 +21,7 @@ import { join, resolve } from 'node:path';
 import { NOT_LOGGED_IN, QUIET } from './agent.ts';
 import { BASH_GUARD_MESSAGE, detailCut, detailOf, guardedBash, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
 import { designHome } from './home.ts';
+import { holdForeign } from './store.ts';
 import { markTurn, undoneText, undoTurn, type TurnMarks } from './turn-guard.ts';
 
 const SDK = '@anthropic-ai/claude-agent-sdk';
@@ -262,7 +263,10 @@ export function openSession(o: {
 }): SdkSession {
   let session = o.resume; // the native session of the last turn that ended well
   let live: Live | null = null;
-  let turn: { resolve(e: TurnEnd): void; ended: Promise<TurnEnd>; marks: TurnMarks | null } | null = null;
+  /** `guard`: the design's marks for this turn, and the hold on foreign changes to design.md (src/store.ts). */
+  let turn: { resolve(e: TurnEnd): void; ended: Promise<TurnEnd>; guard: { marks: Promise<TurnMarks> | null; release(): void } | null } | null = null;
+  /** The check after the last turn, while it runs: the next turn waits for it. */
+  let settling: Promise<TurnEnd> | null = null;
   let closed = false;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let silent: ReturnType<typeof setTimeout> | undefined;
@@ -293,17 +297,28 @@ export function openSession(o: {
     const t = turn;
     turn = null;
     asks.abort();
+    if (!t) return;
+    const g = t.guard;
+    // The agent stops first: a command still running must not write after the check.
+    if (g || !e.ok) drop();
+    if (!g) return t.resolve(e);
     // What the agent's shell changed behind its Specfit tools is put back, and the turn fails on it.
-    if (t?.marks) {
+    const check = (async (): Promise<TurnEnd> => {
       try {
-        const r = undoTurn(t.marks);
-        if (r.undone.length) e = { ok: false, reason: 'agent', detail: undoneText(r) };
+        const marks = await g.marks;
+        const r = marks ? await undoTurn(marks) : null;
+        if (r?.undone.length) return { ok: false, reason: 'agent', detail: undoneText(r) };
       } catch (err) {
-        e = { ok: false, reason: 'agent', detail: `the design folder could not be checked after the turn: ${err instanceof Error ? err.message : String(err)}` };
+        return { ok: false, reason: 'agent', detail: `the design folder could not be checked after the turn: ${err instanceof Error ? err.message : String(err)}` };
+      } finally {
+        g.release();
       }
-    }
-    if (!e.ok) drop();
-    t?.resolve(e);
+      return e;
+    })();
+    const mine = (settling = check.finally(() => {
+      if (settling === mine) settling = null;
+    }));
+    void check.then(t.resolve);
   };
   const failed = (detail: string, login = false) => {
     const gone = !!session && NO_SESSION.test(detail);
@@ -469,7 +484,7 @@ export function openSession(o: {
   };
 
   return {
-    running: () => turn?.ended ?? null,
+    running: () => turn?.ended ?? settling,
     send: text =>
       new Promise(resolve => {
         if (closed) return resolve({ ok: false, reason: 'stopped', detail: 'the session is closed' });
@@ -477,13 +492,23 @@ export function openSession(o: {
         const state = sdkState();
         if (state !== 'ready') return resolve({ ok: false, reason: 'missing', detail: state === 'noCli' ? 'claude is not on the PATH' : 'the Claude Agent SDK is not installed' });
         const { promise: ended, resolve: end } = Promise.withResolvers<TurnEnd>();
-        const mine = (turn = { resolve: end, ended, marks: o.design ? markTurn(o.design, homeDir()) : null });
+        const guard = o.design ? { marks: null as Promise<TurnMarks> | null, release: () => {} } : null;
+        const mine = (turn = { resolve: end, ended, guard });
         asks = new AbortController();
         resolve(ended);
         clearTimeout(idle);
         heard();
         void (async () => {
           try {
+            await settling;
+            if (turn !== mine) return;
+            if (guard && o.design) {
+              // A hand edit since the last turn is the person's (markTurn); from then on, the agent's is held.
+              guard.marks = markTurn(o.design, homeDir());
+              guard.release = holdForeign(o.design);
+              await guard.marks;
+            }
+            if (turn !== mine) return;
             const loaded = live ? null : (mod ??= await load());
             if (turn !== mine) return;
             if (loaded) live = start(loaded);
