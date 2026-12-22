@@ -14,7 +14,8 @@
 // `.specfit` itself is guarded only by those refusals.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { NOT_LOGGED_IN, QUIET } from './agent.ts';
@@ -79,17 +80,30 @@ export const specfitDir = () => join(homeDir(), '.specfit');
 export const sdkDir = () => join(specfitDir(), 'sdk');
 
 /**
- * Where the agent runs: an empty folder per design, outside `.specfit` (whose SDK this process imports) and
- * outside the design. Native sessions are kept per folder, so it is the same one for a design every time.
+ * Where the agent runs: an empty folder per design under the temp dir, outside the designs folder. The
+ * sandbox lets a command write its cwd and the temp dir, so neither may hold a design, a specfit.json or
+ * `.specfit`. Native sessions are kept per folder, so it is the same one for a design every time. Each
+ * folder on the way is this user's own, and not a link: on a shared /tmp another user could plant one.
  */
 export function agentDir(design: string | undefined): string {
-  const root = join(homeDir(), '.agent-work');
-  const dir = join(root, createHash('sha256').update(resolve(design ?? homeDir())).digest('hex').slice(0, 16));
-  mkdirSync(dir, { recursive: true });
-  // The designs folder may be in a git repo.
-  if (!existsSync(join(root, '.gitignore'))) writeFileSync(join(root, '.gitignore'), '*\n');
+  const root = join(tmpdir(), 'specfit-agent');
+  const at = design ?? homeDir();
+  const key = createHash('sha256').update(existsSync(at) ? realpathSync(at) : resolve(at)).digest('hex').slice(0, 16);
+  const dir = join(root, key);
+  for (const d of [root, dir]) {
+    mkdirSync(d, { mode: 0o700, recursive: true });
+    const st = lstatSync(d);
+    if (!st.isDirectory() || st.isSymbolicLink() || (process.getuid && st.uid !== process.getuid())) throw new Error(`${d} is not this user's own folder`);
+  }
   return dir;
 }
+
+/** The sandbox of every shell command: it may not write the designs folder, and may not ask to run outside it. The network is as before. */
+export function sandboxOf(home: string): Record<string, unknown> {
+  const real = existsSync(home) ? realpathSync(home) : home;
+  return { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [...new Set([resolve(home), real])] } };
+}
+
 const claudePath = () => Bun.which('claude', { PATH: process.env.PATH ?? '' });
 
 const installed = () =>
@@ -326,7 +340,9 @@ export function openSession(o: {
       options: {
         cwd,
         pathToClaudeCodeExecutable: claudePath()!,
-        env: { ...process.env, ...QUIET }, // replaces the whole environment
+        // Replaces the whole environment. A startup failure (no sandbox) ends with a result that says why.
+        env: { ...process.env, ...QUIET, CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' },
+        sandbox: sandboxOf(homeDir()),
         ...(o.model ? { model: o.model } : {}),
         ...(session ? { resume: session } : {}),
         systemPrompt: o.system,

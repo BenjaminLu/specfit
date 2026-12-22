@@ -430,7 +430,7 @@ describe('openSdkSession', () => {
     });
     expect(typeof runs[0]!.options.canUseTool).toBe('function');
     // `env` replaces the whole environment: the login needs the rest of it
-    expect(runs[0]!.options.env).toEqual({ ...process.env, CMUX_CLAUDE_HOOKS_DISABLED: '1' });
+    expect(runs[0]!.options.env).toEqual({ ...process.env, CMUX_CLAUDE_HOOKS_DISABLED: '1', CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' });
     expect(runs[0]!.options.resume).toBeUndefined();
     runs[0]!.emit({ type: 'assistant', parent_tool_use_id: null, session_id: 's1', message: { content: [{ type: 'text', text: 'Hello.' }, { type: 'tool_use' }] } });
     runs[0]!.emit(ok());
@@ -522,10 +522,16 @@ describe('openSdkSession', () => {
       await until(() => runs[0]?.sent.length);
       const o = runs[0]!.options;
       const home = join(dir, 'home');
-      expect(o.cwd.startsWith(join(home, '.specfit'))).toBe(false);
-      expect(o.cwd.startsWith(design)).toBe(false);
+      // Outside the designs folder altogether: the sandbox lets a command write its cwd.
+      expect(o.cwd.startsWith(join(tmpdir(), 'specfit-agent') + '/')).toBe(true);
+      expect(o.cwd.startsWith(home)).toBe(false);
+      expect(realpathSync(o.cwd).startsWith(realpathSync(home))).toBe(false);
       expect(existsSync(o.cwd)).toBe(true);
       expect(readdirSync(o.cwd)).toEqual([]);
+      // Commands run in the OS sandbox, which may not write the designs folder, and may not ask to run outside it.
+      expect(o.sandbox).toEqual({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [...new Set([home, realpathSync(home)])] } });
+      expect(o.sandbox.network).toBeUndefined();
+      expect(o.env.CLAUDE_CODE_STARTUP_FAILURE_RESULTS).toBe('1');
       expect(o.disallowedTools).toContain(`Write(/${join(home, '.specfit')}/**)`);
       expect(o.disallowedTools).toContain(`Edit(/${join(home, '.specfit')}/**)`);
       const sdkFile = join(sdkDir(), 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'index.js');
