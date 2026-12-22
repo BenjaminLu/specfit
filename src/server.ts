@@ -23,6 +23,7 @@ import { createDesign, DesignExistsError, listDesigns, trashDesign, TrashError }
 import { escHtml, fail, FONT_PATH, fontFile, IMPORT_STATUS, pageHeaders, pageNonce, importForm, importFormInput, MERMAID_PATH, mermaidFile, startDesign, STOP_WAIT_MS, uiScript, uiStyles, within, type DesignApp } from './design-app.ts';
 import type { OpenChatSession } from './chat-session.ts';
 import type { Pages } from './upstream.ts';
+import type { Issues } from './issues.ts';
 import type { DiscussAgent } from './discuss/controller.ts';
 import { HttpError, jsonObject } from './http.ts';
 import { deriveName, ImportError, versioned, type ImportInput } from './importer.ts';
@@ -74,9 +75,9 @@ type Handler = (req: Request, srv: BunServer<undefined>) => Response | Promise<R
 
 /**
  * `here`: `home` is the current folder's design/ (--here), which the commands the page suggests then say too.
- * With `name`, throws DesignOpenError when another Specfit has that design open. `discuss` and `chat`: the agents of those tabs, `pages`: where Confluence pages are read from (followed pages, a regenerate, an import by address); the tests give a fake.
+ * With `name`, throws DesignOpenError when another Specfit has that design open. `discuss` and `chat`: the agents of those tabs, `pages`: where Confluence pages are read from (followed pages, a regenerate, an import by address), `issues`: where GitHub issues are read from; the tests give fakes.
  */
-export function startServer(opts: { home: string; name?: string; port?: number; here?: boolean; discuss?: DiscussAgent; chat?: OpenChatSession; pages?: Pages }): SpecfitServer {
+export function startServer(opts: { home: string; name?: string; port?: number; here?: boolean; discuss?: DiscussAgent; chat?: OpenChatSession; pages?: Pages; issues?: Issues }): SpecfitServer {
   /** The open designs, by their folder's real path, so every way to write a name leads to one app and its one round. */
   const apps = new Map<string, { app: DesignApp; id: string; release(): void }>();
   /** Apps on their way out: a design is not opened again before the last one there has let go of it. */
@@ -106,7 +107,7 @@ export function startServer(opts: { home: string; name?: string; port?: number; 
     const lock = takeServerLock(at.dir, `http://${HOST}:${server.port}${designPath(at.name)}`);
     if (!lock.ok) throw new DesignOpenError(at.name, at.dir, lock.holder);
     try {
-      const app = startDesign({ home: opts.home, name: at.name, here: opts.here, discuss: opts.discuss, chat: opts.chat, pages: opts.pages });
+      const app = startDesign({ home: opts.home, name: at.name, here: opts.here, discuss: opts.discuss, chat: opts.chat, pages: opts.pages, issues: opts.issues });
       apps.set(at.dir, { app, id: folderId(at.dir)!, release: lock.release });
       return app;
     } catch (e) {

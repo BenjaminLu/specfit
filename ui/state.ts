@@ -56,7 +56,17 @@ export interface DocView {
   import: ImportRound | null;
   /** The references: pages (a PRD among them) and Figma files, and the repos and branches it is read against, by folder name: never a full path. */
   refs: {
-    pages: { url: string; kind: 'page' | 'figma'; role?: 'prd' | 'design'; follow: boolean; seen?: { version: number; source: string; design?: number; name?: string }; latest?: number }[];
+    pages: {
+      url: string;
+      /** A Confluence page, a Figma file, a GitHub issue or pull request (read with gh), or any other link. */
+      kind: 'page' | 'figma' | 'issue' | 'link';
+      role?: 'prd' | 'design';
+      follow: boolean;
+      seen?: { version: number; source: string; design?: number; name?: string };
+      latest?: number;
+      /** An issue's last snapshot: its title, state (OPEN, CLOSED, MERGED), comment count, and when it was taken. */
+      issue?: { title: string; state: string; comments: number; at: string };
+    }[];
     repos: { folder: string; branch: string }[];
     /** A check of the followed pages is running; `results` is what it (or the last one) found so far. */
     checking: boolean;
@@ -177,6 +187,67 @@ type PageRefView = DocView['refs']['pages'][number];
 
 /** A followed page with a version newer than the one the design took in. */
 export const updated = (p: PageRefView): boolean => p.kind === 'page' && p.follow && !!p.seen && p.latest !== undefined && p.latest > p.seen.version;
+
+/** A GitHub reference is a pull request when its address says so. */
+export const isPull = (url: string) => /^https:\/\/(?:www\.)?github\.com\/[^/]+\/[^/]+\/pull\/\d+/.test(url);
+
+/** The state of an issue as GitHub writes it: Open, Closed, Merged. */
+export const issueState = (s: string) => ({ OPEN: 'Open', CLOSED: 'Closed', MERGED: 'Merged' })[s] ?? s;
+
+/** An issue whose last check wrote a new snapshot: its content changed. */
+export const issueChanged = (p: PageRefView): boolean => p.kind === 'issue' && p.follow && !!S.data?.refs.results.some(r => r.url === p.url && r.state === 'updated');
+
+/** Where a reference lives, as the tree and References group it: Confluence per site, GitHub, Figma, other links per host. */
+export function refGroup(p: PageRefView): { key: string; name: string; host: string; reads: 'round' | 'write' | 'no' } {
+  let host = '';
+  try {
+    host = new URL(p.url).host.replace(/^www\./, '');
+  } catch {
+    // grouped with no host
+  }
+  // A page not on Confluence (a PRD kept as a link) is a link to the eye too.
+  if (p.kind === 'page' && /\.atlassian\.net$/.test(host)) return { key: `page:${host}`, name: 'Confluence', host, reads: pageReads(p) };
+  if (p.kind === 'issue') return { key: 'issue', name: 'GitHub', host: 'github.com', reads: 'round' };
+  if (p.kind === 'figma') return { key: 'figma', name: 'Figma', host: 'figma.com', reads: 'no' };
+  return { key: `link:${host}`, name: T('Other links', '其他連結'), host, reads: p.kind === 'page' ? pageReads(p) : 'no' };
+}
+
+/** A page on Confluence can be checked and followed; a page elsewhere (a PRD kept as a link) cannot. */
+export const onConfluence = (p: PageRefView): boolean => {
+  try {
+    return /\.atlassian\.net$/.test(new URL(p.url).hostname);
+  } catch {
+    return false;
+  }
+};
+
+/** A page is read when the design is written only as its PRD or as a Design beside it; any other page goes by its address. */
+export const pageReads = (p: PageRefView): 'write' | 'no' => (p.role === 'prd' || p.role === 'design' ? 'write' : 'no');
+
+/** The references in their groups, in the order Confluence, GitHub, Figma, other links. */
+export function groupedRefs(ps: PageRefView[]): { key: string; name: string; host: string; reads: 'round' | 'write' | 'no'; refs: PageRefView[] }[] {
+  const order = { page: 0, issue: 1, figma: 2, link: 3 } as const;
+  const out = new Map<string, { key: string; name: string; host: string; reads: 'round' | 'write' | 'no'; refs: PageRefView[] }>();
+  for (const p of [...ps].sort((a, b) => order[a.kind] - order[b.kind])) {
+    const g = refGroup(p);
+    const at = out.get(g.key) ?? { ...g, refs: [] };
+    // A group says the most any of its references is read.
+    if (g.reads === 'write' && at.reads === 'no') at.reads = 'write';
+    at.refs.push(p);
+    out.set(g.key, at);
+  }
+  return [...out.values()];
+}
+
+/** How long ago `iso` was, in a few words. */
+export function ago(iso: string): string {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (!Number.isFinite(s)) return iso;
+  if (s < 60) return T('just now', '剛剛');
+  if (s < 3600) return Tf('{n} min ago', '{n} 分鐘前', { n: Math.floor(s / 60) });
+  if (s < 86400) return Tf('{n} h ago', '{n} 小時前', { n: Math.floor(s / 3600) });
+  return Tf('{n} days ago', '{n} 天前', { n: Math.floor(s / 86400) });
+}
 
 /** A page's name from its address: the last part of the path (Confluence puts the title there). */
 export function pageName(url: string): string {

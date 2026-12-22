@@ -32,7 +32,7 @@ import { chatFailed, curAgent, failureHTML, initChat, liveLine, loadChat, onChat
 import { initDiscuss, loadDiscuss, onDiscuss, showLit, showPoint } from './discuss.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { openRefs, refreshRefs } from './refs-modal.ts';
-import { initTree, loadTree, placeTree, renderTree, setTree } from './file-tree.ts';
+import { initTree, loadContext, loadTree, placeTree, renderTree, setTree } from './file-tree.ts';
 import { forgetFiles, initFileView, nodeHead, nodeHTML } from './file-view.ts';
 import { initScopeCard, noDesignYet, prdSubtitle } from './scope-card.ts';
 import { getLang, T, Tf } from './i18n.ts';
@@ -51,6 +51,9 @@ import { renderFlowBlock } from './views/flow.ts';
 import { initAppendix } from './views/appendix.ts';
 import { renderProse } from './views/prose.ts';
 import { renderSeqBlock } from './views/seq.ts';
+
+/** How often the followed pages and issues are checked while the design is open. */
+const CHECK_EVERY_MS = 30 * 60 * 1000;
 
 /* ================= skeleton ================= */
 
@@ -1180,6 +1183,8 @@ function listen(): void {
       S.data.refs = r;
       refreshRefs();
       renderTree();
+      // A new snapshot changes what the agent reads.
+      void loadContext();
       renderTop();
       renderCoach();
       if (UI.view === 'prose' && was !== seenOf()) {
@@ -2058,8 +2063,13 @@ async function boot(): Promise<void> {
   renderAll();
   if (S.round || S.imp) tickRound();
   listen();
-  // Once when the page opens, the followed pages are checked in the background.
-  if (d.refs.pages.some(p => p.kind === 'page' && p.follow) && !d.refs.checking) void api('POST', 'api/refs/check', {}).catch(() => {});
+  // When the page opens, and every 30 minutes while it is open, the followed pages and issues are checked in the background.
+  const checkFollowed = () => {
+    const now = S.data;
+    if (now?.refs.pages.some(p => (p.kind === 'page' || p.kind === 'issue') && p.follow) && !now.refs.checking) void api('POST', 'api/refs/check', {}).catch(() => {});
+  };
+  checkFollowed();
+  setInterval(checkFollowed, CHECK_EVERY_MS);
   if (d.config.configError) toast(Tf('specfit.json: {m}', 'specfit.json 有問題：{m}', { m: d.config.configError }));
   if (d.config.unrestricted) {
     const w = $('#agentWarn');

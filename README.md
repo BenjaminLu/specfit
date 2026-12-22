@@ -41,7 +41,7 @@ specfit
 - **Discussion that ends.** Questions come one at a time and stop. What you decide becomes comments, and the trade-offs stay in an appendix.
 - **From a PRD to your part.** Import a PRD, pick the part that is yours, and get a design for that part only. Related files go in with it.
 - **Follow what it is written from.** PRD and Design pages on Confluence: when one changes, Review changes turns the difference into points to decide.
-- **Files of its own.** Drag files or folders (20 MB each) onto the tree under Document; the agents read them.
+- **Files and issues of its own.** Drag files or folders (20 MB each) onto the tree under Document, or paste a GitHub issue or PR into References (read with your `gh`); the agents read them, and the tree marks what they read.
 - **Your own agent.** It runs the Claude Code or Codex already on your machine, as you. Specfit stores no credentials and never touches your code.
 - **Room to talk.** Widen the side panel to half the window, or give it the whole window, for a long discussion.
 - **Hand it off.** Export `handoff.md` for any coding agent, `openapi.yaml`, `schema.dbml`, or a Confluence page that carries the design's source.

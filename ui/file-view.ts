@@ -7,7 +7,8 @@ import { withoutMarkers } from '../src/parse/comments.ts';
 import { fileNode, refName, refOf } from './file-tree.ts';
 import { T, Tf } from './i18n.ts';
 import { blockHTML, codeHTML, inlineHTML } from './markdown.ts';
-import { api } from './state.ts';
+import { ago, api, isPull, issueState } from './state.ts';
+import { reread } from './refs-modal.ts';
 import { esc } from './util.ts';
 
 /** The last node read, by a key that changes with what it shows. */
@@ -65,6 +66,13 @@ const bar = (text: string, button = '') => `<div class="ro-bar"><span>${esc(text
 const page = (inner: string) => `<article class="doc">${inner}</article>`;
 
 async function read(id: string): Promise<string> {
+  if (id.startsWith('ref:') && refOf(id)?.kind === 'issue') {
+    const url = id.slice(4);
+    const acts = `<button class="btn sm" data-ro-reread="${esc(url)}">${esc(T('Read again', '重新讀取'))}</button><button class="btn sm" data-ro-open="${esc(url)}">${esc(T('Open on GitHub', '在 GitHub 打開'))}</button>`;
+    if (!refOf(id)?.seen) return page(bar(T('Read-only · not read with gh yet', '唯讀 · 還沒用 gh 讀進來'), acts));
+    const r = await api<{ md: string; at?: string }>('GET', `api/refs/view?url=${encodeURIComponent(url)}`);
+    return page(bar(Tf('Read-only · a snapshot read with gh · changed {t}', '唯讀 · 用 gh 讀進來的快照 · {t}更新', { t: r.at ? ago(r.at) : '' }), acts) + mdHTML(r.md));
+  }
   if (id.startsWith('ref:')) {
     const url = id.slice(4);
     const open = `<button class="btn sm" data-ro-open="${esc(url)}">${esc(T('Open in Confluence', '在 Confluence 打開'))}</button>`;
@@ -116,6 +124,7 @@ export function nodeHTML(id: string, redraw: () => void): string {
 /** The view's head: what the node is, and where from. */
 export function nodeHead(id: string): { title: string; sub: string } {
   const p = refOf(id);
+  if (p?.kind === 'issue') return { title: isPull(p.url) ? 'PR' : 'Issue', sub: `${refName(p)}${p.issue ? ` · ${issueState(p.issue.state)}` : ''}` };
   if (p) return { title: p.role === 'prd' ? 'PRD' : p.role === 'design' ? 'Design' : T('Page', '頁面'), sub: `${refName(p)}${p.seen ? ` · Confluence v${p.seen.version}` : ''}` };
   return { title: T('File', '檔案'), sub: `files/${id.slice(5)}` };
 }
@@ -126,10 +135,12 @@ export function forgetFiles(): void {
   if (reading?.startsWith('file:')) reading = null;
 }
 
-/** "Open in Confluence" on the bar. */
+/** "Open in Confluence" (or on GitHub) and an issue's "Read again" on the bar. */
 export function initFileView(): void {
   document.addEventListener('click', e => {
     const b = (e.target as Element).closest<HTMLElement>('[data-ro-open]');
     if (b) window.open(b.dataset.roOpen, '_blank', 'noopener');
+    const r = (e.target as Element).closest<HTMLElement>('[data-ro-reread]');
+    if (r) void reread(r.dataset.roReread!);
   });
 }

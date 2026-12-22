@@ -14,6 +14,7 @@ import { parsePageUrl, type Page } from '../../src/confluence.ts';
 import { startServer } from '../../src/server.ts';
 import { sourceMacro } from '../../src/source-macro.ts';
 import type { Pages } from '../../src/upstream.ts';
+import type { Issues } from '../../src/issues.ts';
 import { chatAgent } from './chat-agent.ts';
 import { discussAgent } from './discuss-agent.ts';
 
@@ -68,6 +69,18 @@ const fakePages: Pages = {
   },
 };
 writeFileSync(pagesFile, JSON.stringify({ [UP.prd]: 9, [UP.design]: 16, [UP.doc]: 5 }));
+const issuesFile = join(root, 'issues.json');
+/** GitHub as issues.json says it is now: `{ "<url>": { title, state, comments } | "why it fails" }`; never gh. */
+const fakeIssues: Issues = {
+  async read(url) {
+    const v = (JSON.parse(readFileSync(issuesFile, 'utf8')) as Record<string, { title: string; state: string; comments?: number } | string>)[url];
+    if (typeof v === 'string') throw new Error(v);
+    if (!v) throw new Error(`${url} is not an issue of this test`);
+    const comments = Array.from({ length: v.comments ?? 0 }, (_, i) => ({ author: 'leo', at: '2026-12-18T00:00:00Z', body: `Comment ${i + 1}` }));
+    return { url, repo: 'acme/demo-app', number: Number(/(\d+)$/.exec(url)?.[1] ?? 0), pull: url.includes('/pull/'), title: v.title, state: v.state, author: 'mei', labels: [], body: 'Add a phone field.', comments };
+  },
+};
+writeFileSync(issuesFile, '{}');
 if (process.argv[3] === 'upstream') {
   const src = join(dir, 'source');
   mkdirSync(src);
@@ -82,7 +95,7 @@ if (process.argv[3] === 'upstream') {
   ];
   writeFileSync(join(dir, '.local.json'), JSON.stringify({ refs, links: [] }));
 }
-const server = startServer({ home: join(root, 'design'), name: homeFixture || bare ? undefined : 'coffee', port: 0, discuss: discussAgent(process.argv[4]), chat: chatAgent(root), pages: fakePages });
+const server = startServer({ home: join(root, 'design'), name: homeFixture || bare ? undefined : 'coffee', port: 0, discuss: discussAgent(process.argv[4]), chat: chatAgent(root), pages: fakePages, issues: fakeIssues });
 console.log(JSON.stringify({ url: server.url, dir }));
 
 let done = false;

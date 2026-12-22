@@ -48,7 +48,7 @@ describe('chatRound', () => {
     const r = await chat(new DesignStore(dir), '座位保留多久？');
     if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
     const prompt = readFileSync(rec, 'utf8');
-    expect(prompt).toContain('Files the captain added to this design, as background:');
+    expect(prompt).toContain('Files the captain added to this design, and snapshots of the GitHub issues and pull requests it references (under references/), as background:');
     expect(prompt).toContain('files/brief.md');
     expect(prompt).toContain('files/spec.pdf (not read');
     expect(prompt).not.toContain('%PDF');

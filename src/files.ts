@@ -9,6 +9,26 @@ import { stamp, TRASH } from './designs.ts';
 import { htmlToMarkdown } from './importer.ts';
 import { nonceFor } from './agent.ts';
 import { DENY, hidden } from './names.ts';
+import { readRefs } from './refs.ts';
+
+/** Where the snapshots of the GitHub issues a design references go beside its files, for the agent. */
+export const REFERENCES_DIR = 'references';
+
+/** The kept snapshot of each GitHub issue the design references, as `references/<name>.md`. */
+function issueSnapshots(dir: string): [string, Uint8Array][] {
+  const out: [string, Uint8Array][] = [];
+  for (const r of readRefs(dir)) {
+    if (r.kind !== 'issue' || !r.seen || !/^source\/[^/]+\.md$/.test(r.seen.source)) continue;
+    const p = join(dir, r.seen.source);
+    try {
+      if (!lstatSync(p).isFile()) continue;
+      out.push([`${REFERENCES_DIR}/${basename(p)}`, readFileSync(p)]);
+    } catch {
+      // Not there (yet): the next check writes it.
+    }
+  }
+  return out;
+}
 
 export const FILES_DIR = 'files';
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -255,6 +275,12 @@ export function taskFiles(dir: string, budget: { files: number; bytes: number })
   const left: string[] = [];
   let bytes = 0;
   const all = (nodes: Node[]): string[] => nodes.flatMap(n => (n.type === 'dir' ? all(n.children) : [n.path]));
+  // The issues first: the captain pointed at them for this design; one that does not fit is left out.
+  for (const [k, data] of issueSnapshots(dir)) {
+    if (files.size >= budget.files || bytes + data.length > budget.bytes) continue;
+    bytes += data.length;
+    files.set(k, data);
+  }
   for (const path of all(listFiles(dir))) {
     if (!isText(path) || files.size >= budget.files) {
       left.push(path);
@@ -281,7 +307,7 @@ export function taskFiles(dir: string, budget: { files: number; bytes: number })
   return { files, left };
 }
 
-export const FILES_SENTENCE = 'Files the captain added to this design, as background:';
+export const FILES_SENTENCE = `Files the captain added to this design, and snapshots of the GitHub issues and pull requests it references (under ${REFERENCES_DIR}/), as background:`;
 /** At most this many names of files not read go into a prompt; the rest are counted. */
 export const MAX_NAMES = 20;
 

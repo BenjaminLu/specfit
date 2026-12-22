@@ -7,8 +7,8 @@
 import type { Node } from '../src/files.ts';
 import { dropped, MAX_BYTES, reason } from './drop-files.ts';
 import { T, Tf } from './i18n.ts';
-import { edit as editRefs, startReview } from './refs-modal.ts';
-import { api, pageName, S, UI, updated, whyRefused, type DocView } from './state.ts';
+import { edit as editRefs, reread, startReview } from './refs-modal.ts';
+import { api, groupedRefs, issueChanged, onConfluence, pageReads, issueState, pageName, S, UI, updated, whyRefused, type DocView } from './state.ts';
 import { $, esc, store, toast } from './util.ts';
 
 type Page = DocView['refs']['pages'][number];
@@ -21,6 +21,7 @@ const ICON: Record<string, string> = {
   dirOpen: '<svg viewBox="0 0 16 16"><path d="M1.8 12V4.2c0-.8.6-1.4 1.4-1.4h3l1.4 1.6h4.6c.8 0 1.4.6 1.4 1.4v1"/><path d="M1.8 12.4 3.6 7.6c.2-.5.6-.8 1.1-.8h9.2c.6 0 1 .6.8 1.1l-1.6 4.5c-.2.5-.6.8-1.1.8H2.5"/></svg>',
 };
 const CHEVRON = '<svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg>';
+const LINK_ICON = '<svg viewBox="0 0 16 16"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1"/></svg>';
 
 let tree: Node[] = [];
 let box: HTMLElement | null = null;
@@ -49,9 +50,26 @@ let hooks = { show: (_id: string | null) => {}, versions: () => {}, exportAll: (
 const phone = () => matchMedia('(max-width: 860px)').matches;
 const dirname = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const basename = (p: string) => p.slice(p.lastIndexOf('/') + 1);
-const pages = (): Page[] => S.data?.refs.pages.filter(p => p.kind === 'page') ?? [];
+const pages = (): Page[] => S.data?.refs.pages ?? [];
+/** A Figma file or any other link: opened in a new tab, never read. */
+const linkOnly = (p: Page) => p.kind === 'figma' || p.kind === 'link';
+
+/** What a round hands the agent (GET api/context): the keys it reads, and how much of the budget they take. */
+let ctx: { read: Set<string>; bytes: number; budget: number } | null = null;
+
+/** Asks again what the agent reads; the tree is drawn again with it. */
+export async function loadContext(): Promise<void> {
+  try {
+    const r = await api<{ read: string[]; bytes: number; budget: number }>('GET', 'api/context');
+    ctx = { read: new Set(r.read), bytes: r.bytes, budget: r.budget };
+  } catch {
+    ctx = null;
+  }
+  renderTree();
+}
 /** What a reference page is called: a Specfit design by its name, any other page by the title in its address. */
-export const refName = (p: Page) => (p.role === 'design' && p.seen?.name ? p.seen.name : pageName(p.url));
+export const refName = (p: Page) =>
+  p.kind === 'issue' ? `#${/\/(\d+)(?:[/?#]|$)/.exec(new URL(p.url).pathname)?.[1] ?? ''}${p.issue ? ` ${p.issue.title}` : ''}` : p.role === 'design' && p.seen?.name ? p.seen.name : pageName(p.url);
 export const refOf = (id: string) => pages().find(p => `ref:${p.url}` === id);
 
 /** The file at `path`, as the last listing has it. */
@@ -99,7 +117,16 @@ function menuHTML(id: string): string {
     `<button class="vitem" role="menuitem" data-act="${act}"${extra}><span><div class="vt"${red ? ' style="color:var(--red)"' : ''}>${esc(t)}</div>${sub ? `<div class="vw">${esc(sub)}</div>` : ''}</span></button>`;
   let items = '';
   if (id === 'design') items = item('versions', T('Versions', '版本紀錄')) + item('export', T('Export', '匯出'));
-  else if (id.startsWith('ref:')) {
+  else if (id.startsWith('ref:') && refOf(id) && (linkOnly(refOf(id)!) || (refOf(id)!.kind === 'page' && !onConfluence(refOf(id)!)))) {
+    items = item('open', T('Open', '打開')) + item('remove-ref', T('Remove', '移除'), '', true);
+  } else if (id.startsWith('ref:') && refOf(id)?.kind === 'issue') {
+    const p = refOf(id)!;
+    items =
+      (p.follow ? item('reread', T('Read again', '重新讀取'), T('Nothing changes when its content is the same', '內容沒變就不動')) : '') +
+      (p.follow ? item('follow', T('Stop following', '不再追蹤'), T('Keeps the snapshot as it is', '保留現在的快照')) : item('follow', T('Follow again', '恢復追蹤'), T('Read it again now', '現在再讀一次'))) +
+      item('open', T('Open on GitHub', '在 GitHub 打開')) +
+      item('remove-ref', T('Remove', '移除'), '', true);
+  } else if (id.startsWith('ref:')) {
     const p = refOf(id);
     if (!p) return '';
     const v = p.seen ? `v${p.seen.version}` : '';
@@ -138,18 +165,23 @@ function fileRow(id: string, lv: number, icon: string, name: string, extra = '',
   return `<div class="fnode${on ? ' on' : ''}${cls}" ${pad(lv)} role="treeitem" tabindex="0" data-node="${esc(id)}" title="${esc(tip)}"><span class="fch"></span><span class="fi">${ICON[icon]}</span><span class="fn">${esc(name)}</span>${extra}${more(id)}</div>`;
 }
 
-function dirRow(id: string, lv: number, name: string, count: number, kids: string, addable = true): string {
-  const open = opened().has(id);
+/** A group of references is open unless it was closed; any other folder is closed unless it was opened. */
+const isOpen = (id: string) => (id.startsWith('refs/') ? !opened().has(`-${id}`) : opened().has(id));
+
+function dirRow(id: string, lv: number, name: string, count: number, kids: string, addable = true, host = ''): string {
+  const open = isOpen(id);
+  // A group of references is a heading, not a folder: no folder icon.
+  const group = id.startsWith('refs/');
   const path = id.slice(6);
   let head: string;
   if (addable && asking === path) {
     head = `<span class="fn">${esc(Tf('Remove {d}/ and its {n} files?', '移除 {d}/ 和裡面 {n} 個檔案？', { d: name, n: count }))}</span><span class="fask"><button class="btn sm" data-yes style="color:var(--red)">${esc(T('Remove', '移除'))}</button><button class="btn sm" data-no>${esc(T('Cancel', '取消'))}</button></span>`;
   } else {
-    const label = addable && renaming === path ? `<input class="frename" aria-label="${esc(T('New name', '新名稱'))}">` : `<span class="fn">${esc(name)}</span>`;
+    const label = addable && renaming === path ? `<input class="frename" aria-label="${esc(T('New name', '新名稱'))}">` : `<span class="fn">${esc(name)}${host ? `<span class="fhost">${esc(host)}</span>` : ''}</span>`;
     head = `${label}<span class="fc">${count}</span>${addable ? more(id) : ''}`;
   }
   const target = drag && drag.into !== undefined && `files/${drag.into}` === id ? ' target' : '';
-  return `<div class="fdir${open ? ' open' : ''}" role="group"><div class="fnode fhead${target}" ${pad(lv)} role="treeitem" aria-expanded="${open}" tabindex="0" data-dir="${esc(id)}"><span class="fch">${CHEVRON}</span><span class="fi">${open ? ICON.dirOpen : ICON.dir}</span>${head}</div><div class="fkids">${kids}</div></div>`;
+  return `<div class="fdir${open ? ' open' : ''}" role="group"><div class="fnode fhead${target}" ${pad(lv)} role="treeitem" aria-expanded="${open}" tabindex="0" data-dir="${esc(id)}"><span class="fch">${CHEVRON}</span>${group ? '' : `<span class="fi">${open ? ICON.dirOpen : ICON.dir}</span>`}${head}</div><div class="fkids">${kids}</div></div>`;
 }
 
 const iconOf = (name: string) => (/\.(xlsx?|csv|tsv|numbers|ods)$/i.test(name) ? 'sheet' : 'md');
@@ -159,12 +191,72 @@ function filesHTML(ns: Node[], lv: number): string {
     .map(n =>
       n.type === 'dir'
         ? dirRow(`files/${n.path}`, lv, n.name, n.count, filesHTML(n.children, lv + 1))
-        : fileRow(`file:${n.path}`, lv, iconOf(n.name), n.name, fresh.has(n.path) ? `<span class="fnew">${esc(T('new', '新加'))}</span>` : '', '', `files/${n.path}`),
+        : fileRow(`file:${n.path}`, lv, iconOf(n.name), n.name, (fresh.has(n.path) ? `<span class="fnew">${esc(T('new', '新加'))}</span>` : '') + fileDot(n.path), '', `files/${n.path}`),
     )
     .join('');
 }
 
-function refRow(p: Page): string {
+const KB = (n: number) => `${Math.round(n / 1024)}`;
+
+/** Whether the agent reads a node: every round (solid), only when the design is written (half), or not at all (hollow). */
+function dot(state: 'read' | 'write' | 'no', tip: string): string {
+  return `<span class="fdot ${state}" title="${esc(tip)}"></span>`;
+}
+
+function refDot(p: Page): string {
+  if (linkOnly(p)) return dot('no', T('A link only: the agent sees the address, not what it says', '只存連結：agent 只看得到網址'));
+  if (p.kind === 'issue') {
+    const key = p.seen ? `references/${p.seen.source.slice('source/'.length)}` : '';
+    if (!p.seen) return dot('no', T('Not read yet: the agent gets it after the first read', '還沒讀進來：第一次讀到後 agent 才拿得到'));
+    if (ctx && !ctx.read.has(key)) return dot('no', T('Left out: the files the agent reads are over 100 KB together', '沒帶上：agent 讀的檔案加起來超過 100 KB'));
+    return dot('read', T('The agent reads its snapshot every round', '每一輪 agent 都會讀它的快照'));
+  }
+  if (pageReads(p) === 'no') return dot('no', T('The agent gets only its address; mark it as a PRD or a Design to have it read when the design is written', 'agent 只拿到網址；標成 PRD 或 Design，產生 design 時才會讀'));
+  return dot('write', T('Read when the design is written or regenerated; Discuss and chat do not read it', '產生、重新產生 design 時讀；討論和對話不讀'));
+}
+
+function fileDot(path: string): string {
+  if (!ctx) return '';
+  if (ctx.read.has(`files/${path}`)) return dot('read', T('The agent reads it every round', '每一輪 agent 都會讀它'));
+  return dot('no', T('Not read: not text, or over the 100 KB the agent reads; the agent sees only its name', '沒讀：不是文字檔，或超過 agent 讀的 100 KB；agent 只看到檔名'));
+}
+
+function linkRow(p: Page, lv: number): string {
+  let name = p.url;
+  try {
+    const u = new URL(p.url);
+    name = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? u.host).replace(/\+/g, ' ') || u.host;
+  } catch {
+    // the address as it is
+  }
+  const on = UI.view === 'prose' && UI.node === `ref:${p.url}`;
+  return `<div class="fnode flink${on ? ' on' : ''}" ${pad(lv)} role="treeitem" tabindex="0" data-node="${esc(`ref:${p.url}`)}" title="${esc(p.url)}"><span class="fch"></span><span class="fi">${LINK_ICON}</span><span class="fn">${esc(name)}</span>${refDot(p)}${more(`ref:${p.url}`)}</div>`;
+}
+
+function refsHTML(): string {
+  return groupedRefs(pages())
+    .map(g => dirRow(`refs/${g.key}`, 1, g.name, g.refs.length, g.refs.map(p => (linkOnly(p) ? linkRow(p, 2) : refRow(p, 2))).join(''), false, g.host))
+    .join('');
+}
+
+function contextHTML(): string {
+  if (!ctx) return '';
+  const tip = T('Every round of Discuss, chat, Apply and Regenerate takes these; past 100 KB the rest is named only', '討論、對話、套用評論、重新產生，每一輪都帶這些；超過 100 KB 的部分只列名稱');
+  return `<div class="fctx" title="${esc(tip)}">${dot('read', '')}<span>${esc(Tf('The agent reads {n} · {a}/{b} KB', 'agent 會讀 {n} 項 · {a}/{b} KB', { n: ctx.read.size, a: KB(ctx.bytes), b: KB(ctx.budget) }))}</span>${dot('no', '')}<span>${esc(T('not read', '不讀'))}</span></div>`;
+}
+
+function issueRow(p: Page, lv = 1): string {
+  const st = issueChanged(p)
+    ? `<span class="fv upd" title="${esc(T('The content changed since the last read', '上次讀取後內容變了'))}">${esc(T('new', '新'))}</span>`
+    : p.issue
+      ? `<span class="fv">${esc(issueState(p.issue.state).toLowerCase())}</span>`
+      : '';
+  const tip = p.follow ? p.url : `${p.url}\n${T('Not followed', '不再追蹤')}`;
+  return fileRow(`ref:${p.url}`, lv, 'page', refName(p), st + refDot(p), p.follow ? '' : ' off', tip);
+}
+
+function refRow(p: Page, lv = 1): string {
+  if (p.kind === 'issue') return issueRow(p, lv);
   const tag = p.role === 'prd' ? '<span class="fk prd">PRD</span>' : p.role === 'design' ? '<span class="fk des">Design</span>' : '';
   const ver = updated(p)
     ? `<span class="fv upd" title="${esc(Tf('You use v{a}; Confluence now has v{b}', '你用的是 v{a}，Confluence 上現在是 v{b}', { a: p.seen!.version, b: p.latest! }))}">→v${p.latest}</span>`
@@ -172,7 +264,7 @@ function refRow(p: Page): string {
       ? `<span class="fv">v${p.seen.version}</span>`
       : '';
   const tip = p.follow ? p.url : `${p.url}\n${T('Not followed', '不再追蹤')}`;
-  return fileRow(`ref:${p.url}`, 1, 'page', refName(p), tag + ver, p.follow ? '' : ' off', tip);
+  return fileRow(`ref:${p.url}`, lv, 'page', refName(p), tag + ver + refDot(p), p.follow ? '' : ' off', tip);
 }
 
 function addHTML(): string {
@@ -187,8 +279,9 @@ function addHTML(): string {
 function treeHTML(d: DocView): string {
   const ps = pages();
   return (
+    contextHTML() +
     fileRow('design', 0, 'md', 'design.md', `<span class="fv">v${d.version}</span>`) +
-    dirRow('refs', 0, T('Reference pages', '參考頁面'), ps.length, ps.map(refRow).join(''), false) +
+    dirRow('refs', 0, T('References', '參考'), ps.length, refsHTML(), false) +
     dirRow('files', 0, T('Files', '檔案'), fileCount(), filesHTML(tree, 1), false) +
     addHTML()
   );
@@ -263,6 +356,7 @@ export function setTree(t: Node[]): void {
   // A node not there (yet) is not read again.
   if (!gone || !changing) hooks.filesChanged();
   renderTree();
+  void loadContext();
 }
 
 export async function loadTree(): Promise<void> {
@@ -450,6 +544,9 @@ function act(a: HTMLElement): void {
     case 'open':
       if (p) window.open(p.url, '_blank', 'noopener');
       return;
+    case 'reread':
+      if (p) void reread(p.url).then(renderTree);
+      return;
     case 'remove-ref':
       if (p) void editRefs('DELETE', { url: p.url }).then(renderTree);
       return;
@@ -541,10 +638,13 @@ export function initTree(h: typeof hooks): void {
     if (head) {
       const id = head.dataset.dir!;
       if (asking || renaming) return renderTree();
-      setOpen(id, !opened().has(id));
+      if (id.startsWith('refs/')) setOpen(`-${id}`, isOpen(id));
+      else setOpen(id, !opened().has(id));
       return renderTree();
     }
     const n = t.closest<HTMLElement>('[data-node]');
+    const lk = n ? refOf(n.dataset.node!) : undefined;
+    if (lk && linkOnly(lk)) return void window.open(lk.url, '_blank', 'noopener');
     if (n) return hooks.show(n.dataset.node === 'design' ? null : n.dataset.node!);
     if (was) renderTree();
   });

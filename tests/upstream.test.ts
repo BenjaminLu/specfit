@@ -1,11 +1,12 @@
 // Checking the followed pages for new versions (src/upstream.ts), with a fake Pages: never Confluence.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '../src/confluence.ts';
 import { addRef, readRefs, setFollow, setSeen } from '../src/refs.ts';
 import type { AgentConfig } from '../src/agent.ts';
+import { issueMarkdown, type Issue, type Issues } from '../src/issues.ts';
 import { sourceMacro } from '../src/source-macro.ts';
 import { DesignStore } from '../src/store.ts';
 import { changeText, checkRefs, reviewUpstream, type Pages } from '../src/upstream.ts';
@@ -86,10 +87,11 @@ test('not followed and Figma are skipped; `only` limits the check', async () => 
   expect((await checkRefs(dir, fakePages({ [A]: 1, [B]: 2 }), A)).map(x => x.url)).toEqual([A]);
 });
 
-test('a page that is not on Confluence fails with its message', async () => {
-  addRef(dir, { url: 'https://example.com/prd', kind: 'page' });
+test('a page that is not on Confluence is not followed, so a check never tries to read it', async () => {
+  addRef(dir, { url: 'https://example.com/prd', kind: 'page', role: 'prd' });
+  expect(readRefs(dir)[0]!.follow).toBe(false);
   const r = await checkRefs(dir, { read: async () => { throw new Error('only Confluence pages'); }, version: async () => 1 });
-  expect(r[0]).toMatchObject({ state: 'failed', error: 'only Confluence pages' });
+  expect(r).toEqual([]);
 });
 
 test('a throwing `after` does not stop the other pages', async () => {
@@ -240,5 +242,84 @@ describe('reviewUpstream', () => {
     setSeen(dir, A, readRefs(dir)[0]!.seen!, null);
     const r = await reviewUpstream(dir, cfg(), A, pagesOf(() => designPage(5, 8, withPhone)), { lang: 'en' });
     expect(r).toMatchObject({ ok: false, reason: 'contract' });
+  });
+});
+
+describe('GitHub issues', () => {
+  const ISSUE = 'https://github.com/acme/demo-app/issues/42';
+  const PR = 'https://github.com/acme/demo-api/pull/57';
+  const issueOf = (url: string, over: Partial<Issue> = {}): Issue => ({ url, repo: 'acme/demo-app', number: 42, pull: false, title: 'Phone on booking', state: 'OPEN', author: 'mei', labels: [], body: 'Add a phone.', comments: [], ...over });
+  const fakeIssues = (says: Record<string, Partial<Issue> | Error>): Issues & { asked: string[] } => {
+    const asked: string[] = [];
+    return {
+      asked,
+      read: async url => {
+        asked.push(url);
+        const s = says[url];
+        if (s instanceof Error) throw s;
+        return issueOf(url, s);
+      },
+    };
+  };
+  const none = fakePages({});
+
+  test('the first check keeps a snapshot; the same text again writes nothing', async () => {
+    addRef(dir, { url: ISSUE, kind: 'issue' });
+    const issues = fakeIssues({ [ISSUE]: {} });
+    expect(await checkRefs(dir, none, undefined, undefined, undefined, issues)).toEqual([{ url: ISSUE, state: 'baseline', version: 1 }]);
+    const ref = readRefs(dir)[0]!;
+    expect(ref.seen).toEqual({ version: 1, source: 'source/github-acme--demo-app-42.md' });
+    expect(ref.issue).toMatchObject({ title: 'Phone on booking', state: 'OPEN', comments: 0 });
+    const file = join(dir, 'source', 'github-acme--demo-app-42.md');
+    expect(readFileSync(file, 'utf8')).toBe(issueMarkdown(issueOf(ISSUE)));
+    const at = statSync(file).mtimeMs;
+    const before = readFileSync(join(dir, '.local.json'), 'utf8');
+    await Bun.sleep(20);
+    expect(await checkRefs(dir, none, undefined, undefined, undefined, issues)).toEqual([{ url: ISSUE, state: 'same', version: 1 }]);
+    expect(statSync(file).mtimeMs).toBe(at);
+    expect(readFileSync(join(dir, '.local.json'), 'utf8')).toBe(before);
+  });
+
+  test('changed text is written again and counted', async () => {
+    addRef(dir, { url: ISSUE, kind: 'issue' });
+    await checkRefs(dir, none, undefined, undefined, undefined, fakeIssues({ [ISSUE]: {} }));
+    const r = await checkRefs(dir, none, undefined, undefined, undefined, fakeIssues({ [ISSUE]: { state: 'CLOSED', comments: [{ author: 'leo', at: '2026-12-20T00:00:00Z', body: 'Done.' }] } }));
+    expect(r).toEqual([{ url: ISSUE, state: 'updated', version: 2 }]);
+    expect(readRefs(dir)[0]!.issue).toMatchObject({ state: 'CLOSED', comments: 1 });
+    expect(readFileSync(join(dir, 'source', 'github-acme--demo-app-42.md'), 'utf8')).toContain('Done.');
+  });
+
+  test('a snapshot removed by hand is written again', async () => {
+    addRef(dir, { url: ISSUE, kind: 'issue' });
+    const issues = fakeIssues({ [ISSUE]: {} });
+    await checkRefs(dir, none, undefined, undefined, undefined, issues);
+    rmSync(join(dir, 'source', 'github-acme--demo-app-42.md'));
+    expect((await checkRefs(dir, none, undefined, undefined, undefined, issues))[0]!.state).toBe('updated');
+    expect(existsSync(join(dir, 'source', 'github-acme--demo-app-42.md'))).toBe(true);
+  });
+
+  test('a failure says why and keeps the last snapshot; not followed is not read', async () => {
+    addRef(dir, { url: ISSUE, kind: 'issue' });
+    addRef(dir, { url: PR, kind: 'issue' });
+    await checkRefs(dir, none, undefined, undefined, undefined, fakeIssues({ [ISSUE]: {}, [PR]: {} }));
+    setFollow(dir, PR, false);
+    const issues = fakeIssues({ [ISSUE]: new Error('gh is not logged in: run gh auth login in a terminal') });
+    expect(await checkRefs(dir, none, undefined, undefined, undefined, issues)).toEqual([{ url: ISSUE, state: 'failed', error: 'gh is not logged in: run gh auth login in a terminal' }]);
+    expect(issues.asked).toEqual([ISSUE]);
+    expect(readRefs(dir)[0]!.seen!.version).toBe(1);
+    expect(existsSync(join(dir, 'source', 'github-acme--demo-app-42.md'))).toBe(true);
+  });
+
+  test('a snapshot is not written through a link in source/', async () => {
+    addRef(dir, { url: ISSUE, kind: 'issue' });
+    const outside = mkdtempSync(join(tmpdir(), 'specfit-outside-'));
+    try {
+      symlinkSync(outside, join(dir, 'source'));
+      const r = await checkRefs(dir, none, undefined, undefined, undefined, fakeIssues({ [ISSUE]: {} }));
+      expect(r[0]!.state).toBe('failed');
+      expect(readdirSync(outside)).toEqual([]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

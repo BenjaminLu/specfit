@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { addRef, setIssueSnapshot } from '../src/refs.ts';
 import { addFiles, fileSize, fileView, listFiles, MAX_FILE_BYTES, moveFile, removePath, taskFiles } from '../src/files.ts';
 
 let home: string;
@@ -296,4 +297,20 @@ test('a change of case alone still goes', () => {
   addFiles(dir, [item('a.md', 'x')]);
   moveFile(dir, 'a.md', 'A.md');
   expect(readdirSync(join(dir, 'files'))).toEqual(['A.md']);
+});
+
+test('the snapshots of referenced GitHub issues go first, as references/<name>.md, within the budget', () => {
+  addFiles(dir, [{ path: 'a.md', bytes: Buffer.from('aaa') }]);
+  addRef(dir, { url: 'https://github.com/acme/x/issues/3', kind: 'issue' });
+  addRef(dir, { url: 'https://github.com/acme/x/pull/4', kind: 'issue' });
+  mkdirSync(join(dir, 'source'), { recursive: true });
+  writeFileSync(join(dir, 'source', 'github-acme--x-3.md'), '# Three');
+  setIssueSnapshot(dir, 'https://github.com/acme/x/issues/3', { version: 1, source: 'source/github-acme--x-3.md' }, { title: 'Three', state: 'OPEN', comments: 0, at: '2026-12-22T00:00:00Z' });
+  // The pull request has no snapshot yet, and one whose file is a link is not read.
+  symlinkSync('/etc/hosts', join(dir, 'source', 'github-acme--x-4.md'));
+  setIssueSnapshot(dir, 'https://github.com/acme/x/pull/4', { version: 1, source: 'source/github-acme--x-4.md' }, { title: 'Four', state: 'OPEN', comments: 0, at: '2026-12-22T00:00:00Z' });
+  const r = taskFiles(dir, { files: 10, bytes: 1000 });
+  expect([...r.files.keys()]).toEqual(['references/github-acme--x-3.md', 'files/a.md']);
+  expect(Buffer.from(r.files.get('references/github-acme--x-3.md')!).toString()).toBe('# Three');
+  expect([...taskFiles(dir, { files: 10, bytes: 5 }).files.keys()]).toEqual(['files/a.md']);
 });

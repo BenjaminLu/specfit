@@ -4,7 +4,7 @@
 import type { Page } from '@playwright/test';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { expect, open, test, type App } from './app.ts';
+import { expect, open, setIssues, test, type App } from './app.ts';
 
 test.use({ fixture: 'upstream' });
 
@@ -43,8 +43,10 @@ test('the tree lists design.md, reference pages and files in folders', async ({ 
   // The check run on opening may write the References section as a version.
   await expect(node(page, 'design.md').locator('.fv')).toHaveText(/^v\d+$/);
   await expect(node(page, 'design.md')).toHaveClass(/\bon\b/);
-  await expect(tree.locator(':scope > .fdir > .fhead .fn')).toHaveText(['參考頁面', '檔案']);
-  await expect(tree.locator(':scope > .fdir > .fhead .fc')).toHaveText(['3', '3']);
+  await expect(tree.locator(':scope > .fdir > .fhead .fn')).toHaveText(['參考', '檔案']);
+  await expect(tree.locator(':scope > .fdir > .fhead .fc')).toHaveText(['4', '3']);
+  // References by where they live, each group with its host.
+  await expect(tree.locator('[data-dir="refs"] + .fkids > .fdir > .fhead .fn')).toHaveText(['Confluenceacme.atlassian.net', 'Figmafigma.com']);
   await expect(node(page, 'Coffee class booking').locator('.fk')).toHaveText('PRD');
   await expect(node(page, 'Coffee class booking').locator('.fv')).toHaveText('v9');
   await expect(node(page, 'coffee-api').locator('.fk')).toHaveText('Design');
@@ -420,4 +422,53 @@ test('a move the server never answers gives up after 30 seconds, says so, and th
   await page.locator('#ftree .fmenu [data-act="to"][data-to="d"]').click();
   await page.clock.fastForward('00:31');
   await expect(page.locator('.toast').last()).toHaveText('Specfit 30 秒都沒有回應；重新載入頁面，看看檔案現在在哪裡');
+});
+
+test('a GitHub issue is read into a snapshot, grouped under GitHub, and every node says whether the agent reads it', async ({ page, app }) => {
+  const ISSUE = 'https://github.com/acme/demo-app/issues/42';
+  const JIRA = 'https://acme.atlassian.net/browse/EX-1';
+  setIssues(app, { [ISSUE]: { title: 'Phone on booking', state: 'OPEN', comments: 8 } });
+  files(app, { 'notes.md': '# Notes\n', 'flow.pdf': '%PDF\u0000\u0001' });
+  await open(page, app, 'prose');
+  await page.locator('#btnRefs').click();
+  await page.locator('#rfUrl').fill(ISSUE);
+  await page.locator('#rfAdd button').click();
+  await expect(page.locator('.rf-ref').filter({ hasText: ISSUE })).toHaveCount(1);
+  await page.locator('#rfPrd').uncheck();
+  await page.locator('#rfUrl').fill(JIRA);
+  await page.locator('#rfAdd button').click();
+  await expect(page.locator('.rf-group b')).toHaveText(['Confluence', 'GitHub', 'Figma', '其他連結']);
+  await expect(page.locator('.rf-group .rf-reads')).toHaveText(['PRD、Design 頁面在產生 design 時讀', 'agent 每一輪都讀內容', '只存連結', '只存連結']);
+  const row = page.locator('.rf-ref').filter({ hasText: ISSUE });
+  await expect(row.locator('.rf-tag').first()).toHaveText('Issue');
+  await expect(row.locator('.rf-meta')).toHaveText('Open · 8 則留言');
+  await expect(page.locator('.rf-ref').filter({ hasText: JIRA }).locator('.rf-tag')).toHaveText('連結');
+  await page.locator('#rfDone').click();
+  // The tree: the issue under GitHub, read every round; the PRD only when the design is written; links and a PDF not read.
+  await expect(page.locator('[data-dir="refs/issue"] .fn')).toHaveText('GitHubgithub.com');
+  const issue = node(page, '#42 Phone on booking');
+  await expect(issue.locator('.fv')).toHaveText('open');
+  await expect(issue.locator('.fdot')).toHaveClass(/\bread\b/);
+  await expect(node(page, 'Coffee class booking').locator('.fdot')).toHaveClass(/\bwrite\b/);
+  await expect(node(page, 'Booking error codes').locator('.fdot')).toHaveClass(/\bno\b/);
+  await expect(node(page, 'EX-1').locator('.fdot')).toHaveClass(/\bno\b/);
+  await expect(node(page, 'notes.md').locator('.fdot')).toHaveClass(/\bread\b/);
+  await expect(node(page, 'flow.pdf').locator('.fdot')).toHaveClass(/\bno\b/);
+  await expect(page.locator('#ftree > .fctx')).toContainText('agent 會讀 2 項');
+  // The snapshot, read-only; read again after it changed, and it says so.
+  await issue.click();
+  await expect(page.locator('.ro-bar')).toContainText('唯讀 · 用 gh 讀進來的快照');
+  await expect(page.locator('.pane.show .doc h1')).toHaveText('Phone on booking');
+  setIssues(app, { [ISSUE]: { title: 'Phone on booking', state: 'CLOSED', comments: 9 } });
+  await page.locator('[data-ro-reread]').click();
+  await expect(issue.locator('.fv.upd')).toHaveText('新');
+  await expect(page.locator('.pane.show .doc')).toContainText('Comment 9');
+  // gh failing keeps the snapshot and says why.
+  setIssues(app, { [ISSUE]: 'gh is not logged in: run gh auth login in a terminal' });
+  await page.locator('#btnRefs').click();
+  await row.locator('[data-more]').click();
+  await row.locator('[data-reread]').click();
+  await expect(row.locator('.rf-err')).toContainText('讀不到：gh is not logged in');
+  await expect(row.locator('.rf-err')).toContainText('先用');
+  expect(app.errors).toEqual([]);
 });

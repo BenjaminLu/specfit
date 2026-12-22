@@ -68,7 +68,7 @@ import { chatSessions, chatTurn, type OpenChatSession } from './chat-session.ts'
 import { appendChat, applyEndLine, applyStartLine, CHAT_VIEWS, chatRound, currentConversation, ensureConversation, ignoreChatLogs, newConversation, readChat, userLine, type ChatLine } from './chat.ts';
 import { checkDoc, relatedOf } from './check.ts';
 import { groupChanges } from './export/changes.ts';
-import { addFiles, FilesError, fileSize, fileView, inside, listFiles, moveFile, removePath } from './files.ts';
+import { addFiles, FILES_BUDGET, FilesError, fileSize, fileView, inside, listFiles, moveFile, removePath, taskFiles } from './files.ts';
 import { discussController, type DiscussAgent } from './discuss/controller.ts';
 import { EXPORT_KINDS, ExportPathError, exportText, isExportKind, writeExports } from './export/index.ts';
 import { diffDocs } from './diff.ts';
@@ -81,7 +81,8 @@ import { generateDesign } from './generate.ts';
 import { PRD_FILE, prdMarkdown, readPrdDetailed, refreshSources, writePrd } from './prd.ts';
 import { proposeScope } from './scope.ts';
 import { checkRefs, livePages, reviewUpstream, seenSide, type CheckResult, type Pages } from './upstream.ts';
-import { addRef, readRefs, referencesMarkdown, refKind, removeRef, setFollow, setRole, setSeen, withReferences, type Seen } from './refs.ts';
+import { liveIssues, type Issues } from './issues.ts';
+import { addRef, canonicalUrl, followable, readRefs, referencesMarkdown, refKind, removeRef, setFollow, setRole, setSeen, withReferences, type Seen } from './refs.ts';
 import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
 import { decisionRecords } from './discuss/log.ts';
@@ -290,7 +291,7 @@ export async function importFormInput(form: FormData): Promise<ImportInput> {
 }
 
 /** Opens the design `home`/`name`: its folder must exist, and the caller has checked the name. `here`: the command was given --here. */
-export function startDesign(opts: { home: string; name: string; here?: boolean; discuss?: DiscussAgent; chat?: OpenChatSession; pages?: Pages }): DesignApp {
+export function startDesign(opts: { home: string; name: string; here?: boolean; discuss?: DiscussAgent; chat?: OpenChatSession; pages?: Pages; issues?: Issues }): DesignApp {
   const dir = join(opts.home, opts.name);
   const mdPath = join(dir, 'design.md');
   const store = new DesignStore(dir);
@@ -545,14 +546,14 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     checking = true;
     // A check of some pages keeps what the last one found for the others.
     results = some ? results.filter(r => !some.includes(r.url)) : [];
-    total = readRefs(dir).filter(r => r.kind === 'page' && r.follow && (!some || some.includes(r.url))).length;
+    total = readRefs(dir).filter(r => followable(r.kind) && r.follow && (!some || some.includes(r.url))).length;
     done = 0;
     broadcast('refs:changed', refsView());
     checkDone = checkRefs(dir, opts.pages ?? livePages, some, r => {
       results = [...results.filter(x => x.url !== r.url), r];
       done++;
       if (!closed) broadcast('refs:changed', refsView());
-    }, checkStop.signal).catch(e => console.error('specfit:', e)).finally(() => {
+    }, checkStop.signal, opts.issues ?? liveIssues).catch(e => console.error('specfit:', e)).finally(() => {
       checking = false;
       // A check writes no design.md: the versions it took in reach the References section with the next write
       // (a change of the references, or a round, whose version carries the section as it is then).
@@ -575,12 +576,15 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; change the references when it is done`);
     const url = b.url;
     if (url !== undefined && (typeof url !== 'string' || !/^https?:\/\/\S+$/.test(url.trim()))) throw new HttpError(400, 'url must be an http or https address');
-    const u = typeof url === 'string' ? url.trim() : null;
+    // A new issue is kept by its one address; one already kept is found by the address it was kept as.
+    const u = typeof url === 'string' ? (method === 'POST' ? canonicalUrl(url.trim()) : url.trim()) : null;
     let toCheck: string | undefined;
     if (method === 'POST') {
       if (u) {
-        addRef(dir, { url: u, kind: refKind(u), ...(b.prd === true && refKind(u) === 'page' ? { role: 'prd' as const } : {}) });
-        if (refKind(u) === 'page') toCheck = u;
+        // A PRD that is neither Figma nor an issue is a page, as it always was: a PRD reference not on Confluence is kept as a link (src/prd.ts).
+        const kind = b.prd === true && refKind(u) === 'link' ? 'page' : refKind(u);
+        addRef(dir, { url: u, kind, ...(b.prd === true && kind === 'page' ? { role: 'prd' as const } : {}) });
+        if (followable(kind)) toCheck = u;
       }
       else if (typeof b.repo === 'string' && b.repo.trim()) {
         try {
@@ -593,13 +597,16 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     } else if (method === 'PATCH') {
       const role = b.role === 'prd' || b.role === 'design' || b.role === null ? b.role : typeof b.prd === 'boolean' ? (b.prd ? 'prd' : null) : undefined;
       if (!u || (role === undefined && typeof b.follow !== 'boolean')) throw new HttpError(400, 'give a url and a role (prd, design or null), prd: true or false, or follow: true or false');
-      if (refKind(u) === 'figma' && (role || (role === undefined && b.follow === true))) throw new HttpError(400, 'a Figma file is only a link; it has no role and is not followed');
+      const kind = readRefs(dir).find(r => r.url === u)?.kind ?? refKind(u);
+      if ((kind === 'figma' || kind === 'link') && (role || (role === undefined && b.follow === true))) throw new HttpError(400, `${kind === 'figma' ? 'a Figma file' : 'a link'} is only a link; it has no role and is not followed`);
+      if (kind === 'issue' && role) throw new HttpError(400, 'a GitHub issue has no role');
       // Following a page again starts from the version on Confluence then: what it saw before is forgotten and read anew.
       const again = role === undefined && b.follow === true && readRefs(dir).some(r => r.url === u && !r.follow);
       const ok = role !== undefined ? setRole(dir, u, role) : setFollow(dir, u, b.follow as boolean);
       if (!ok) throw new HttpError(404, `${u} is not a reference`);
       if (again) {
-        setSeen(dir, u, null, null);
+        // An issue keeps its snapshot: the next one is compared with it.
+        if (kind !== 'issue') setSeen(dir, u, null, null);
         toCheck = u;
       }
     } else if (u) {
@@ -617,7 +624,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
   const checkNow = (b: Record<string, unknown>) => {
     notClosed();
     if (b.url !== undefined && typeof b.url !== 'string') throw new HttpError(400, 'url must be a string');
-    if (checking) throw new HttpError(409, 'the followed pages are being checked', 'busy');
+    // One page or issue asked for during a check is checked when it ends; a check of all of them is the one running.
+    if (checking && typeof b.url !== 'string') throw new HttpError(409, 'the followed pages are being checked', 'busy');
     startCheck(typeof b.url === 'string' ? b.url.trim() : undefined);
     return { refs: refsView() };
   };
@@ -741,6 +749,13 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       headers: { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${star}`, 'x-content-type-options': 'nosniff' },
     });
   };
+  /** GET /api/context: what of the design's files and issue snapshots a round hands the agent, and how much of the budget it is. */
+  const contextView = () => {
+    const { files } = taskFiles(dir, FILES_BUDGET);
+    let bytes = 0;
+    for (const v of files.values()) bytes += v.byteLength;
+    return { read: [...files.keys()], bytes, budget: FILES_BUDGET.bytes };
+  };
   /** GET /api/refs/view?url=: the saved source of a reference, as Markdown. */
   const viewRef = (req: Request) => {
     const url = new URL(req.url).searchParams.get('url');
@@ -748,7 +763,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     const ref = readRefs(dir).find(r => r.url === url);
     if (!ref?.seen) throw new HttpError(404, `${url} is not a reference with a saved version`);
     try {
-      return { md: seenSide(dir, ref.seen.source).md, version: ref.seen.version, url };
+      return { md: seenSide(dir, ref.seen.source).md, version: ref.seen.version, url, ...(ref.issue ? { at: ref.issue.at } : {}) };
     } catch {
       throw new HttpError(404, `the saved version of ${url} cannot be read`);
     }
@@ -1578,6 +1593,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     [/^\/api\/prd\/regenerate$/, { POST: async req => json(await regenerate(req.body ? await body(req) : {}), 202) }],
     [/^\/api\/prd\/scope$/, { POST: async req => json(pickScope(await body(req)), 202) }],
     [/^\/api\/prd\/propose$/, { POST: async req => json(propose(req.body ? sentLang((await body(req)).lang) : undefined), 202) }],
+    [/^\/api\/context$/, { GET: () => json(contextView()) }],
     [/^\/api\/refs\/check$/, { POST: async req => json(checkNow(req.body ? await body(req) : {}), 202) }],
     [/^\/api\/refs\/review$/, { POST: async req => json(startReview(await body(req)), 202) }],
     [/^\/api\/refs\/view$/, { GET: req => json(viewRef(req)) }],

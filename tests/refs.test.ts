@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addLink, LOCAL_FILE, readLinks } from '../src/link.ts';
-import { addRef, readRefs, referencesMarkdown, refKind, REFS_END, REFS_START, removeRef, setFollow, setRole, setSeen, shortUrl, withReferences } from '../src/refs.ts';
+import { addRef, canonicalUrl, readRefs, referencesMarkdown, refKind, REFS_END, REFS_START, removeRef, setFollow, setIssueSnapshot, setRole, setSeen, shortUrl, withReferences } from '../src/refs.ts';
 
 let dir: string;
 beforeEach(() => {
@@ -16,11 +16,65 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const PRD = 'https://acme.atlassian.net/wiki/spaces/PM/pages/12345/Group+class+booking';
 const FIG = 'https://www.figma.com/design/AbC123/Group-booking';
 
-test('a Figma address is a figma reference, anything else a page', () => {
+test('a Figma address is a figma reference, a GitHub issue or PR an issue, a Confluence page a page, anything else a link', () => {
   expect(refKind(FIG)).toBe('figma');
   expect(refKind('https://figma.com/file/x/Y')).toBe('figma');
   expect(refKind(PRD)).toBe('page');
-  expect(refKind('https://notfigma.com/x')).toBe('page');
+  expect(refKind('https://github.com/acme/x/issues/3')).toBe('issue');
+  expect(refKind('https://github.com/acme/x/pull/4')).toBe('issue');
+  expect(refKind('https://github.com/acme/x')).toBe('link');
+  expect(refKind('https://acme.atlassian.net/browse/EX-1')).toBe('link');
+  expect(refKind('https://notfigma.com/x')).toBe('link');
+});
+
+test('a page kept before links existed that is not on Confluence is a link now, unless it is a PRD, which is never followed', () => {
+  writeFileSync(join(dir, LOCAL_FILE), JSON.stringify({ refs: [
+    { url: 'https://docs.google.com/document/d/1/edit', kind: 'page', follow: true },
+    { url: 'https://docs.example.com/prd', kind: 'page', role: 'prd', follow: true },
+    { url: PRD, kind: 'page', follow: true },
+  ] }));
+  expect(readRefs(dir).map(r => [r.kind, r.role ?? null, r.follow])).toEqual([['link', null, false], ['page', 'prd', false], ['page', null, true]]);
+  // Its role may change and it stays a page; it is never followed, whatever is asked.
+  setRole(dir, 'https://docs.example.com/prd', 'design');
+  setFollow(dir, 'https://docs.example.com/prd', true);
+  expect(readRefs(dir)[1]).toMatchObject({ kind: 'page', role: 'design', follow: false });
+});
+
+test('an issue stopped and followed again is followed', () => {
+  addRef(dir, { url: 'https://github.com/acme/x/issues/3', kind: 'issue' });
+  setFollow(dir, 'https://github.com/acme/x/issues/3', false);
+  expect(readRefs(dir)[0]!.follow).toBe(false);
+  setFollow(dir, 'https://github.com/acme/x/issues/3', true);
+  expect(readRefs(dir)[0]!.follow).toBe(true);
+});
+
+test('issues kept under other addresses of the same issue are read as one', () => {
+  writeFileSync(join(dir, LOCAL_FILE), JSON.stringify({ refs: [
+    { url: 'https://www.github.com/Acme/X/pull/5/files', kind: 'page', follow: true },
+    { url: 'https://github.com/acme/x/pull/5', kind: 'issue', follow: true },
+  ] }));
+  expect(readRefs(dir).map(r => r.url)).toEqual(['https://github.com/acme/x/pull/5']);
+});
+
+test('an issue has one address: www, /files and a query make the same one', () => {
+  expect(canonicalUrl('https://www.github.com/Acme/X/pull/5/files?w=1#r')).toBe('https://github.com/acme/x/pull/5');
+  expect(canonicalUrl('https://github.com/acme/x/issues/3')).toBe('https://github.com/acme/x/issues/3');
+  expect(canonicalUrl(PRD)).toBe(PRD);
+});
+
+test('issues are followed, links are not; an issue kept as a page before is an issue', () => {
+  const d = mkdtempSync(join(tmpdir(), 'specfit-refs-kind-'));
+  try {
+    addRef(d, { url: 'https://github.com/acme/x/issues/3', kind: 'issue' });
+    addRef(d, { url: 'https://notfigma.com/x', kind: 'link' });
+    writeFileSync(join(d, '.local.json'), JSON.stringify({ refs: [...JSON.parse(readFileSync(join(d, '.local.json'), 'utf8')).refs, { url: 'https://github.com/acme/x/pull/9', kind: 'page', follow: true }] }));
+    expect(readRefs(d).map(r => [r.kind, r.follow])).toEqual([['issue', true], ['link', false], ['issue', true]]);
+    setIssueSnapshot(d, 'https://github.com/acme/x/issues/3', { version: 1, source: 'source/github-acme--x-3.md' }, { title: 'T', state: 'OPEN', comments: 2, at: '2026-12-22T00:00:00.000Z' });
+    expect(readRefs(d)[0]).toEqual({ url: 'https://github.com/acme/x/issues/3', kind: 'issue', follow: true, seen: { version: 1, source: 'source/github-acme--x-3.md' }, issue: { title: 'T', state: 'OPEN', comments: 2, at: '2026-12-22T00:00:00.000Z' } });
+    expect(referencesMarkdown(readRefs(d), [])).toContain('- Issue: [github.com/…/issues/3](https://github.com/acme/x/issues/3)\n- Link: [notfigma.com/x](https://notfigma.com/x)\n- PR: [github.com/…/pull/9](https://github.com/acme/x/pull/9)');
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
 });
 
 test('an address reads short: the host, then the last two parts of the path', () => {

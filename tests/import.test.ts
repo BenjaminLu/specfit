@@ -168,7 +168,7 @@ describe('importDocument', () => {
     const r = await importStage(prep, { config: cfg(), repo: false, timeoutMs: 10_000 });
     if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`);
     const prompt = readFileSync(rec, 'utf8');
-    expect(prompt).toContain('Files the captain added to this design, as background:');
+    expect(prompt).toContain('Files the captain added to this design, and snapshots of the GitHub issues and pull requests it references (under references/), as background:');
     expect(prompt).toContain('files/brand.md');
     expect(prompt).toContain('files/zbig.md (not read');
     expect(JSON.parse(readFileSync(seen, 'utf8'))).toEqual({ 'files/brand.md': 'Seats are held for ten minutes.' });

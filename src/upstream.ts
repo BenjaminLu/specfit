@@ -10,9 +10,12 @@ import { ownFields } from './diff.ts';
 import { readSourceFile, saveSource, toMarkdown, versioned } from './importer.ts';
 import { parseDoc } from './parse/doc.ts';
 import { readLinks } from './link.ts';
-import { readRefs, referencesMarkdown, setRole, setSeen, withReferences, type PageRef, type Seen } from './refs.ts';
+import { issueMarkdown, liveIssues, parseIssueUrl, snapshotName, type Issues } from './issues.ts';
+import { readRefs, referencesMarkdown, setIssueSnapshot, setRole, setSeen, withReferences, type PageRef, type Seen } from './refs.ts';
 import { specfitSource } from './source-macro.ts';
-import { DesignStore } from './store.ts';
+import { atomicWrite, DesignStore } from './store.ts';
+import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** Where pages are read from; the tests give a fake. */
 export interface Pages {
@@ -69,20 +72,60 @@ async function checkOne(dir: string, pages: Pages, ref: PageRef, signal?: AbortS
   return { url: ref.url, state: 'same', version: latest };
 }
 
+/** The issue as it is now, when it is still followed: what a write may go ahead on. */
+function stillFollowedIssue(dir: string, url: string): PageRef {
+  const ref = readRefs(dir).find(r => r.url === url);
+  if (!ref || ref.kind !== 'issue' || !ref.follow) throw new NotFollowedError('the issue was removed or is no longer followed while it was read');
+  return ref;
+}
+
+/** The text of a snapshot kept in source/; null when there is none to read. */
+function snapshotText(dir: string, source: string): string | null {
+  try {
+    if (!lstatSync(join(dir, source)).isFile()) return null;
+    return readFileSync(join(dir, source), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** Reads an issue with gh; only a snapshot whose text changed is written, and counted in `seen`. */
+async function checkIssue(dir: string, issues: Issues, ref: PageRef, signal?: AbortSignal): Promise<CheckResult> {
+  const a = parseIssueUrl(ref.url);
+  if (!a) throw new Error(`${ref.url} is not a GitHub issue or pull request`);
+  const issue = await issues.read(ref.url);
+  stopped(signal);
+  const now = stillFollowedIssue(dir, ref.url);
+  const md = issueMarkdown(issue);
+  const source = snapshotName(a);
+  if (now.seen && now.seen.source === source && snapshotText(dir, source) === md) return { url: ref.url, state: 'same', version: now.seen.version };
+  const srcDir = join(dir, 'source');
+  try {
+    if (!lstatSync(srcDir).isDirectory()) throw new Error('source/ in the design is not a folder');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    mkdirSync(srcDir);
+  }
+  atomicWrite(join(dir, source), md);
+  const version = (now.seen?.version ?? 0) + 1;
+  setIssueSnapshot(dir, ref.url, { version, source }, { title: issue.title, state: issue.state, comments: issue.comments.length, at: new Date().toISOString() });
+  return { url: ref.url, state: now.seen ? 'updated' : 'baseline', version };
+}
+
 /**
  * Goes through the followed pages one after another (only those in `only`, when given); a page that fails is
  * reported and writes nothing, and the others still go. `after` hears each result as it comes.
  * `signal` stops it between pages and before each write; a stopped check reports nothing more.
  */
-export async function checkRefs(dir: string, pages: Pages, only?: string | readonly string[], after: (r: CheckResult) => void = quiet, signal?: AbortSignal): Promise<CheckResult[]> {
+export async function checkRefs(dir: string, pages: Pages, only?: string | readonly string[], after: (r: CheckResult) => void = quiet, signal?: AbortSignal, issues: Issues = liveIssues): Promise<CheckResult[]> {
   const out: CheckResult[] = [];
   const some = typeof only === 'string' ? [only] : only;
   for (const ref of readRefs(dir)) {
     if (signal?.aborted) break;
-    if (ref.kind !== 'page' || !ref.follow || (some && !some.includes(ref.url))) continue;
+    if ((ref.kind !== 'page' && ref.kind !== 'issue') || !ref.follow || (some && !some.includes(ref.url))) continue;
     let r: CheckResult;
     try {
-      r = await checkOne(dir, pages, ref, signal);
+      r = ref.kind === 'issue' ? await checkIssue(dir, issues, ref, signal) : await checkOne(dir, pages, ref, signal);
     } catch (e) {
       if (signal?.aborted) break;
       if (e instanceof NotFollowedError) continue;

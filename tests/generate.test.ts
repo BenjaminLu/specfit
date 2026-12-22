@@ -72,7 +72,7 @@ test('generate puts files/ beside repo/, names a PDF without reading it', async 
   const r = await generateDesign(dir, cfg(), { lang: 'en' });
   expect(r.ok).toBe(true);
   const prompt = readFileSync(record, 'utf8');
-  expect(prompt).toContain('Files the captain added to this design, as background:');
+  expect(prompt).toContain('Files the captain added to this design, and snapshots of the GitHub issues and pull requests it references (under references/), as background:');
   expect(prompt).toContain('files/brief.md');
   expect(prompt).toContain('files/spec.pdf (not read');
   expect(prompt).not.toContain('%PDF');

@@ -221,7 +221,7 @@ describe('chatTurn', () => {
     await turn('hello');
     const system = fake.opened[0]!.system;
     expect(system).toContain('edit_design');
-    expect(system).toContain('Files the captain added to this design, as background:');
+    expect(system).toContain('Files the captain added to this design, and snapshots of the GitHub issues and pull requests it references (under references/), as background:');
     expect(system).toContain('Seats are held for ten minutes.');
     expect(fenced(system, 'files-left')).toBe('"files/spec.pdf"');
     expect(system).not.toContain('%PDF');

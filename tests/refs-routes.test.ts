@@ -417,3 +417,67 @@ test('N2 after an undo, a review that adds no comment writes no version: redo st
   expect((await send('POST', '/api/redo')).status).toBe(200);
   expect(md()).toContain(FIG);
 });
+
+test('a GitHub issue is read with gh, viewed as its snapshot, and read again on its own; a link is only a link', async () => {
+  const ISSUE = 'https://github.com/acme/x/issues/3';
+  const JIRA = 'https://acme.atlassian.net/browse/EX-1';
+  let state = 'OPEN';
+  const issues = { read: async (url: string) => ({ url, repo: 'acme/x', number: 3, pull: false, title: 'Phone', state, author: 'mei', labels: [], body: 'Add it.', comments: [] }) };
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: offline, issues });
+  expect((await send('POST', '/api/refs', { url: ISSUE })).status).toBe(201);
+  expect((await send('POST', '/api/refs', { url: JIRA })).status).toBe(201);
+  const settled = async () => {
+    for (let i = 0; i < 100 && (await get('/api/doc')).refs.checking; i++) await Bun.sleep(20);
+    return (await get('/api/doc')).refs;
+  };
+  let refs = await settled();
+  expect(refs.pages.map((p: any) => [p.kind, p.follow])).toEqual([['issue', true], ['link', false]]);
+  expect(refs.pages[0].issue).toMatchObject({ title: 'Phone', state: 'OPEN', comments: 0 });
+  expect(md()).toContain(`- Issue: [github.com/…/issues/3](${ISSUE})`);
+  expect(md()).toContain(`- Link: [acme.atlassian.net/browse/EX-1](${JIRA})`);
+  const v = await get(`/api/refs/view?url=${encodeURIComponent(ISSUE)}`);
+  expect(v.md).toContain('# Phone');
+  expect(v.version).toBe(1);
+  expect(typeof v.at).toBe('string');
+  state = 'CLOSED';
+  expect((await send('POST', '/api/refs/check', { url: ISSUE })).status).toBe(202);
+  refs = await settled();
+  expect(refs.results).toEqual([{ url: ISSUE, state: 'updated', version: 2 }]);
+  expect(refs.pages[0].issue.state).toBe('CLOSED');
+  expect((await send('PATCH', '/api/refs', { url: ISSUE, role: 'prd' })).status).toBe(400);
+  expect((await send('PATCH', '/api/refs', { url: JIRA, follow: true })).status).toBe(400);
+  // A PRD not on Confluence is still a page, as before.
+  expect((await send('POST', '/api/refs', { url: 'https://docs.example.com/prd', prd: true })).status).toBe(201);
+  expect((await settled()).pages[2]).toMatchObject({ kind: 'page', role: 'prd' });
+});
+
+test('GET /api/context names what a round hands the agent: issue snapshots first, then the text files', async () => {
+  const ISSUE = 'https://github.com/acme/x/issues/3';
+  const issues = { read: async (url: string) => ({ url, repo: 'acme/x', number: 3, pull: false, title: 'Phone', state: 'OPEN', author: 'mei', labels: [], body: 'Add it.', comments: [] }) };
+  mkdirSync(join(dir, 'files'), { recursive: true });
+  writeFileSync(join(dir, 'files', 'a.md'), 'aaa');
+  writeFileSync(join(dir, 'files', 'b.pdf'), Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 1]));
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: offline, issues });
+  await send('POST', '/api/refs', { url: ISSUE });
+  for (let i = 0; i < 100 && (await get('/api/doc')).refs.checking; i++) await Bun.sleep(20);
+  const c = await get('/api/context');
+  expect(c.read).toEqual(['references/github-acme--x-3.md', 'files/a.md']);
+  expect(c.budget).toBe(100 * 1024);
+  expect(c.bytes).toBeGreaterThan(3);
+});
+
+test('an issue is kept by its one address, and Read again during a check waits for it instead of failing', async () => {
+  let release = () => {};
+  const held = new Promise<void>(r => (release = r));
+  const issues = { read: async (url: string) => {
+    await held;
+    return { url, repo: 'acme/x', number: 5, pull: true, title: 'Waitlist', state: 'OPEN', author: 'mei', labels: [], body: '', comments: [] };
+  } };
+  server = startServer({ home: join(root, 'design'), name: 'coffee', port: 0, pages: offline, issues });
+  expect((await send('POST', '/api/refs', { url: 'https://www.github.com/acme/x/pull/5/files' })).status).toBe(201);
+  expect((await send('POST', '/api/refs', { url: 'https://github.com/acme/x/pull/5' })).status).toBe(201);
+  expect((await get('/api/doc')).refs.pages.map((p: any) => p.url)).toEqual(['https://github.com/acme/x/pull/5']);
+  expect((await send('POST', '/api/refs/check', { url: 'https://github.com/acme/x/pull/5' })).status).toBe(202);
+  expect((await send('POST', '/api/refs/check', {})).status).toBe(409);
+  release();
+});

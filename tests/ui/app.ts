@@ -69,6 +69,11 @@ export function setPages(app: App, pages: Record<string, number | string>) {
   writeFileSync(join(app.dir, '..', '..', 'pages.json'), JSON.stringify(pages));
 }
 
+/** What the fake GitHub of serve.ts answers now: an issue, or why it cannot be read. */
+export function setIssues(app: App, issues: Record<string, { title: string; state: string; comments?: number } | string>) {
+  writeFileSync(join(app.dir, '..', '..', 'issues.json'), JSON.stringify(issues));
+}
+
 export const el = (page: Page, target: string) => page.locator(`.pane.show [data-eid="${target}"]`);
 export const doc = async (app: App) => (await (await fetch(`${app.url}api/doc`)).json()) as { version: number; history: { v: number; note: string }[] };
 

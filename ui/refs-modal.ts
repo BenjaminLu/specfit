@@ -5,7 +5,7 @@
 
 import { closePopover } from './comment-mode.ts';
 import { T, Tf } from './i18n.ts';
-import { api, holdingStream, S, updated, whyRefused, type DocView } from './state.ts';
+import { ago, api, groupedRefs, onConfluence, holdingStream, isPull, issueChanged, issueState, S, updated, whyRefused, type DocView } from './state.ts';
 import { $, esc, toast } from './util.ts';
 
 type Page = DocView['refs']['pages'][number];
@@ -15,6 +15,8 @@ const NEXT_ROLE = { page: 'prd', prd: 'design', design: null } as const;
 
 const tag = (p: Page) => {
   if (p.kind === 'figma') return '<span class="rf-tag fig">Figma</span>';
+  if (p.kind === 'issue') return `<span class="rf-tag gh">${isPull(p.url) ? 'PR' : 'Issue'}</span>`;
+  if (p.kind === 'link') return `<span class="rf-tag">${esc(T('Link', '連結'))}</span>`;
   const role = p.role ?? 'page';
   const next = NEXT_ROLE[role];
   const tip =
@@ -39,6 +41,8 @@ const meta = (text: string, tip = '') => `<span class="muted small rf-meta"${tip
 /** Where a page stands: its version, followed or not; an update has its own tag and button instead. */
 function stateHTML(p: Page, d: DocView): string {
   if (p.kind === 'figma') return meta(T('link only', '只存連結'));
+  if (p.kind === 'link') return meta(T('link only', '只存連結'), T('The agent sees only the address, not what it says', 'agent 只看得到網址，不讀內容'));
+  if (p.kind === 'issue') return issueStateHTML(p, d);
   const v = p.seen ? `v${p.seen.version} · ` : '';
   if (!p.follow) return meta(v + T('not followed', '不再追蹤'), p.seen ? Tf('Stays at v{v}; a change on Confluence is not mentioned', '停在 v{v}；Confluence 上改了也不會提醒', { v: p.seen.version }) : '');
   if (updated(p)) {
@@ -52,6 +56,19 @@ function stateHTML(p: Page, d: DocView): string {
   return same ? meta(v + T('up to date', '已是最新'), T('Followed: you are told when there is a new version', '追蹤中：有新版本時會提醒你')) : meta(v + T('followed', '追蹤中'), T('You are told when there is a new version', '有新版本時會提醒你'));
 }
 
+/** Where an issue stands: its state and comments, a changed snapshot, or how old the snapshot a failure falls back on is. */
+function issueStateHTML(p: Page, d: DocView): string {
+  const i = p.issue;
+  const tip = T('Read with gh into a snapshot; checked when the design opens and every 30 minutes while it is open, and written again only when its content changed', '用 gh 讀進來存成快照；開 design 時和開著時每 30 分鐘檢查一次，內容沒變就不動');
+  if (!i) return meta(d.refs.checking ? T('reading…', '讀取中…') : T('not read yet', '還沒讀'));
+  const st = issueState(i.state);
+  if (!p.follow) return meta(`${st} · ${T('not followed', '不再追蹤')}`, Tf('Stays at the snapshot last changed {t}', '停在 {t}更新的快照', { t: ago(i.at) }));
+  if (d.refs.results.some(r => r.url === p.url && r.state === 'failed')) return meta(`${st} · ${ago(i.at)}`, T('When the snapshot in use last changed', '現在用的快照是什麼時候更新的'));
+  const comments = Tf('{n} comments', '{n} 則留言', { n: i.comments });
+  if (issueChanged(p)) return `<span class="rf-tag upd" title="${esc(T('The content changed since the last read; the agent reads the new snapshot from the next round', '上次讀取後內容變了；下一輪 agent 會讀到新的快照'))}">${esc(T('Content updated', '內容有更新'))}</span>${meta(`${st} · ${comments}`, tip)}`;
+  return meta(`${st} · ${comments}`, tip);
+}
+
 /** Why Review changes waits: a round or the design being written holds design.md. Null: it can go. */
 export function reviewWait(d: DocView): string | null {
   if (d.prd?.stage === 'generating') return T('The agent is writing the design; review the change when it is done', 'agent 正在產生 design，等它結束再檢視改動');
@@ -63,12 +80,15 @@ export function reviewWait(d: DocView): string | null {
 function errHTML(p: Page, d: DocView): string {
   if (!p.follow) return '';
   const f = d.refs.results.find(r => r.url === p.url && r.state === 'failed');
-  return f ? `<span class="rf-err" title="${esc(f.error ?? '')}">${esc(Tf('Could not read it: {e}', '讀不到：{e}', { e: f.error ?? '' }))}</span>` : '';
+  if (!f) return '';
+  const kept = p.kind === 'issue' && p.issue ? Tf('. The snapshot last changed {t} is used', '。先用 {t}更新的快照', { t: ago(p.issue.at) }) : '';
+  return `<span class="rf-err" title="${esc(f.error ?? '')}">${esc(Tf('Could not read it: {e}', '讀不到：{e}', { e: f.error ?? '' }) + kept)}</span>`;
 }
 
 /** A page's ⋯ menu: stop or start following, remove; a Figma file has only its ✕. */
 function moreHTML(p: Page): string {
-  if (p.kind === 'figma') return `<button class="rf-x" data-del="${esc(p.url)}" aria-label="${esc(T('Remove', '移除'))}">✕</button>`;
+  if (p.kind === 'issue') return issueMoreHTML(p);
+  if (p.kind === 'figma' || p.kind === 'link' || !onConfluence(p)) return `<button class="rf-x" data-del="${esc(p.url)}" aria-label="${esc(T('Remove', '移除'))}">✕</button>`;
   const v = p.seen ? `v${p.seen.version}` : '';
   const follow = p.follow
     ? [T('Stop following', '不再追蹤'), v ? Tf('Stays at {v}; a newer version is not mentioned', '停在 {v}，之後有新版本也不提醒', { v }) : T('A newer version is not mentioned', '之後有新版本也不提醒')]
@@ -77,10 +97,52 @@ function moreHTML(p: Page): string {
   return `<span class="rf-more"><button class="rf-x" data-more aria-label="${esc(more)}" title="${esc(more)}">⋯</button><div class="popmenu" role="menu" hidden><button class="vitem" role="menuitem" data-follow="${esc(p.url)}" data-on="${p.follow ? '0' : '1'}"><span><div class="vt">${esc(follow[0]!)}</div><div class="vw">${esc(follow[1]!)}</div></span></button><button class="vitem" role="menuitem" data-del="${esc(p.url)}"><span><div class="vt rf-del">${esc(T('Remove this reference', '移除這個參考'))}</div></span></button></div></span>`;
 }
 
+const item = (attrs: string, t: string, w = '', cls = '') => `<button class="vitem" role="menuitem" ${attrs}><span><div class="vt${cls}">${esc(t)}</div>${w ? `<div class="vw">${esc(w)}</div>` : ''}</span></button>`;
+
+/** An issue's ⋯ menu: read it again now, stop or start following, open it on GitHub, remove it. */
+function issueMoreHTML(p: Page): string {
+  const more = T('More', '更多');
+  const items =
+    (p.follow ? item(`data-reread="${esc(p.url)}"`, T('Read again', '重新讀取'), T('Read it with gh now; nothing changes when its content is the same', '現在用 gh 再讀一次；內容沒變就不動')) : '') +
+    (p.follow
+      ? item(`data-follow="${esc(p.url)}" data-on="0"`, T('Stop following', '不再追蹤'), T('Keeps the snapshot as it is; it is not checked again', '保留現在的快照，之後不再檢查'))
+      : item(`data-follow="${esc(p.url)}" data-on="1"`, T('Follow again', '恢復追蹤'), T('Read it again now, and on every check', '現在再讀一次，之後照常檢查'))) +
+    item(`data-open="${esc(p.url)}"`, T('Open on GitHub', '在 GitHub 打開')) +
+    item(`data-del="${esc(p.url)}"`, T('Remove this reference', '移除這個參考'), '', ' rf-del');
+  return `<span class="rf-more"><button class="rf-x" data-more aria-label="${esc(more)}" title="${esc(more)}">⋯</button><div class="popmenu" role="menu" hidden>${items}</div></span>`;
+}
+
+/** Reads one followed page or issue again now. */
+export async function reread(url: string): Promise<void> {
+  try {
+    // What the check finds comes with refs:changed; this answer is older than those events can be, so it is not kept.
+    await api('POST', 'api/refs/check', { url });
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e));
+  }
+}
+
+const groupHead = (g: { key: string; name: string; host: string; reads: 'round' | 'write' | 'no' }) => {
+  const reads =
+    g.reads === 'round'
+      ? T('the agent reads them every round', 'agent 每一輪都讀內容')
+      : g.reads === 'write'
+        ? T('PRD and Design pages are read when the design is written', 'PRD、Design 頁面在產生 design 時讀')
+        : g.key.startsWith('page:')
+          ? T('the agent gets the addresses only', 'agent 只拿到網址')
+          : T('links only', '只存連結');
+  return `<div class="rf-group"><b>${esc(g.name)}</b><span class="rf-host">${esc(g.host)}</span><span class="rf-reads">${esc(reads)}</span></div>`;
+};
+
 const pagesHTML = (d: DocView) =>
-  d.refs.pages
+  groupedRefs(d.refs.pages)
+    .map(g => groupHead(g) + rowsHTML(g.refs, d))
+    .join('');
+
+const rowsHTML = (ps: Page[], d: DocView) =>
+  ps
     .map(p => {
-      const cls = updated(p) ? ' upd' : p.kind === 'page' && !p.follow ? ' off' : '';
+      const cls = updated(p) || issueChanged(p) ? ' upd' : (p.kind === 'page' || p.kind === 'issue') && !p.follow ? ' off' : '';
       const err = errHTML(p, d);
       return `<div class="rf-ref${cls}${err ? ' err' : ''}">${tag(p)}<span class="rf-u" title="${esc(p.url)}">${esc(p.url)}</span>${d.prd?.added.includes(p.url) ? `<span class="rf-tag new">${esc(T('new', '新加'))}</span>` : ''}${stateHTML(p, d)}${moreHTML(p)}${err}</div>`;
     })
@@ -88,7 +150,7 @@ const pagesHTML = (d: DocView) =>
 
 /** Check for updates, at the right of PAGES; while a check runs, how far it is. */
 function checkHTML(d: DocView): string {
-  const followed = d.refs.pages.filter(p => p.kind === 'page' && p.follow).length;
+  const followed = d.refs.pages.filter(p => (p.kind === 'page' || p.kind === 'issue') && p.follow).length;
   if (!followed) return '';
   const text = d.refs.checking ? Tf('Checking… ({n} / {all})', '檢查中…（{n} / {all}）', { n: d.refs.done, all: d.refs.total }) : T('Check for updates', '檢查更新');
   return `<button class="lnk" id="rfCheck"${d.refs.checking ? ' disabled' : ''}>${esc(text)}</button>`;
@@ -102,12 +164,12 @@ const reposHTML = (d: DocView) =>
 function body(d: DocView): string {
   return `<h3>${T('References', 'References / 參考資料')}</h3>
 <div class="rf-sub">${esc(T("These are listed in design.md's References section, and are what the agent reads when it writes the design.", '這些會列在 design.md 的 References 段落，也是 agent 生成時讀的來源。'))}</div>
-<h4>Pages<span id="rfCheckAt">${checkHTML(d)}</span></h4><div id="rfPages">${pagesHTML(d)}</div>
-<form class="rf-add" id="rfAdd"><input type="url" id="rfUrl" required placeholder="${esc(T('Paste a Confluence or Figma address', '貼上 Confluence 或 Figma 網址'))}"><button class="btn sm" type="submit">Add</button></form>
+<h4>${esc(T('References', '參考'))}<span id="rfCheckAt">${checkHTML(d)}</span></h4><div id="rfPages">${pagesHTML(d)}</div>
+<form class="rf-add" id="rfAdd"><input type="url" id="rfUrl" required placeholder="${esc(T('Paste a Confluence, Figma or GitHub issue / PR address, or any other', '貼上 Confluence、Figma、GitHub issue / PR，或任何網址'))}"><button class="btn sm" type="submit">Add</button></form>
 <label class="rf-prd"><input type="checkbox" id="rfPrd"${d.refs.pages.some(p => p.role === 'prd') ? ' checked' : ''}> ${esc(T('This is a PRD', '這是 PRD'))}</label>
 <h4>Repos</h4><div id="rfRepos">${reposHTML(d)}</div>
 <div id="rfWarn">${warnHTML(d)}</div>
-<div class="rf-foot"><span class="rf-note">${esc(T('A Figma address is kept as a link; its content is not read.', 'Figma 只存連結，不讀內容。'))}</span><button class="btn" id="rfDone">Done</button></div>`;
+<div class="rf-foot"><span class="rf-note">${esc(T('GitHub issues and PRs are read with the gh on your computer, as context for the agent; Figma and other addresses are kept as links.', 'GitHub issue 和 PR 用你電腦上的 gh 讀內容，當成 agent 的參考；Figma 和其他網址只存連結。'))}</span><button class="btn" id="rfDone">Done</button></div>`;
 }
 
 /** Not now: the box stays away until the modal opens again. */
@@ -185,11 +247,8 @@ export async function startReview(url: string): Promise<void> {
 
 async function check(): Promise<void> {
   try {
-    const r = await api<{ refs: DocView['refs'] }>('POST', 'api/refs/check', {});
-    if (S.data) {
-      S.data.refs = r.refs;
-      lists(S.data);
-    }
+    // The check's progress and results come with refs:changed, which can arrive before this answer.
+    await api('POST', 'api/refs/check', {});
   } catch (e) {
     toast(whyRefused(e, T('The followed pages are being checked already', '追蹤的頁面正在檢查中')));
   }
@@ -216,6 +275,10 @@ function render(d: DocView): void {
     }
     const follow = t.closest<HTMLElement>('[data-follow]');
     if (follow) return void edit('PATCH', { url: follow.dataset.follow, follow: follow.dataset.on === '1' });
+    const again = t.closest<HTMLElement>('[data-reread]');
+    if (again) return void reread(again.dataset.reread!);
+    const open = t.closest<HTMLElement>('[data-open]');
+    if (open) return void window.open(open.dataset.open!, '_blank', 'noopener');
     const review = t.closest<HTMLElement>('[data-review]');
     if (review) return void startReview(review.dataset.review!);
     if (t.closest('#rfCheck')) return void check();

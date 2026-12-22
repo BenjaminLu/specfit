@@ -218,7 +218,7 @@ describe('firstMessage', () => {
   test("Discuss's first message lists the design's files as background; a PDF is named, not read", () => {
     const own = { files: new Map<string, Uint8Array>([['files/notes/brief.md', Buffer.from('Seats are held for ten minutes.')]]), left: ['spec.pdf'] };
     const m = firstMessage(talk({}), doc(), 'en', new Map(), own);
-    expect(m).toContain("Files the captain added to this design, as background:");
+    expect(m).toContain("Files the captain added to this design, and snapshots of the GitHub issues and pull requests it references (under references/), as background:");
     expect(fenced(m, 'files')).toContain('Seats are held for ten minutes.');
     expect(fenced(m, 'files')).toContain('files/notes/brief.md');
     expect(fenced(m, 'files-left')).toBe('"files/spec.pdf"');
