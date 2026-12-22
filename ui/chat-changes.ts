@@ -3,7 +3,7 @@
 // or removed whole is one line, and a part counts under the element it belongs to.
 
 import type { ChatChange } from '../src/chat.ts';
-import { isBlock, type DesignDoc, type SeqItem } from '../src/model.ts';
+import { isBlock, redisElements, type DesignDoc, type SeqItem } from '../src/model.ts';
 
 export interface ChangeRow {
   target: string;
@@ -52,6 +52,8 @@ export function labelsOf(doc: DesignDoc): Map<string, string> {
         for (const f of t.fields) put(`${t.id}.${f.name}`, `${t.id}.${f.name}`);
       }
       for (const r of b.rels) put(r.id, `${r.from} → ${r.to}`);
+    } else if (b.kind === 'redis') {
+      for (const [id, label] of redisElements(b.keys)) put(id, label);
     } else {
       for (const o of b.ops) {
         if (!o.id) continue;
@@ -93,6 +95,8 @@ export function foldChanges(changes: ChatChange[], before: Map<string, string> |
     const { block, kind, id } = split(c.target);
     const same = (x: string) => kinds.get(`${block}#${x}`) === c.kind;
     if (kind === 'openapi') return id.includes('@') ? id.slice(0, id.indexOf('@')) : null;
+    // A field name holds no dot, so the last one parts the key from its field.
+    if (kind === 'redis') return id.includes('.') ? id.slice(0, id.lastIndexOf('.')) : null;
     if (kind === 'erd') {
       const rel = /^rel:(.+?)\..+>(.+?)\./.exec(id);
       if (rel) return [rel[1]!, rel[2]!].find(same) ?? null;

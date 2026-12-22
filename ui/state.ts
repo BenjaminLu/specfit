@@ -146,7 +146,7 @@ export interface Round {
 /** `apply:preview`: the agent's working copy, drawn while it works. */
 export type LivePreview = Pick<DocView, 'doc' | 'issues' | 'diff' | 'related'>;
 
-export type ViewId = 'prose' | 'flow' | 'seq' | 'er' | 'api';
+export type ViewId = 'prose' | 'flow' | 'seq' | 'er' | 'api' | 'redis';
 
 export const VIEWS: { id: ViewId; kind: string; hash: string; key: string; short?: string }[] = [
   { id: 'prose', kind: 'prose', hash: 'prose', key: '1' },
@@ -154,10 +154,11 @@ export const VIEWS: { id: ViewId; kind: string; hash: string; key: string; short
   { id: 'seq', kind: 'sequence', hash: 'sequence', key: '3', short: 'Seq' },
   { id: 'er', kind: 'erd', hash: 'er', key: '4' },
   { id: 'api', kind: 'openapi', hash: 'api', key: '5' },
+  { id: 'redis', kind: 'redis', hash: 'redis', key: '6' },
 ];
 
 export const viewName = (v: ViewId): string =>
-  ({ prose: T('Prose', '原文'), flow: T('Flow', '流程'), seq: 'Sequence', er: 'ER', api: 'API' })[v];
+  ({ prose: T('Prose', '原文'), flow: T('Flow', '流程'), seq: 'Sequence', er: 'ER', api: 'API', redis: 'Redis' })[v];
 
 /** The view that shows a target (`sequence:booking#m4` → seq). */
 export function viewOf(target: string): ViewId {
@@ -165,7 +166,8 @@ export function viewOf(target: string): ViewId {
   return VIEWS.find(v => v.kind === kind)?.id ?? 'prose';
 }
 
-export const DIAGRAM: Partial<Record<ViewId, true>> = { flow: true, seq: true, er: true };
+/** The views that zoom as a picture; Redis scales its diagram inside a box of its own (no `.dia` pane). */
+export const DIAGRAM: Partial<Record<ViewId, true>> = { flow: true, seq: true, er: true, redis: true };
 
 /** A call of the Chat or Discuss agent that waits for the person, or that auto mode refused (src/design-app.ts). */
 export interface PermItem {

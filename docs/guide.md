@@ -40,7 +40,7 @@ An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfi
 
 ## The loop
 
-1. **Look.** Five views of one design. Press `1` to `5` to switch.
+1. **Look.** Five views of one design, and a sixth when it keeps data in Redis. Press `1` to `6` to switch.
 
    | Key | View | Drawn from |
    | --- | --- | --- |
@@ -49,6 +49,7 @@ An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfi
    | `3` | Sequence | Mermaid sequence diagram |
    | `4` | Database | DBML |
    | `5` | API | OpenAPI 3.1 |
+   | `6` | Redis (only with a `redis` block) | YAML |
 
    Any view can be enlarged: `+`, `-` and `0` (or ⌘ / Ctrl and the wheel), kept for each view. `F` gives the middle the whole window, and `F` again or `Esc` brings the rest back; the keys work there as usual, and during a discussion the question at hand sits in a strip under the view.
 
@@ -87,6 +88,27 @@ An older build kept designs in `~/Specfit/design/<name>`. Stop that older Specfi
 - **API details.** Each endpoint shows its query, path and header parameters, its response headers, and JSON examples of requests and responses. A request signing scheme written as `x-signature` (algorithm, encoding, signed headers, the string to sign) is spelled out with a real signature for the worked example, and "Copy curl" gives the request with its signing headers.
 
   ![The API view: an endpoint the sequence calls is missing, shown in red above the request signing card with its worked example](images/api.webp)
+
+- **What lives in Redis.** A ```` ```redis id=… ```` block (YAML) lists the keys a design keeps in Redis and who touches them. The Redis view draws it in three layers: writers on the left, keys in the middle, readers on the right. Each key is a box like an ER table: its pattern, type and TTL, a row per field (name, type, meaning, example), and a footer with the table it comes from and when it is dropped. Each write (solid) or read (dashed) is a line in the colour of its writer or reader, with the Redis command on it, ending on the field it touches or on the key's header. Hover a box to keep only its lines lit. A writer or reader that is neither an API operation nor an actor of the block, a field a line names that the key lacks, and a source the ER view does not have are red. It zooms like the diagrams, and only the diagram scrolls sideways; on a phone each key stands with its writers above and its readers below. The layout is computed by elkjs, so the same block always gives the same picture. A design that does not touch Redis has no Redis view.
+
+  ```yaml
+  actors:
+    - { name: syncUpcoming, kind: job, note: every 5 minutes }   # job | service
+  keys:
+    - key: "class:{class_id}:seats"
+      type: hash               # string | hash | list | set | zset | stream
+      ttl: class end + 1h
+      fields:
+        - { name: left, type: int, meaning: seats left, example: "7" }
+      source: classes.seats    # an ER table.column, checked
+      invalidate: DEL when the class changes
+      writes:
+        - { by: postBookings, cmd: "HINCRBY -1", field: left }   # by: an operationId or an actor
+      reads:
+        - { by: getClasses, cmd: HGET left, field: left }
+  ```
+
+  Comments go on a key (`redis:<block>#<key>`) or a field (`redis:<block>#<key>.<field>`), as on an ER table.
 
 ## Import
 
@@ -303,4 +325,4 @@ Tests: `bun test`, and `bunx playwright test` for the page.
 
 ## Licence
 
-MIT; see [`LICENSE`](../LICENSE). The bundled fonts keep their own licence, the SIL Open Font License: Geist and Geist Mono ([`ui/fonts/geist/OFL.txt`](../ui/fonts/geist/OFL.txt)) and Newsreader ([`ui/fonts/newsreader/OFL.txt`](../ui/fonts/newsreader/OFL.txt)). The bundled Mermaid is MIT ([`ui/vendor/mermaid/LICENSE`](../ui/vendor/mermaid/LICENSE)).
+MIT; see [`LICENSE`](../LICENSE). The bundled fonts keep their own licence, the SIL Open Font License: Geist and Geist Mono ([`ui/fonts/geist/OFL.txt`](../ui/fonts/geist/OFL.txt)) and Newsreader ([`ui/fonts/newsreader/OFL.txt`](../ui/fonts/newsreader/OFL.txt)). The bundled Mermaid is MIT ([`ui/vendor/mermaid/LICENSE`](../ui/vendor/mermaid/LICENSE)). The bundled elkjs 0.12.2 is used unmodified under the EPL-2.0 ([`ui/vendor/elkjs/LICENSE.md`](../ui/vendor/elkjs/LICENSE.md)).

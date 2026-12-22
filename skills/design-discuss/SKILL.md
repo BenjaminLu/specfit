@@ -100,6 +100,8 @@ Targets have the form `<kind>:<blockId>#<elementId>`, and must be in the current
 - `sequence:<blockId>#<id>`: a participant, or the message or `alt` that has a `%% @id <id>` line above it.
 - `erd:<blockId>#<table>` or `#<table>.<field>`: a DBML table or field.
 - `openapi:<blockId>#<operationId>` or `#<operationId>@<status>`: an operation or one of its responses.
+- `redis:<blockId>#<key>` or `#<key>.<field>`: a Redis key (its pattern as written, `class:{class_id}:seats`) or one of
+  its fields.
 
 ## After the answers
 

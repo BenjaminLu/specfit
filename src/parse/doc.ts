@@ -1,5 +1,5 @@
 // design.md ⇄ DesignDoc. The document is cut into parts: recognised nodes (headings,
-// paragraphs, the four block kinds), comment / question markers, and passthrough
+// paragraphs, the five block kinds), comment / question markers, and passthrough
 // text for every other byte (blank lines, the title, fence lines, unknown fences,
 // other HTML). Serializing joins the parts' exact source, so an unedited document
 // round-trips byte for byte.
@@ -9,8 +9,9 @@ import { parseDbml } from './dbml.ts';
 import { parseFlow } from './mermaid-flow.ts';
 import { parseSeq } from './mermaid-seq.ts';
 import { parseOpenapi } from './openapi.ts';
+import { parseRedis } from './redis.ts';
 
-const BLOCK_KINDS = ['flow', 'sequence', 'erd', 'openapi'] as const;
+const BLOCK_KINDS = ['flow', 'sequence', 'erd', 'openapi', 'redis'] as const;
 type BlockKind = (typeof BLOCK_KINDS)[number];
 
 export const FENCE_RE = /^(`{3,}|~{3,})(.*)$/;
@@ -44,6 +45,8 @@ function parseBlock(kind: BlockKind, id: string, raw: string): Block {
         return { kind, id, raw, tables: [], rels: [], error };
       case 'openapi':
         return { kind, id, raw, ops: [], error };
+      case 'redis':
+        return { kind, id, raw, actors: [], keys: [], error };
     }
   }
 }
@@ -62,6 +65,8 @@ function badIdBlock(kind: BlockKind, id: string, raw: string): Block {
       return { kind, id, raw, tables: [], rels: [], error };
     case 'openapi':
       return { kind, id, raw, ops: [], error };
+    case 'redis':
+      return { kind, id, raw, actors: [], keys: [], error };
   }
 }
 
@@ -75,6 +80,8 @@ function parseBlockUnguarded(kind: BlockKind, id: string, raw: string): Block {
       return { kind, id, raw, ...parseDbml(raw) };
     case 'openapi':
       return { kind, id, raw, ...parseOpenapi(raw) };
+    case 'redis':
+      return { kind, id, raw, ...parseRedis(raw) };
   }
 }
 

@@ -36,7 +36,7 @@ Write in the captain's language (the prompt names it), in this order, above the 
 2. `## Depends on`: one bullet per part of the PRD this design does not cover but talks to, each with the interface
    between them (an endpoint, an event, a table). Name who owns it when the PRD says. Do not draw these parts.
 3. The design itself: prose that explains it, with a flow, a sequence, an ER model and an API block where the scope
-   has them, written as "The four blocks" below says.
+   has them, written as "The blocks" below says, and a Redis block only when the part keeps data in Redis.
 
 - Cover only the scope. A requirement of the PRD outside it goes in "Depends on", or nowhere.
 - Files under `files/` are background material the captain added to this design, and files under `references/` are

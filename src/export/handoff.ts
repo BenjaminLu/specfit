@@ -206,6 +206,18 @@ export function criteria(doc: DesignDoc, lang: Lang = 'zh-TW'): Criterion[] {
   }
 
   for (const b of okBlocks(doc)) {
+    if (b.kind !== 'redis') continue;
+    for (const k of b.keys) {
+      const uses = (es: { by: string; cmd: string; field: string }[]) => list(es.map(e => `${e.by} ${code(e.cmd)}${e.field ? ` → ${code(e.field)}` : ''}`));
+      let text = Tf('Redis key {k} is a {t} with TTL {ttl}', 'Redis key {k} 是 {t}，TTL {ttl}', { k: code(k.key), t: k.type, ttl: k.ttl || T('none', '無') });
+      if (k.writes.length) text += Tf('; written by {w}', '；由 {w} 寫入', { w: uses(k.writes) });
+      if (k.reads.length) text += Tf('; read by {r}', '；由 {r} 讀取', { r: uses(k.reads) });
+      if (k.invalidate) text += Tf('; invalidated: {i}', '；失效：{i}', { i: k.invalidate });
+      C.push({ text, targets: [targetOf('redis', b.id, k.key), ...k.fields.map(f => targetOf('redis', b.id, `${k.key}.${f.name}`))], group: 'data' });
+    }
+  }
+
+  for (const b of okBlocks(doc)) {
     if (b.kind !== 'sequence') continue;
     const name = new Map(b.actors.map(a => [a.id, a.label]));
     const msgs = (items: SeqItem[]) => {
@@ -323,10 +335,12 @@ function blockCaption(b: Block, w: Words): string {
       return w.Tf('Data model {id} (DBML):', '資料模型 {id}（DBML）：', { id: code(b.id) });
     case 'openapi':
       return w.Tf('API {id} (OpenAPI 3.1, YAML):', 'API {id}（OpenAPI 3.1，YAML）：', { id: code(b.id) });
+    case 'redis':
+      return w.Tf('Redis {id} (keys, their fields, who writes and reads them; YAML):', 'Redis {id}（key、欄位、誰寫誰讀；YAML）：', { id: code(b.id) });
   }
 }
 
-const FENCE_LANG: Record<Block['kind'], string> = { flow: 'mermaid', sequence: 'mermaid', erd: 'dbml', openapi: 'yaml' };
+const FENCE_LANG: Record<Block['kind'], string> = { flow: 'mermaid', sequence: 'mermaid', erd: 'dbml', openapi: 'yaml', redis: 'yaml' };
 
 function blockText(b: Block, w: Words): string {
   const L = [blockCaption(b, w)];

@@ -1,6 +1,6 @@
 // Element targets (`<kind>:<blockId>#<elementId>`) and id assignment.
 
-import { isBlock, type Block, type DesignDoc, type ElementRef, type Kind, type SeqItem } from './model.ts';
+import { isBlock, redisElements, type Block, type DesignDoc, type ElementRef, type Kind, type SeqItem } from './model.ts';
 import { parseDoc, partSource } from './parse/doc.ts';
 import { addSeqIds } from './parse/mermaid-seq.ts';
 import { addOperationIds } from './parse/openapi.ts';
@@ -53,6 +53,8 @@ function blockElements(b: Block): [string, string][] {
           [o.id, `${o.method} ${o.path}`],
           ...o.responses.map((r): [string, string] => [`${o.id}@${r.code}`, `${o.method} ${o.path} → ${r.code}`]),
         ]);
+    case 'redis':
+      return redisElements(b.keys);
   }
 }
 

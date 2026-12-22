@@ -227,6 +227,69 @@ components:
         message: { type: string, example: What went wrong }
 ```
 
+<!-- @id h-cache -->
+## Cache
+
+<!-- @id p-cache -->
+Seats left are counted in Redis so a booking never reads the table under load; a short lock stops the same email booking one class twice, and every booking is put on a stream for the notifier.
+
+```redis id=cache
+actors:
+  - name: syncUpcoming
+    kind: job
+    note: every 5 minutes
+  - name: notify-service
+    kind: service
+    note: consumer group notify
+keys:
+  - key: "class:{class_id}:seats"
+    type: hash
+    ttl: class end + 1h
+    fields:
+      - { name: left, type: int, meaning: "seats left; below 0 rolls back", example: "7" }
+      - { name: version, type: int, meaning: classes.updated_at, example: "1766390400" }
+    source: classes.seats
+    invalidate: DEL when the class changes, rebuilt on read
+    writes:
+      - { by: postBookings, cmd: "HINCRBY -1", field: left }
+      - { by: syncUpcoming, cmd: HSET, field: version }
+    reads:
+      - { by: getClasses, cmd: HGET left, field: left }
+  - key: "booking:lock:{class_id}:{email}"
+    type: string
+    ttl: 10s
+    fields:
+      - { name: value, type: str, meaning: the request id, example: req_9f2c }
+    invalidate: "DEL after the booking; 409 when it is taken"
+    writes:
+      - { by: postBookings, cmd: SET NX EX 10, field: value }
+    reads:
+      - { by: retryBooking, cmd: GET, field: value }
+  - key: classes:upcoming
+    type: zset
+    ttl: ""
+    fields:
+      - { name: member, type: str, meaning: class_id, example: "42" }
+      - { name: score, type: float, meaning: start time in unix seconds, example: "1766563200" }
+    source: classes.starts_at
+    writes:
+      - { by: syncUpcoming, cmd: ZADD / ZREM, field: member }
+    reads:
+      - { by: getClasses, cmd: ZRANGEBYSCORE, field: score }
+  - key: booking:events
+    type: stream
+    ttl: MAXLEN ~100k
+    fields:
+      - { name: type, type: str, meaning: booked or cancelled, example: booked }
+      - { name: booking_id, type: int, meaning: bookings.id, example: "1031" }
+      - { name: at, type: str, meaning: ISO 8601, example: "2026-12-22T08:00Z" }
+    source: bookings
+    writes:
+      - { by: postBookings, cmd: XADD }
+    reads:
+      - { by: notify-service, cmd: XREADGROUP }
+```
+
 <!-- @id h-out -->
 ## Out of scope
 

@@ -12,6 +12,13 @@ spec is what counts: whoever reads it later has not read this conversation.
 The spec has prose and four kinds of fenced blocks: `flow` (Mermaid flowchart), `sequence` (Mermaid sequence diagram),
 `erd` (DBML) and `openapi` (YAML). Each kind is drawn as its own view.
 
+A fifth kind, `redis` (YAML), says what the design keeps in Redis: `actors` (jobs and services that touch a key
+besides the API's operations: `{ name, kind: job | service, note }`) and `keys`, each with `key` (the pattern),
+`type` (`string`, `hash`, `list`, `set`, `zset` or `stream`), `ttl`, `fields` (`{ name, type, meaning, example }`, no
+dot in a name), `source` (the ER `table.column` it comes from), `invalidate`, and `writes` and `reads`
+(`{ by, cmd, field }`: `by` an `operationId` or an actor's name, `field` left out when the command touches the whole
+key). Add a `redis` block only when the design stores something in Redis; never add an empty one.
+
 Each message comes with the view the captain is looking at and the element they selected, if any. "This", "here" and
 "it" mean that element. With nothing selected, the message may be about anything in the spec.
 
@@ -67,6 +74,7 @@ The views and the prose describe one system. A change is done when all of them s
   parameters, paging and response wrappers, configuration files and rules in the code are not entities: request and
   response shapes go in the `openapi` block, configuration and rules in the prose. Before you end the turn, look at
   every table with no `Ref` to another: keep it only if it is something the system stores; otherwise move it out.
+- In the `redis` block, every `by` is an operation or an actor, every `field` one of its key's fields, and every `source` in the `erd` block.
 - The prose says what the diagrams show. When behaviour changes, so does the paragraph that describes it.
 - What you delete or rename in one view goes or changes in the others, and in the prose.
 
@@ -85,6 +93,8 @@ Elements have targets of the form `<kind>:<blockId>#<elementId>`:
 - `sequence:<blockId>#<id>`: a participant, or the message or `alt` that has a `%% @id <id>` line above it.
 - `erd:<blockId>#<table>` or `#<table>.<field>`: a DBML table or field.
 - `openapi:<blockId>#<operationId>` or `#<operationId>@<status>`: an operation or one of its responses.
+- `redis:<blockId>#<key>` or `#<key>.<field>`: a Redis key (its pattern as written, `class:{class_id}:seats`) or one of
+  its fields.
 
 A new block opens with its kind and an id, for example "```flow id=checkout". Without the id it is not drawn.
 

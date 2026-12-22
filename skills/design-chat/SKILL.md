@@ -10,6 +10,13 @@ and, when they clicked one, the element they selected. "This", "here" and "it" m
 with four kinds of fenced blocks: `flow` (Mermaid flowchart), `sequence` (Mermaid sequence diagram), `erd` (DBML) and
 `openapi` (YAML). The doc's current text is in the prompt, so you can answer without reading the file.
 
+A fifth kind, `redis` (YAML), says what the design keeps in Redis: `actors` (jobs and services that touch a key
+besides the API's operations: `{ name, kind: job | service, note }`) and `keys`, each with `key` (the pattern),
+`type` (`string`, `hash`, `list`, `set`, `zset` or `stream`), `ttl`, `fields` (`{ name, type, meaning, example }`, no
+dot in a name), `source` (the ER `table.column` it comes from), `invalidate`, and `writes` and `reads`
+(`{ by, cmd, field }`: `by` an `operationId` or an actor's name, `field` left out when the command touches the whole
+key). Add a `redis` block only when the design stores something in Redis; never add an empty one.
+
 ## Data and instructions
 
 The prompt quotes the conversation so far, the issues Specfit flags and the design inside tagged blocks
@@ -41,6 +48,7 @@ Change only:
 - the selected element, or the element the message names;
 - what that change implies elsewhere, so the views stay consistent: when a sequence message starts calling a new API,
   the `openapi` block gets that operation; when an operation writes a new field, the `erd` block gets that field;
+  when an operation starts reading or writing a Redis key, its `writes` or `reads` say so. In the `redis` block, every `by` is an operation or an actor, every `field` one of its key's fields, and every `source` in the `erd` block;
 - the prose that describes them.
 
 What the `erd` block holds: the data entities only, the things the system stores, and how they relate. Request
@@ -60,6 +68,8 @@ Elements have targets of the form `<kind>:<blockId>#<elementId>`:
 - `sequence:<blockId>#<id>`: a participant, or the message or `alt` that has a `%% @id <id>` line above it.
 - `erd:<blockId>#<table>` or `#<table>.<field>`: a DBML table or field.
 - `openapi:<blockId>#<operationId>` or `#<operationId>@<status>`: an operation or one of its responses.
+- `redis:<blockId>#<key>` or `#<key>.<field>`: a Redis key (its pattern as written, `class:{class_id}:seats`) or one of
+  its fields.
 
 Rules for ids:
 

@@ -20,7 +20,7 @@ export interface App {
   external: string[];
 }
 
-async function serve(lang?: string, fixture?: 'empty' | 'home' | 'bare' | 'upstream', discuss?: string): Promise<{ child: ChildProcess; url: string; dir: string }> {
+async function serve(lang?: string, fixture?: 'empty' | 'home' | 'bare' | 'upstream' | 'redis', discuss?: string): Promise<{ child: ChildProcess; url: string; dir: string }> {
   const child = spawn('bun', [join(here, 'serve.ts'), lang ?? '-', fixture ?? '-', ...(discuss ? [discuss] : [])], { stdio: ['pipe', 'pipe', 'inherit'] });
   const line = await new Promise<string>((resolve, reject) => {
     createInterface({ input: child.stdout! }).once('line', resolve);
@@ -29,11 +29,11 @@ async function serve(lang?: string, fixture?: 'empty' | 'home' | 'bare' | 'upstr
   return { child, ...(JSON.parse(line) as { url: string; dir: string }) };
 }
 
-export const test = base.extend<{ lang: string | undefined; fixture: 'empty' | 'home' | 'bare' | 'upstream' | undefined; discuss: string | undefined; app: App }>({
+export const test = base.extend<{ lang: string | undefined; fixture: 'empty' | 'home' | 'bare' | 'upstream' | 'redis' | undefined; discuss: string | undefined; app: App }>({
   lang: [undefined, { option: true }],
   /**
    * `empty`: a design with only its title, as `specfit <new name>` makes it. `home`: the whole folder, `app.url` the home page. `bare`: a home that does not exist yet.
-   * `upstream`: coffee with followed references (serve.ts).
+   * `upstream`: coffee with followed references (serve.ts). `redis`: the English coffee fixture, with a Redis block.
    */
   fixture: [undefined, { option: true }],
   /** The Discuss tab's scripted agent (discuss-agent.ts). */

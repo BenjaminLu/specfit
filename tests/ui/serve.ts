@@ -3,6 +3,7 @@
 // argv: [lang] [empty|home] [discuss]: `-` for no lang; `empty` starts a design with only its title (the import page);
 // `bare` starts on a home that does not exist; `home` starts on the whole folder, with no design named: the home page, over two designs (coffee, tea) and a
 // folder it cannot read. The printed `dir` is then coffee's.
+// `redis` is the English coffee fixture, which has a Redis block.
 // `upstream` is coffee with followed references (a PRD up to date at v9, a Design at v14 with v16 out, a page not
 // followed, a Figma link). In every mode pages are never read from Confluence (references, a regenerate, an import by
 // address): a fake answers from `pages.json` beside the home folder, `{ "<url>": version, "<url>": "why it fails", "delay": ms }`, which a test can rewrite (app.ts setPages).
@@ -25,6 +26,7 @@ if (!bare) mkdirSync(dir, { recursive: true });
 if (bare) {
   // nothing on disk: the home does not exist yet
 } else if (process.argv[3] === 'empty') writeFileSync(join(dir, 'design.md'), '# coffee\n');
+else if (process.argv[3] === 'redis') cpSync(join(import.meta.dir, '../../fixtures/coffee-en/design.md'), join(dir, 'design.md'));
 else cpSync(join(import.meta.dir, '../../fixtures/coffee/design.md'), join(dir, 'design.md'));
 const lang = process.argv[2] === '-' ? undefined : process.argv[2];
 if (lang && !bare) writeFileSync(join(root, 'design', 'specfit.json'), JSON.stringify({ lang }));

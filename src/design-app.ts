@@ -140,6 +140,9 @@ export async function fontFile(m: RegExpExecArray): Promise<Response> {
 
 /** Mermaid (ui/vendor/mermaid), for the diagrams a document brings with it. */
 export const MERMAID_PATH = '/vendor/mermaid.js';
+/** elkjs (ui/vendor/elkjs), which lays out the Redis view. */
+export const ELK_PATH = '/vendor/elk.js';
+export const elkFile = () => new Response(Bun.file(join(UI_DIR, 'vendor', 'elkjs', 'elk.bundled.js')), { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'max-age=86400' } });
 export const mermaidFile = () => new Response(Bun.file(join(UI_DIR, 'vendor', 'mermaid', 'mermaid.min.js')), { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'max-age=86400' } });
 
 const bundles = new Map<string, Promise<string>>();

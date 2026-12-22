@@ -1,6 +1,6 @@
 // Cross-view consistency checks (red "!" marks) and the links between views.
 
-import { isBlock, type ApiBlock, type Block, type DesignDoc, type ErdBlock, type SeqItem } from './model.ts';
+import { isBlock, type ApiBlock, type Block, type DesignDoc, type ErdBlock, type RedisBlock, type SeqItem } from './model.ts';
 import { PROSE_BLOCK_ID, targetOf } from './ids.ts';
 import { deref, schemaNameOf } from './sample.ts';
 
@@ -198,6 +198,33 @@ export function checkDoc(doc: DesignDoc): Issue[] {
     }
   }
 
+  // Redis: who writes or reads a key is an operation or an actor; a field an edge names is the key's; a source is in the ERD.
+  const opNames = new Set(apis.flatMap(a => a.ops.map(o => o.id).filter(Boolean)));
+  for (const r of ok.filter((b): b is RedisBlock => b.kind === 'redis')) {
+    const actors = new Set(r.actors.map(a => a.name));
+    for (const k of r.keys) {
+      const target = targetOf('redis', r.id, k.key);
+      const seen = new Set<string>();
+      const add = (key: string, en: string, zhTW: string) => {
+        if (seen.has(key)) return;
+        seen.add(key);
+        issues.push({ target, key, message: { en, zhTW } });
+      };
+      for (const e of [...k.writes, ...k.reads]) {
+        if (!opNames.has(e.by) && !actors.has(e.by)) add(`by ${e.by}`, `${e.by} is not an operation in the API view, nor an actor of this block`, `${e.by} 不是 API 裡的 operation，也不是這個區塊宣告的 actor`);
+        if (e.field && !k.fields.some(f => f.name === e.field)) add(`field ${e.field}`, `${e.by} touches ${e.field}; the key has no such field`, `${e.by} 動到 ${e.field}，這個 key 沒有這個欄位`);
+      }
+      if (k.source && erds.length) {
+        const dot = k.source.indexOf('.');
+        const table = dot < 0 ? k.source : k.source.slice(0, dot);
+        const column = dot < 0 ? '' : k.source.slice(dot + 1);
+        const t = erds.flatMap(e => e.tables).find(x => x.id === table);
+        if (!t) add(`source ${k.source}`, `ERD has no table ${table}`, `ERD 裡沒有資料表 ${table}`);
+        else if (column && !t.fields.some(f => f.name === column)) add(`source ${k.source}`, `ER table ${table} has no field ${column}`, `ER 的 ${table} 沒有欄位 ${column}`);
+      }
+    }
+  }
+
   // Duplicate ids the parser lets through.
   const opIds = new Set<string>();
   for (const a of apis) {
@@ -236,8 +263,19 @@ export function relatedOf(doc: DesignDoc, target: string): string[] {
   const ops = ok.filter((b): b is ApiBlock => b.kind === 'openapi').flatMap(a => a.ops.filter(o => o.id).map(o => ({ block: a.id, op: o, target: targetOf('openapi', a.id, o.id), key: apiKey(`${o.method} ${o.path}`) })));
   const tableTarget = (t: string) => ok.filter((b): b is ErdBlock => b.kind === 'erd').filter(e => e.tables.some(x => x.id === t)).map(e => targetOf('erd', e.id, t));
 
+  const redisKeys = ok.filter((b): b is RedisBlock => b.kind === 'redis').flatMap(r => r.keys.map(k => ({ k, target: targetOf('redis', r.id, k.key), table: k.source?.split('.')[0] ?? '', by: new Set([...k.writes, ...k.reads].map(e => e.by)) })));
+
   const hash = target.indexOf('#');
   const head = hash < 0 ? target : target.slice(0, hash);
+  if (head.startsWith('redis:')) {
+    const out = new Set<string>();
+    const self = redisKeys.find(x => x.target === target || target.startsWith(`${x.target}.`));
+    if (!self) return [];
+    for (const o of ops) if (self.by.has(o.op.id)) out.add(o.target);
+    if (self.table) tableTarget(self.table).forEach(x => out.add(x));
+    out.delete(target);
+    return [...out];
+  }
   const el = (hash < 0 ? '' : target.slice(hash + 1)).split('@')[0]!;
   const selfTarget = hash < 0 ? target : `${head}#${el}`;
 
@@ -254,11 +292,14 @@ export function relatedOf(doc: DesignDoc, target: string): string[] {
 
   if (head.startsWith('openapi:')) {
     for (const o of ops) if (o.target === selfTarget) addOp(o, true);
+    for (const x of redisKeys) if (x.by.has(el)) out.add(x.target);
   } else if (head.startsWith('sequence:') || head.startsWith('flow:')) {
     const use = uses.find(u => u.target === selfTarget);
     if (use) for (const o of ops) if (o.key === use.key) addOp(o, false);
   } else if (head.startsWith('erd:')) {
     for (const o of ops) if (o.op.tables.includes(el)) out.add(o.target);
+    const table = el.split('.')[0]!;
+    for (const x of redisKeys) if (x.table === table) out.add(x.target);
   }
   out.delete(selfTarget);
   out.delete(target);

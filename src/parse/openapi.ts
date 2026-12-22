@@ -58,7 +58,8 @@ function placed(raw: string, lines: LineCounter, at: number, message: string): B
   return { line, message: `${message} at line ${line}, column ${col}${quoted ? ':' : ''}` };
 }
 
-function load(raw: string): { doc: Document.Parsed; root: Obj } | { error: BlockError } {
+/** A YAML block read as a mapping; `what` names the document an error expects. */
+export function load(raw: string, what = 'an OpenAPI document'): { doc: Document.Parsed; root: Obj } | { error: BlockError } {
   // A repeated key is an error, found here: `yaml` compares each key with every one before it. Only the
   // first error is put into words: `yaml` would do so for each of them, and there may be one per character.
   const lineCounter = new LineCounter();
@@ -69,7 +70,7 @@ function load(raw: string): { doc: Document.Parsed; root: Obj } | { error: Block
   if (err) return { error: placed(raw, lineCounter, err.pos[0], err.message.split('\n')[0]!) };
   if (aliases !== null) return { error: { line: lineCounter.linePos(aliases).line, message: 'Too many YAML aliases (`*name`): write the values out, or use `$ref`' } };
   const root = obj(doc.toJS());
-  if (!root) return { error: { line: 1, message: 'Expected an OpenAPI document (a YAML mapping)' } };
+  if (!root) return { error: { line: 1, message: `Expected ${what} (a YAML mapping)` } };
   return { doc, root };
 }
 

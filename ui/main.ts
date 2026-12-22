@@ -10,7 +10,7 @@
 // A chat message (ui/chat.ts, `A`) is the same kind of round: the edit pill and the
 // live preview while it runs, the conversation for its steps and its reply.
 
-import { isBlock, plainTitle, type ApiBlock, type ErdBlock, type FlowBlock, type SeqBlock } from '../src/model.ts';
+import { isBlock, plainTitle, type ApiBlock, type ErdBlock, type FlowBlock, type RedisBlock, type SeqBlock } from '../src/model.ts';
 import type { Issue } from '../src/check.ts';
 import {
   closePopover,
@@ -48,6 +48,7 @@ import { $, $$, copyText, esc, isEnter, reduced, store, toast } from './util.ts'
 import { fillSignatures, copyStore, renderApiBlock, resetApiStore } from './views/api.ts';
 import { renderBlocks } from './views/common.ts';
 import { renderErBlock } from './views/er.ts';
+import { layoutRedis, renderRedisBlock } from './views/redis.ts';
 import { renderFlowBlock } from './views/flow.ts';
 import { initAppendix } from './views/appendix.ts';
 import { renderProse } from './views/prose.ts';
@@ -64,6 +65,7 @@ const ICONS: Record<ViewId, string> = {
   seq: '<svg viewBox="0 0 20 20"><path d="M5 3v14M15 3v14" stroke-dasharray="2 2.2"/><path d="M5 7.5h9M15 12.5H6"/></svg>',
   er: '<svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2.5"/><path d="M3 7.5h14M3 12h14"/></svg>',
   api: '<svg viewBox="0 0 20 20"><path d="M7 4c-2 0-2 1.5-2 3s-1 3-2 3c1 0 2 1.5 2 3s0 3 2 3M13 4c2 0 2 1.5 2 3s1 3 2 3c-1 0-2 1.5-2 3s0 3-2 3"/></svg>',
+  redis: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg>',
 };
 
 function skeleton(d: DocView): string {
@@ -117,7 +119,7 @@ function skeleton(d: DocView): string {
   <div class="mid">
   <div class="edit-pill" id="editPill" hidden role="status"></div>
   <div class="panes" id="panes">
-    ${VIEWS.map(v => `<section class="pane${DIAGRAM[v.id] ? ' dia' : ''}" data-view="${v.id}"><div class="pane-inner"><div class="content"></div><div class="overlay"></div></div></section>`).join('\n    ')}
+    ${VIEWS.map(v => `<section class="pane${DIAGRAM[v.id] && v.id !== 'redis' ? ' dia' : ''}" data-view="${v.id}"><div class="pane-inner"><div class="content"></div><div class="overlay"></div></div></section>`).join('\n    ')}
   </div>
   <div class="related-hint" id="relHint" hidden></div>
   </div>
@@ -168,7 +170,7 @@ function overlays(): string {
     <dt><kbd>A</kbd></dt><dd>${T('Chat with the agent; <kbd>Esc</kbd> in the empty input stops it', '和 agent 對話；輸入框空著時按 <kbd>Esc</kbd> 停止它')}</dd>
     <dt><kbd>⇧</kbd><kbd>A</kbd></dt><dd>${T('Apply the comments', '套用評論')}</dd>
     <dt><kbd>Z</kbd> / <kbd>⇧</kbd><kbd>Z</kbd></dt><dd>${T('Undo / redo a version', '撤銷 / 重做一版')}</dd>
-    <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>${T('Prose · Flow · Sequence · ER · API', '原文 · 流程 · Sequence · ER · API')}</dd>
+    <dt><kbd>1</kbd>–<kbd>6</kbd></dt><dd>${T('Prose · Flow · Sequence · ER · API · Redis (when the design has a Redis block)', '原文 · 流程 · Sequence · ER · API · Redis（設計有 Redis 區塊時）')}</dd>
     <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>${T('Zoom in · out · fit the width or 100% (or ⌘ / Ctrl + wheel)', '放大 · 縮小 · 適合寬度或 100%（或 ⌘ / Ctrl + 滾輪）')}</dd>
     <dt><kbd>F</kbd></dt><dd>${T('The middle on the whole window; again or <kbd>Esc</kbd> to leave', '中間放大到整個視窗；再按一次或 <kbd>Esc</kbd> 離開')}</dd>
     <dt><kbd>E</kbd></dt><dd>${T('Export', '匯出')}</dd>
@@ -218,6 +220,8 @@ function renderView(v: ViewId, rc: RC): string {
       let i = 0;
       return renderBlocks<ApiBlock>(rc, v, 'openapi', (r, b) => renderApiBlock(r, b, i++));
     }
+    case 'redis':
+      return renderBlocks<RedisBlock>(rc, v, 'redis', renderRedisBlock);
   }
 }
 
@@ -245,6 +249,12 @@ function renderPane(v: ViewId): void {
   const rc = contextFor(d);
   content.innerHTML = renderView(v, rc);
   if (v === 'api') fillSignatures(rc, content);
+  if (v === 'redis')
+    layoutRedis(rc, content, () => {
+      if (UI.view !== 'redis') return;
+      applyZoom('redis');
+      renderOverlay();
+    });
   if (v === 'prose') drawDiagrams();
   const paste = v === 'prose' ? content.querySelector<HTMLTextAreaElement>('#importPaste') : null;
   if (paste) {
@@ -479,6 +489,10 @@ function setHash(v: ViewId): void {
 
 /** The diagrams of a view; the ghost of a removed element is not one. */
 const svgsOf = (v: ViewId) => $$<SVGSVGElement>('svg.diagram:not(.ghost-svg)', panes[v]);
+/** The Redis diagrams that are laid out: HTML boxes, scaled as a whole inside a box of their own that scrolls. */
+const rvsOf = (v: ViewId) => $$<HTMLElement>('.rvwrap[data-w]', panes[v]);
+/** The Redis view shows in the rail only when the design has a Redis block. */
+const shownView = (v: ViewId) => v !== 'redis' || UI.view === 'redis' || !!shown()?.doc.nodes.some(n => isBlock(n) && n.kind === 'redis');
 /** Document and API scale their text and wrap again; a diagram scales as a whole. */
 const zoomRange = (v: ViewId) => (DIAGRAM[v] ? [0.25, 3] : [0.8, 2]) as [number, number];
 const clampZoom = (v: ViewId, z: number) => Math.max(zoomRange(v)[0], Math.min(zoomRange(v)[1], z));
@@ -499,6 +513,8 @@ function readZoom(): void {
 /** Nothing set: a diagram at the width there is, up to 100%, or 200% when the middle has the window; text at 100%. */
 function fitScale(v: ViewId): number {
   const svgs = svgsOf(v);
+  const rvs = rvsOf(v);
+  if (rvs.length) return Math.max(0.2, Math.min(UI.max ? 2 : 1, ...rvs.map(w => (w.parentElement!.clientWidth - 2) / Number(w.dataset.w))));
   if (!DIAGRAM[v] || !svgs.length) return 1;
   const cs = getComputedStyle(innerOf(panes[v]));
   const avail = $('#panes').clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
@@ -530,8 +546,24 @@ function applyZoom(v: ViewId, anchor?: { x: number; y: number }): void {
   const pe = $('#panes');
   const fit = (UI.fit[v] = fitScale(v));
   const z = UI.zoom[v] || fit;
+  const rvs = rvsOf(v);
   if (!DIAGRAM[v]) $('.content', panes[v]).style.zoom = String(z);
-  else if (svgs.length && panes[v].classList.contains('show')) {
+  else if (rvs.length) {
+    // Only the diagram's own box scrolls sideways; the page keeps its width.
+    pe.classList.remove('zoomed');
+    const first = rvs[0]!;
+    const before = anchor ? first.getBoundingClientRect() : null;
+    for (const w of rvs) {
+      w.style.width = `${Number(w.dataset.w) * z}px`;
+      w.style.height = `${Number(w.dataset.h) * z}px`;
+      (w.firstElementChild as HTMLElement).style.transform = `scale(${z})`;
+    }
+    if (anchor && before?.width) {
+      const after = first.getBoundingClientRect();
+      first.parentElement!.scrollLeft += after.left + ((anchor.x - before.left) / before.width) * after.width - anchor.x;
+      pe.scrollTop += after.top + ((anchor.y - before.top) / before.height) * after.height - anchor.y;
+    }
+  } else if (svgs.length && panes[v].classList.contains('show')) {
     const first = svgs[0]!;
     const before = anchor ? first.getBoundingClientRect() : null;
     for (const svg of svgs) {
@@ -556,7 +588,7 @@ function applyZoom(v: ViewId, anchor?: { x: number; y: number }): void {
   zl.title = !DIAGRAM[v] ? T('Back to 100% (0)', '回到 100%（0）') : UI.zoom[v] ? T('Back to fit (0)', '回到適合寬度（0）') : T('Already fits the width (0)', '已經是適合寬度（0）');
 }
 
-const canZoom = (v: ViewId) => !DIAGRAM[v] || svgsOf(v).length > 0;
+const canZoom = (v: ViewId) => !DIAGRAM[v] || svgsOf(v).length > 0 || rvsOf(v).length > 0;
 
 let zoomRaf = 0;
 /** The boxes drawn round an element are for the size it had; a ghost still there is drawn again for the new one. */
@@ -723,7 +755,7 @@ function renderRail(): void {
     S.preview ? T('Previewing', '預覽中') : T('Versions', '版本紀錄'),
   )}</span><span class="muted">▾</span></button>${UI.verOpen ? verMenu() : ''}</div>`;
   $('#rail').innerHTML =
-    VIEWS.map(
+    VIEWS.filter(v => shownView(v.id)).map(
       v =>
         `<button class="vbtn${v.id === UI.view ? ' active' : ''}" data-view="${v.id}" title="${esc(viewName(v.id))} (${v.key})">${ICONS[v.id]}${
           issueViews.has(v.id) ? `<span class="ib" title="${esc(T('Inconsistent', '有不一致'))}"></span>` : ''
@@ -1935,7 +1967,7 @@ function wire(): void {
     }
     if (exportOpen()) return;
     const v = VIEWS.find(x => x.key === k);
-    if (v) return switchView(v.id);
+    if (v && shownView(v.id)) return switchView(v.id);
     if (k === 'c' || k === 'C') {
       setCommenting(!UI.commenting);
       e.preventDefault();

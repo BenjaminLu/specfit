@@ -5,7 +5,7 @@
 // Made in the browser, because only a browser can draw them; it is copied, never sent, so no
 // login or token is involved.
 
-import { isBlock, type ApiBlock, type Block, type DesignDoc, type ErdBlock, type JsonSchema } from '../src/model.ts';
+import { isBlock, type ApiBlock, type Block, type DesignDoc, type ErdBlock, type JsonSchema, type RedisBlock } from '../src/model.ts';
 import { sampleJson } from '../src/sample.ts';
 import { exportSource, FOOTER } from '../src/source-macro.ts';
 import { getLang, T } from './i18n.ts';
@@ -185,6 +185,26 @@ function erHTML(b: ErdBlock): string {
     .join('');
 }
 
+/** Each Redis key as a table of its fields, with who writes and reads it under it. */
+function redisHTML(b: RedisBlock): string {
+  const code = (s: string) => `<code>${esc(s)}</code>`;
+  const uses = (es: RedisBlock['keys'][number]['writes']) => es.map(e => `${esc(e.by)} ${code(e.cmd)}${e.field ? ` → ${code(e.field)}` : ''}`).join('<br>');
+  return b.keys
+    .map(k => {
+      const rows = k.fields.map(f => [code(f.name), f.type ? code(f.type) : '', esc(f.meaning), f.example ? code(f.example) : '']);
+      const meta = [
+        [T('Type', '型別'), code(k.type.toUpperCase())],
+        ['TTL', esc(k.ttl || T('none', '無'))],
+        ...(k.source ? [[T('Source', '來源'), code(k.source)]] : []),
+        ...(k.invalidate ? [[T('Invalidated', '失效'), esc(k.invalidate)]] : []),
+        ...(k.writes.length ? [[T('Written by', '寫入'), uses(k.writes)]] : []),
+        ...(k.reads.length ? [[T('Read by', '讀取'), uses(k.reads)]] : []),
+      ];
+      return `<h4>${code(k.key)}</h4>${table([T('Field', '欄位'), T('Type', '型別'), T('Meaning', '意思'), T('Example', '範例')], rows)}<ul>${meta.map(([a, v]) => `<li><strong>${esc(a!)}</strong>: ${v}</li>`).join('')}</ul>`;
+    })
+    .join('');
+}
+
 /** The page's own markup for text, as plain elements any editor takes: real lists, bordered tables, no classes. */
 function plain(root: HTMLElement): void {
   for (const ul of root.querySelectorAll('ul')) {
@@ -261,6 +281,7 @@ export async function confluencePage(d: DocView): Promise<ConfluencePage> {
       add(`<h3>${esc(name)}</h3>`);
       if (n.error) add(`<pre><code>${esc(n.raw)}</code></pre>`);
       else if (n.kind === 'openapi') add(apiHTML(n, d.doc));
+      else if (n.kind === 'redis') add(redisHTML(n));
       else {
         await picture(`${name} · ${n.id}`, await shoot(draw(n)));
         if (n.kind === 'erd') add(erHTML(n));

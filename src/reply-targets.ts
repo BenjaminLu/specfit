@@ -8,7 +8,7 @@
 export const MAX_TARGET = 256;
 
 /** Where a target may start: its kind, after no ASCII word character. */
-export const TARGET_START = /(?<![A-Za-z0-9_-])(?:prose|flow|sequence|erd|openapi|scenario):/g;
+export const TARGET_START = /(?<![A-Za-z0-9_-])(?:prose|flow|sequence|erd|openapi|redis|scenario):/g;
 
 /**
  * Whether an id can end at `i`: the text ends, or goes on with neither an ASCII word character nor

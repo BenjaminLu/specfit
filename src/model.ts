@@ -2,7 +2,7 @@
 // serializeDoc(parseDoc(md)) === md; `nodes`, `comments` and `questions` are views
 // onto the same objects.
 
-export type Kind = 'prose' | 'flow' | 'sequence' | 'erd' | 'openapi';
+export type Kind = 'prose' | 'flow' | 'sequence' | 'erd' | 'openapi' | 'redis';
 
 export interface DesignDoc {
   title: string;
@@ -190,7 +190,50 @@ export interface ApiBlock extends BlockBase {
   signature?: ApiSignature;
 }
 
-export type Block = FlowBlock | SeqBlock | ErdBlock | ApiBlock;
+/** Who touches a key besides an API operation: a scheduled job or another service. */
+export interface RedisActor {
+  name: string;
+  kind: 'job' | 'service';
+  note?: string;
+}
+
+/** A hash field, a zset's `member` / `score`, a stream entry field, or a string's `value`. */
+export interface RedisField {
+  name: string;
+  type: string;
+  meaning: string;
+  example: string;
+}
+
+/** A write or a read: who (an operationId or an actor's name), the command, and the field it touches ('' for the whole key). */
+export interface RedisEdge {
+  by: string;
+  cmd: string;
+  field: string;
+}
+
+export const REDIS_TYPES = ['string', 'hash', 'list', 'set', 'zset', 'stream'] as const;
+
+export interface RedisKey {
+  /** The key pattern, `class:{class_id}:seats`; it is the element id. */
+  key: string;
+  type: (typeof REDIS_TYPES)[number];
+  ttl: string;
+  fields: RedisField[];
+  /** An ER `table.column` (or `table`) the data comes from. */
+  source?: string;
+  invalidate?: string;
+  writes: RedisEdge[];
+  reads: RedisEdge[];
+}
+
+export interface RedisBlock extends BlockBase {
+  kind: 'redis';
+  actors: RedisActor[];
+  keys: RedisKey[];
+}
+
+export type Block = FlowBlock | SeqBlock | ErdBlock | ApiBlock | RedisBlock;
 
 export type CommentStatus = 'open' | 'applying' | 'applied';
 
@@ -219,6 +262,10 @@ export interface ElementRef {
   elementId: string;
   label: string;
 }
+
+/** Every element of a block: each key, then each of its fields as `key.field`. */
+export const redisElements = (keys: RedisKey[]): [string, string][] =>
+  keys.flatMap((k): [string, string][] => [[k.key, `${k.key} ${k.type.toUpperCase()}`], ...k.fields.map((f): [string, string] => [`${k.key}.${f.name}`, `${k.key} · ${f.name}${f.type ? ` ${f.type}` : ''}`])]);
 
 export const isBlock = (n: DocNode): n is Block => 'kind' in n;
 

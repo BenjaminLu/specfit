@@ -1285,3 +1285,60 @@ button.rf-tag{cursor:pointer}
 .perm.done{opacity:.75;padding:6px 12px}
 .perm.done .ph{font-weight:500;white-space:nowrap;min-width:0}
 .perm.done .ph i{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+/* ---------- Redis: writers → keys → readers, laid out by ELK (ui/views/redis.ts) ---------- */
+.rdoc.api-doc{max-width:none}
+.rvscroll{overflow-x:auto;overflow-y:hidden;max-width:100%;overscroll-behavior-x:contain}
+.rvwrap{position:relative;margin:4px 0 24px}
+.rv{position:relative;transform-origin:0 0}
+.rv:not(.laid) .nd{visibility:hidden}
+.rv .nd{position:absolute;z-index:1;transition:opacity .15s}
+.op2{border:1px solid var(--line);border-left-width:4px !important;border-radius:9px;background:var(--surface);box-shadow:var(--edge);padding:6px 10px;font:500 11.5px var(--mono);white-space:nowrap}
+.op2 small{display:block;font:11px var(--mono);color:var(--muted);margin-top:1px}
+.op2.job{border-style:dashed}
+.op2.svc{background:var(--surface-2)}
+.op2.bad{border:1.5px dashed var(--red);background:var(--red-bg);color:var(--red)}
+.k2{border:1px solid var(--line-strong);border-radius:11px;background:var(--surface);box-shadow:var(--edge);overflow:hidden;width:340px;cursor:pointer}
+.k2.iss,.k2.st-bad{border-color:var(--red)}
+.k2.st-new{border-color:var(--green);box-shadow:0 0 0 2px var(--green-bg)}
+.k2.st-mod{border-color:var(--amber);box-shadow:0 0 0 2px var(--amber-bg)}
+.k2h{display:flex;align-items:baseline;gap:8px;padding:8px 11px;background:var(--surface-2);border-bottom:1px solid var(--line);height:34px;box-sizing:border-box}
+.k2h code{font:600 12.5px var(--mono);flex:1;white-space:nowrap}
+.k2h .ty{font:600 9.5px var(--mono);letter-spacing:.06em;border:1px solid var(--line-strong);border-radius:4px;padding:1px 5px;background:var(--surface)}
+.k2h .ttl{font:10.5px var(--mono);color:var(--muted);white-space:nowrap}
+.k2r{display:grid;grid-template-columns:78px 40px minmax(0,1fr) 84px;gap:0 8px;padding:0 11px;height:28px;align-items:center;border-top:1px solid var(--line);font-size:12px}
+.k2r b{font:600 11.5px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k2r i{font:normal 10.5px var(--mono);color:var(--muted)}
+.k2r span{color:var(--fg-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k2r em{font:normal 11px var(--mono);color:var(--muted);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k2r.st-new{background:var(--green-bg)}
+.k2r.st-mod{background:var(--amber-bg)}
+.k2r.lit,.k2r.pinsrc,.k2r.rel{box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--accent-bg)}
+.k2.lit,.k2.pinsrc,.k2.rel{box-shadow:0 0 0 1.5px var(--accent)}
+.k2s{padding:0 11px;height:26px;line-height:26px;border-top:1px dashed var(--line);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k2s code{font:10.5px var(--mono);color:var(--fg-2)}
+.rv .k2w{display:none}
+.k2w{padding:4px 11px 6px;font-size:11.5px;color:var(--red);border-top:1px dashed var(--line)}
+.rv>svg{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.rv path{fill:none;stroke-width:1.8;transition:opacity .15s}
+.rv path.r{stroke-dasharray:5 4}
+.rv path.hd{stroke-dasharray:none}
+.rv .lb,.rs-e .lb{font:600 10.5px/17px var(--mono);color:#fff;border-radius:5px;padding:0 6px;white-space:nowrap}
+.rv .lb{position:absolute;z-index:2;transition:opacity .15s;transform:translate(-50%,-50%)}
+.rv.focus .dim{opacity:.12}
+.rlegend{display:flex;gap:18px;font-size:11.5px;color:var(--muted);margin:0 0 6px;align-items:center;flex-wrap:wrap}
+.rlegend svg{vertical-align:middle;margin-right:5px}
+/* narrow: each key with its writers above and its readers below */
+.rstack{display:flex;flex-direction:column;gap:22px;margin:10px 0 18px}
+.rs-key{display:flex;flex-direction:column;gap:6px}
+.rs-key .k2{width:auto}
+.rs-key .k2r{grid-template-columns:minmax(60px,auto) 36px minmax(0,1fr)}
+.rs-key .k2r em{display:none}
+.rs-side{display:flex;flex-direction:column;gap:6px;padding-left:14px;border-left:2px solid var(--line)}
+.rs-e{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rs-e .op2{border-left-color:var(--c)}
+.rs-e .lb{background:var(--c)}
+.rs-e .rs-l{display:flex;align-items:center;gap:6px;font:11px var(--mono);color:var(--muted)}
+.rs-e .rs-l:before{content:"↓";color:var(--c);font-weight:700}
+.rs-e.r .rs-l:before{content:"↑"}
+.rs-key .k2h code{min-width:0;overflow:hidden;text-overflow:ellipsis}

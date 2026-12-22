@@ -32,9 +32,9 @@ export { nonceFor };
 
 export const CHAT_DIR = '.chat';
 /** The page's views, as its URL hash names them. */
-export const CHAT_VIEWS = ['prose', 'flow', 'sequence', 'er', 'api'] as const;
+export const CHAT_VIEWS = ['prose', 'flow', 'sequence', 'er', 'api', 'redis'] as const;
 export type ChatView = (typeof CHAT_VIEWS)[number];
-const VIEW_NAME: Record<ChatView, string> = { prose: 'Prose (the text of the doc)', flow: 'Flow', sequence: 'Sequence', er: 'ER', api: 'API' };
+const VIEW_NAME: Record<ChatView, string> = { prose: 'Prose (the text of the doc)', flow: 'Flow', sequence: 'Sequence', er: 'ER', api: 'API', redis: 'Redis' };
 
 /** How many earlier turns (a message and its reply) go into each prompt. */
 export const TURNS = 6;

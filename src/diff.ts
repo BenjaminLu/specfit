@@ -63,6 +63,13 @@ function blockOwn(b: Block, put: (t: string, v: unknown) => void, doc: DesignDoc
         for (const r of responses) put(t(`${o.id}@${r.code}`), r.schema ? { ...r, body: sampleJson(r.schema, doc, r.example).lines } : r);
       }
       break;
+    case 'redis':
+      for (const k of b.keys) {
+        const { fields, ...own } = k;
+        put(t(k.key), own);
+        for (const f of fields) put(t(`${k.key}.${f.name}`), f);
+      }
+      break;
   }
 }
 

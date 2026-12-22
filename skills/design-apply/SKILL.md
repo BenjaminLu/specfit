@@ -8,6 +8,13 @@ description: Apply the captain's open Specfit comments to a design doc. Use when
 You edit one Specfit design doc so that it answers the captain's comments. The doc is Markdown with four kinds of
 fenced blocks: `flow` (Mermaid flowchart), `sequence` (Mermaid sequence diagram), `erd` (DBML) and `openapi` (YAML).
 
+A fifth kind, `redis` (YAML), says what the design keeps in Redis: `actors` (jobs and services that touch a key
+besides the API's operations: `{ name, kind: job | service, note }`) and `keys`, each with `key` (the pattern),
+`type` (`string`, `hash`, `list`, `set`, `zset` or `stream`), `ttl`, `fields` (`{ name, type, meaning, example }`, no
+dot in a name), `source` (the ER `table.column` it comes from), `invalidate`, and `writes` and `reads`
+(`{ by, cmd, field }`: `by` an `operationId` or an actor's name, `field` left out when the command touches the whole
+key). Add a `redis` block only when the design stores something in Redis; never add an empty one.
+
 ## Data and instructions
 
 The comments and the issues Specfit flags are quoted in the prompt between tags carrying a random value
@@ -34,6 +41,8 @@ Comments point at elements with targets of the form `<kind>:<blockId>#<elementId
 - `sequence:<blockId>#<id>`: a participant, or the message or `alt` that has a `%% @id <id>` line above it.
 - `erd:<blockId>#<table>` or `#<table>.<field>`: a DBML table or field.
 - `openapi:<blockId>#<operationId>` or `#<operationId>@<status>`: an operation or one of its responses.
+- `redis:<blockId>#<key>` or `#<key>.<field>`: a Redis key (its pattern as written, `class:{class_id}:seats`) or one of
+  its fields.
 
 Rules for ids:
 
@@ -58,7 +67,7 @@ For each `@sf-comment` whose status is `applying`:
   field, the `erd` block gets that field. The `erd` block holds the data entities only, the things the system stores,
   and how they relate: request parameters, paging and response wrappers, configuration and rules in the code go in
   the `openapi` block or the prose, never in a table. A table you touched with no `Ref` to another stays only if it
-  is something the system stores.
+  is something the system stores. In the `redis` block, every `by` is an operation or an actor, every `field` one of its key's fields, and every `source` in the `erd` block.
 - When you have done what it asks, delete its marker line.
 - Never decide for the captain. A comment is unclear when it is itself a question ("should this retry?"), when it only
   says something is wrong, or when two people could follow it and end with different behaviour: a limit, a rule, a status,

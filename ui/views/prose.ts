@@ -26,6 +26,8 @@ function summary(b: Block): string {
       return T(`${b.tables.length} tables`, `${b.tables.length} 張表`);
     case 'openapi':
       return T(`${b.ops.length} operations`, `${b.ops.length} 個 operation`);
+    case 'redis':
+      return T(`${b.keys.length} keys`, `${b.keys.length} 個 key`);
   }
 }
 

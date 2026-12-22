@@ -334,7 +334,7 @@ export type Skill = 'design-apply' | 'design-chat' | 'design-chat-session' | 'de
 const skillBody = (skill: Skill) => readFileSync(join(import.meta.dir, '..', 'skills', skill, 'SKILL.md'), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '').trim();
 
 /** design-import's sections that say how the blocks, the "To confirm" comments and the marks are written. */
-const IMPORT_FORMATS = ['The four blocks', 'Where you cannot tell: "To confirm"', 'Existing code'];
+const IMPORT_FORMATS = ['The blocks', 'Where you cannot tell: "To confirm"', 'Existing code'];
 
 /**
  * A skill's text for the prompt. The agent sees only this text, never the skills folder, so design-generate gets
@@ -1234,7 +1234,7 @@ function validate(work: DesignDoc, end: DesignDoc, round: Comment[]): { problems
 }
 
 /** Ids the agent removed or renamed (edge and relation ids aside: they follow their endpoints), unless `deletable` covers them. */
-function idProblems(work: DesignDoc, end: DesignDoc, deletable: string[]): string[] {
+export function idProblems(work: DesignDoc, end: DesignDoc, deletable: string[]): string[] {
   const problems: string[] = [];
   // Edge and relation ids are derived from their endpoints, so rewiring changes them.
   const after = targetsOf(end);
@@ -1256,6 +1256,12 @@ function idProblems(work: DesignDoc, end: DesignDoc, deletable: string[]): strin
     if (el.startsWith('e:') || el.startsWith('rel:')) continue;
     if (deletable.some(d => t === d || t.startsWith(`${d}.`) || t.startsWith(`${d}@`))) continue;
     problems.push(`${t} was removed or renamed`);
+  }
+  // A Redis block says what the design keeps in Redis: one with no keys says nothing.
+  for (const b of end.nodes.filter(isBlock)) {
+    if (b.kind !== 'redis' || b.error || b.keys.length) continue;
+    if (work.nodes.some(w => isBlock(w) && w.kind === 'redis' && w.id === b.id && !w.error && !w.keys.length)) continue;
+    problems.push(`redis:${b.id} has no keys; write a redis block only when the design stores something in Redis`);
   }
   return problems;
 }

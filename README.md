@@ -37,7 +37,7 @@ specfit
 
 ## Why Specfit
 
-- **One file.** A design is `~/Specfit/<name>/design.md`: prose plus Mermaid, DBML and OpenAPI blocks. Outside your repos, unless you want it in one (`--here`).
+- **One file.** A design is `~/Specfit/<name>/design.md`: prose plus Mermaid, DBML and OpenAPI blocks, and a Redis block when it keeps data in Redis. Outside your repos, unless you want it in one (`--here`).
 - **Discussion that ends.** Questions come one at a time and stop. What you decide becomes comments, and the trade-offs stay in an appendix.
 - **From a PRD to your part.** Import a PRD, pick the part that is yours, and get a design for that part only. Related files go in with it.
 - **Follow what it is written from.** PRD and Design pages on Confluence: when one changes, Review changes turns the difference into points to decide.
@@ -55,3 +55,8 @@ specfit
 ## License
 
 [MIT](LICENSE)
+
+Third-party code bundled in `ui/vendor/`, used unmodified:
+
+- [Mermaid](https://github.com/mermaid-js/mermaid) 11.17.2, MIT ([`ui/vendor/mermaid/LICENSE`](ui/vendor/mermaid/LICENSE)).
+- [elkjs](https://github.com/kieler/elkjs) 0.12.2, EPL-2.0 ([`ui/vendor/elkjs/LICENSE.md`](ui/vendor/elkjs/LICENSE.md)), which lays out the Redis view.
