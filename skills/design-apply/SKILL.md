@@ -55,7 +55,10 @@ For each `@sf-comment` whose status is `applying`:
 
 - Change only its targets, and the prose that describes them. Keep the other views consistent with your change: when a
   sequence message starts calling a new API, the `openapi` block gets that operation; when an operation writes a new
-  field, the `erd` block gets that field.
+  field, the `erd` block gets that field. The `erd` block holds the data entities only, the things the system stores,
+  and how they relate: request parameters, paging and response wrappers, configuration and rules in the code go in
+  the `openapi` block or the prose, never in a table. A table you touched with no `Ref` to another stays only if it
+  is something the system stores.
 - When you have done what it asks, delete its marker line.
 - Never decide for the captain. A comment is unclear when it is itself a question ("should this retry?"), when it only
   says something is wrong, or when two people could follow it and end with different behaviour: a limit, a rule, a status,

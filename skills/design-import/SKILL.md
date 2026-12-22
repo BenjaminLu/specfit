@@ -45,8 +45,14 @@ Add one block of each kind, each with a short id that is unique in the file, mad
 - ```` ```openapi id=<id> ````: OpenAPI 3.1 YAML with `info`, and `paths` whose every operation has an `operationId`, a
   `summary` and its `responses`. Requests and responses describe their JSON bodies with a schema.
 
-Keep the views consistent: every `%% @api` matches an operation in the `openapi` block, and every field an operation
-reads or writes is in the `erd` block.
+Keep the views consistent: every `%% @api` matches an operation in the `openapi` block, and every stored field an
+operation reads or writes is in the `erd` block.
+
+What the `erd` block holds: the data entities only, the things the system stores, and how they relate. Request
+parameters, paging and response wrappers, configuration files and rules in the code are not entities: request and
+response shapes go in the `openapi` block, configuration and rules in the prose. When the block is written, look at
+every table with no `Ref` to another: keep it only if it is something the system stores; otherwise move it to the
+`openapi` block or the prose.
 
 ## Where you cannot tell: "To confirm"
 

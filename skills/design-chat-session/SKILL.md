@@ -63,6 +63,10 @@ The views and the prose describe one system. A change is done when all of them s
 - A sequence message or flow step that calls an API has a `%% @api METHOD /path` line, and the `openapi` block has that
   operation.
 - An operation that reads or writes a table names it in `x-table`, and the `erd` block has that table and its fields.
+- The `erd` block holds the data entities only, the things the system stores, and how they relate. Request
+  parameters, paging and response wrappers, configuration files and rules in the code are not entities: request and
+  response shapes go in the `openapi` block, configuration and rules in the prose. Before you end the turn, look at
+  every table with no `Ref` to another: keep it only if it is something the system stores; otherwise move it out.
 - The prose says what the diagrams show. When behaviour changes, so does the paragraph that describes it.
 - What you delete or rename in one view goes or changes in the others, and in the prose.
 

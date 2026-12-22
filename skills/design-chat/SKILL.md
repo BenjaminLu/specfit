@@ -43,6 +43,12 @@ Change only:
   the `openapi` block gets that operation; when an operation writes a new field, the `erd` block gets that field;
 - the prose that describes them.
 
+What the `erd` block holds: the data entities only, the things the system stores, and how they relate. Request
+parameters, paging and response wrappers, configuration files and rules in the code are not entities: request and
+response shapes go in the `openapi` block, configuration and rules in the prose. When the block is written, look at
+every table with no `Ref` to another: keep it only if it is something the system stores; otherwise move it to the
+`openapi` block or the prose.
+
 Leave every `@sf-comment` and `@sf-question` marker exactly as it is, and add none: questions go in your reply.
 
 ## Elements and their ids
