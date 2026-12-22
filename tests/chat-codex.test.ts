@@ -3,12 +3,14 @@ import { confined, defaultConfig } from '../src/agent.ts';
 import { CODEX_CHAT_ARGS, chatConfig } from '../src/chat.ts';
 
 describe('chatConfig', () => {
-  test('Codex chat gets approve-for-me, network access and live web search, and stays in its workspace-write sandbox', () => {
+  test('Codex chat gets approve-for-me, network access and live web search in its workspace-write sandbox, and is then not taken as confined', () => {
     const cfg = chatConfig(defaultConfig('codex'));
     expect(cfg.agent.extraArgs).toEqual(CODEX_CHAT_ARGS);
     expect(cfg.agent.extraArgs).toEqual(['--approve-for-me', '-c', 'sandbox_workspace_write.network_access=true', '-c', 'web_search="live"']);
     expect(cfg.agent.command).toEqual(defaultConfig('codex').agent.command);
-    expect(confined(cfg)).toBe(true);
+    // An automated reviewer may let a command run outside the sandbox: a change outside the design fails the round.
+    expect(confined(cfg)).toBe(false);
+    expect(confined(defaultConfig('codex'))).toBe(true);
   });
 
   test('Claude runs as configured', () => {

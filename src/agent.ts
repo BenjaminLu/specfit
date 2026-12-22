@@ -237,9 +237,9 @@ export function loadConfig(designDir: string): AgentConfig {
       throw new Error(`${where}: agent.models must be a list of {id, label, note} strings`);
     }
     if (j.lang !== undefined && !['zh-TW', 'zh-CN', 'en'].includes(j.lang)) throw new Error(`${where}: lang must be zh-TW, zh-CN or en`);
-    for (const [field, args] of [['extraArgs', a.extraArgs], ['modelFlag', a.modelFlag]] as const) {
+    for (const [field, args] of [['command', a.command], ['extraArgs', a.extraArgs], ['modelFlag', a.modelFlag]] as const) {
       const why = args && unsafeArg(args);
-      if (why) throw new Error(`${where}: agent.${field} ${why}; change agent.command itself if you mean it`);
+      if (why) throw new Error(`${where}: agent.${field} ${why}`);
     }
     // "model": null means no model flag at all: the CLI's own default.
     if ((a as { model?: unknown }).model === null) a.model = undefined;
@@ -292,9 +292,18 @@ export function confined(cfg: AgentConfig): boolean {
   const cli = cliName(cfg.agent.command);
   if (cli === 'claude') return !unrestricted(cfg);
   if (cli !== 'codex') return false;
-  const sandbox = flagValues(all, ['--sandbox', '-s']);
+  // An automated reviewer may let a command run outside the sandbox; a profile or a config value may change it;
+  // another writable folder, or hooks that run untrusted, reach past it.
+  if (all.some(w => CODEX_ESCAPES.includes(w.split('=')[0]!))) return false;
+  const settings = flagValues(all, ['-c', '--config']);
+  if (settings.some(kv => /^sandbox_permissions\b/.test(kv))) return false;
+  const mode = settings.filter(kv => /^sandbox_mode\s*=/.test(kv)).map(kv => kv.replace(/^sandbox_mode\s*=\s*/, '').replace(/^["']|["']$/g, ''));
+  const sandbox = [...flagValues(all, ['--sandbox', '-s']), ...mode];
   return sandbox.length > 0 && sandbox.every(v => v === 'workspace-write' || v === 'read-only');
 }
+
+/** Codex flags after which its sandbox no longer bounds what a round can change. */
+const CODEX_ESCAPES = ['--approve-for-me', '-p', '--profile', '--add-dir', '--dangerously-bypass-hook-trust'];
 
 /** `--flag value…` or `--flag=value`: the values a flag takes, up to the next flag. */
 function flagValues(args: string[], names: string[]): string[] {
@@ -316,6 +325,7 @@ function unsafeArg(args: string[]): string | null {
   if (flagValues(args, ['--permission-mode']).some(v => /bypassPermissions/i.test(v))) return 'sets --permission-mode bypassPermissions, which bypasses the agent\'s permission checks';
   if (flagValues(args, ['--allowedTools', '--allowed-tools', '--tools']).some(v => /\bbash\b/i.test(v))) return 'names Bash in its tools, which gives the agent a shell';
   if (flagValues(args, ['--sandbox', '-s']).some(v => /danger-full-access/i.test(v))) return 'sets --sandbox danger-full-access, which lifts the sandbox';
+  if (flagValues(args, ['-c', '--config']).some(v => /^sandbox_mode\s*=.*danger-full-access/i.test(v))) return 'sets sandbox_mode to danger-full-access, which lifts the sandbox';
   return null;
 }
 

@@ -725,6 +725,24 @@ describe('applyRound', () => {
     expect(confined(c([process.execPath, fake]))).toBe(false);
   });
 
+  test('confined(): what lets Codex reach past its sandbox is not confined', () => {
+    const c = (extraArgs: string[]): AgentConfig => ({ agent: { ...defaultConfig('codex').agent, extraArgs }, lang: 'en' });
+    // An automated reviewer may let a command run outside workspace-write.
+    expect(confined(c(['--approve-for-me']))).toBe(false);
+    expect(confined(c(['-c', 'sandbox_mode=danger-full-access']))).toBe(false);
+    expect(confined(c(['-c', 'sandbox_mode="danger-full-access"']))).toBe(false);
+    expect(confined(c(['-c', 'sandbox_permissions=["disk-full-read-access"]']))).toBe(false);
+    expect(confined(c(['-p', 'work']))).toBe(false);
+    expect(confined(c(['--profile=work']))).toBe(false);
+    expect(confined(c(['--add-dir', '/tmp', '-m', 'x']))).toBe(false);
+    expect(confined(c(['--dangerously-bypass-hook-trust']))).toBe(false);
+    expect(confined(c(['-c', 'sandbox_mode=read-only']))).toBe(true);
+    expect(confined(c(['-c', 'sandbox_mode="workspace-write"']))).toBe(true);
+    expect(confined(c(['-c', 'web_search="live"']))).toBe(true);
+    // Claude's -p is its print flag, not a profile.
+    expect(confined(defaultConfig('claude'))).toBe(true);
+  });
+
   test('no open comments → ok, nothing run, version unchanged', async () => {
     const s = new DesignStore(dir);
     const v = s.read().version;
@@ -808,9 +826,13 @@ describe('defaultConfig', () => {
       ['--tools=Read,Edit,Bash', '--model', 'opus'],
       ['--dangerously-bypass-approvals-and-sandbox'],
       ['--sandbox', 'danger-full-access'],
+      ['-c', 'sandbox_mode=danger-full-access'],
     ]) {
       expect(cfg({ extraArgs })).toThrow(/agent\.extraArgs .* (bypasses|gives the agent a shell|lifts the sandbox)/);
     }
+    // In the command itself too.
+    expect(cfg({ command: ['claude', '-p', '--dangerously-skip-permissions'] })).toThrow(/agent\.command has --dangerously-skip-permissions/);
+    expect(cfg({ command: ['codex', 'exec', '--sandbox', 'danger-full-access'] })).toThrow(/agent\.command .*lifts the sandbox/);
     expect(cfg({ extraArgs: ['--add-dir', '/tmp'] })).toThrow('--add-dir takes several values and would swallow the prompt');
     expect(cfg({ command: ['claude', '-p', '--tools', 'Read,Edit'] })).toThrow('--tools takes several values');
     expect(cfg({ extraArgs: ['--add-dir', '/tmp', '--model', 'opus'] })().agent.extraArgs).toEqual(['--add-dir', '/tmp', '--model', 'opus']);
