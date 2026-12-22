@@ -208,11 +208,11 @@ export function criteria(doc: DesignDoc, lang: Lang = 'zh-TW'): Criterion[] {
   for (const b of okBlocks(doc)) {
     if (b.kind !== 'redis') continue;
     for (const k of b.keys) {
-      const uses = (es: { by: string; cmd: string; field: string }[]) => list(es.map(e => `${e.by} ${code(e.cmd)}${e.field ? ` → ${code(e.field)}` : ''}`));
-      let text = Tf('Redis key {k} is a {t} with TTL {ttl}', 'Redis key {k} 是 {t}，TTL {ttl}', { k: code(k.key), t: k.type, ttl: k.ttl || T('none', '無') });
+      const uses = (es: { by: string; cmd: string; field: string }[]) => list(es.map(e => `${code(e.by)} ${code(e.cmd)}${e.field ? ` → ${code(e.field)}` : ''}`));
+      let text = Tf('Redis key {k} is a {t} with TTL {ttl}', 'Redis key {k} 是 {t}，TTL {ttl}', { k: code(k.key), t: k.type, ttl: k.ttl ? code(k.ttl) : T('none', '無') });
       if (k.writes.length) text += Tf('; written by {w}', '；由 {w} 寫入', { w: uses(k.writes) });
       if (k.reads.length) text += Tf('; read by {r}', '；由 {r} 讀取', { r: uses(k.reads) });
-      if (k.invalidate) text += Tf('; invalidated: {i}', '；失效：{i}', { i: k.invalidate });
+      if (k.invalidate) text += Tf('; invalidated: {i}', '；失效：{i}', { i: code(k.invalidate) });
       C.push({ text, targets: [targetOf('redis', b.id, k.key), ...k.fields.map(f => targetOf('redis', b.id, `${k.key}.${f.name}`))], group: 'data' });
     }
   }

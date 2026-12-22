@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkDoc, relatedOf } from '../src/check.ts';
+import { criteria } from '../src/export/handoff.ts';
 import { diffDocs } from '../src/diff.ts';
 import { targetsOf } from '../src/ids.ts';
 import { isBlock, type RedisBlock } from '../src/model.ts';
@@ -132,4 +133,12 @@ test('an agent that adds an empty redis block is refused; one that fills it is n
   const work = parseDoc('# T\n\nText.\n');
   expect(idProblems(work, parseDoc(doc('keys: []\n')), [])).toEqual([expect.stringMatching(/redis:cache has no keys/)]);
   expect(idProblems(work, parseDoc(doc('keys:\n  - { key: a, type: string }\n')), [])).toEqual([]);
+});
+
+test("the handoff's Redis criterion quotes the TTL, the writers and readers, and the invalidation as code", () => {
+  const md = doc('keys:\n  - key: k\n    type: string\n    ttl: <b>60s</b>\n    invalidate: "*on* [x](y)"\n    writes:\n      - by: "**job**"\n        cmd: SET\n');
+  const c = criteria(parseDoc(md), 'en').find(x => x.text.startsWith('Redis key'))!;
+  expect(c.text).toContain('TTL `<b>60s</b>`');
+  expect(c.text).toContain('written by `**job**` `SET`');
+  expect(c.text).toContain('invalidated: `*on* [x](y)`');
 });
