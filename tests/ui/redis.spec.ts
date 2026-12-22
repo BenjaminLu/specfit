@@ -102,6 +102,72 @@ test.describe('with a Redis block', () => {
     await expect(page.locator('.pane.show .cdot')).toHaveCount(1);
   });
 
+  test('opened on another view, the Redis view is laid out when it is shown: the boxes have their real size', async ({ page, app }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, app, 'api');
+    await expect(page.locator('.rv.laid')).toHaveCount(0);
+    await page.locator('.vbtn[data-view="redis"]').click();
+    await expect(page.locator('.pane.show .rv.laid')).toBeVisible();
+    const boxes = await page.locator('.pane.show .k2').evaluateAll(es => es.map(e => (e as HTMLElement).offsetWidth));
+    expect(boxes).toHaveLength(4);
+    for (const w of boxes) expect(w).toBeGreaterThan(100);
+    const writer = (await page.locator('.rv .op2[data-id="w:postBookings"]').boundingBox())!;
+    const key = (await el(page, SEATS).boundingBox())!;
+    expect(writer.x + writer.width).toBeLessThan(key.x);
+    expect(app.errors).toEqual([]);
+  });
+
+  test("a comment's dot follows its row when the diagram's own box scrolls sideways", async ({ page, app }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, app, 'redis');
+    await expect(page.locator('.rv.laid')).toBeVisible();
+    await page.keyboard.press('c');
+    await el(page, `${SEATS}.left`).click();
+    await page.locator('#popText').fill('x');
+    await page.locator('#popText').press('Enter');
+    await expect(page.locator('.pane.show .cdot')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('+');
+    const gap = () =>
+      page.evaluate(sel => document.querySelector('.pane.show .cdot')!.getBoundingClientRect().x - document.querySelector(`[data-eid="${sel}"]`)!.getBoundingClientRect().x, `${SEATS}.left`);
+    await expect.poll(() => page.locator('.rvscroll').evaluate(e => e.scrollWidth > e.clientWidth + 300)).toBe(true);
+    // Scrolled to the far end the row is in view, its dot not held at the pane's edge; then back a little.
+    await page.locator('.rvscroll').evaluate(e => (e.scrollLeft = e.scrollWidth));
+    const x = () => page.evaluate(sel => document.querySelector(`[data-eid="${sel}"]`)!.getBoundingClientRect().x, `${SEATS}.left`);
+    const end = await x();
+    const frames = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await frames();
+    const before = await gap();
+    // On the row's right end, as a dot sits.
+    expect(before).toBeGreaterThan(0);
+    await page.locator('.rvscroll').evaluate(e => (e.scrollLeft -= 150));
+    await expect.poll(x).toBeGreaterThan(end + 100);
+    await expect.poll(gap).toBeCloseTo(before, 0);
+  });
+
+  test('without elkjs the keys are stacked, with a note why', async ({ page, app }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route('**/vendor/elk.js', r => r.abort());
+    await open(page, app, 'redis');
+    await expect(page.locator('.pane.show .rnote')).toContainText('elkjs');
+    await expect(page.locator('.pane.show .rs-key')).toHaveCount(4);
+    await expect(el(page, `${SEATS}.left`)).toBeVisible();
+    await expect(page.locator('.pane.show .rv')).toHaveCount(0);
+  });
+
+  test("a long key keeps its type and TTL in view: the name is cut", async ({ page, app }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, app, 'redis');
+    await expect(page.locator('.rv.laid')).toBeVisible();
+    const head = page.locator('.pane.show .k2h').first();
+    await head.locator('code').evaluate(c => (c.textContent = 'a-very-long-key-name:'.repeat(12)));
+    const box = (await head.boundingBox())!;
+    for (const part of ['.ty', '.ttl']) {
+      const b = (await head.locator(part).boundingBox())!;
+      expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 1);
+    }
+  });
+
   test('on a phone each key stands with its writers above and its readers below', async ({ page, app }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, app, 'redis');
@@ -109,11 +175,14 @@ test.describe('with a Redis block', () => {
     await expect(card).toBeVisible();
     const sides = card.locator('.rs-side');
     await expect(sides).toHaveCount(2);
-    const key = (await el(page, SEATS).boundingBox())!;
-    const above = (await sides.nth(0).boundingBox())!;
-    const below = (await sides.nth(1).boundingBox())!;
-    expect(above.y + above.height).toBeLessThanOrEqual(key.y + 1);
-    expect(below.y).toBeGreaterThanOrEqual(key.y + key.height - 1);
+    // Measured in one go: the page may draw again as it settles.
+    const placed = () =>
+      card.evaluate(c => {
+        const key = c.querySelector('.k2')!.getBoundingClientRect();
+        const [above, below] = [...c.querySelectorAll('.rs-side')].map(x => x.getBoundingClientRect());
+        return above!.bottom <= key.top + 1 && below!.top >= key.bottom - 1;
+      });
+    await expect.poll(placed).toBe(true);
     await expect(sides.nth(0)).toContainText('postBookings');
     await expect(sides.nth(1)).toContainText('getClasses');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -126,4 +195,11 @@ test('a design with no Redis block has no Redis view in the rail', async ({ page
   await expect(page.locator('.vbtn[data-view="redis"]')).toHaveCount(0);
   await page.keyboard.press('6');
   await expect(page.locator('.pane[data-view="api"]')).toHaveClass(/show/);
+});
+
+test('#redis on a design with no Redis block opens Document', async ({ page, app }) => {
+  await open(page, app, 'redis');
+  await expect(page.locator('.pane[data-view="prose"]')).toHaveClass(/show/);
+  await expect(page.locator('.vbtn[data-view="redis"]')).toHaveCount(0);
+  expect(new URL(page.url()).hash).not.toBe('#redis');
 });

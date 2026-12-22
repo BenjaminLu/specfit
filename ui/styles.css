@@ -1289,6 +1289,7 @@ button.rf-tag{cursor:pointer}
 /* ---------- Redis: writers → keys → readers, laid out by ELK (ui/views/redis.ts) ---------- */
 .rdoc.api-doc{max-width:none}
 .rvscroll{overflow-x:auto;overflow-y:hidden;max-width:100%;overscroll-behavior-x:contain}
+.rnote{font-size:12.5px;color:var(--muted);margin:4px 0 10px}
 .rvwrap{position:relative;margin:4px 0 24px}
 .rv{position:relative;transform-origin:0 0}
 .rv:not(.laid) .nd{visibility:hidden}
@@ -1303,9 +1304,9 @@ button.rf-tag{cursor:pointer}
 .k2.st-new{border-color:var(--green);box-shadow:0 0 0 2px var(--green-bg)}
 .k2.st-mod{border-color:var(--amber);box-shadow:0 0 0 2px var(--amber-bg)}
 .k2h{display:flex;align-items:baseline;gap:8px;padding:8px 11px;background:var(--surface-2);border-bottom:1px solid var(--line);height:34px;box-sizing:border-box}
-.k2h code{font:600 12.5px var(--mono);flex:1;white-space:nowrap}
-.k2h .ty{font:600 9.5px var(--mono);letter-spacing:.06em;border:1px solid var(--line-strong);border-radius:4px;padding:1px 5px;background:var(--surface)}
-.k2h .ttl{font:10.5px var(--mono);color:var(--muted);white-space:nowrap}
+.k2h code{font:600 12.5px var(--mono);flex:1;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.k2h .ty{flex-shrink:0;font:600 9.5px var(--mono);letter-spacing:.06em;border:1px solid var(--line-strong);border-radius:4px;padding:1px 5px;background:var(--surface)}
+.k2h .ttl{flex-shrink:0;font:10.5px var(--mono);color:var(--muted);white-space:nowrap}
 .k2r{display:grid;grid-template-columns:78px 40px minmax(0,1fr) 84px;gap:0 8px;padding:0 11px;height:28px;align-items:center;border-top:1px solid var(--line);font-size:12px}
 .k2r b{font:600 11.5px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .k2r i{font:normal 10.5px var(--mono);color:var(--muted)}

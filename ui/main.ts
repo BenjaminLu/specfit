@@ -249,12 +249,11 @@ function renderPane(v: ViewId): void {
   const rc = contextFor(d);
   content.innerHTML = renderView(v, rc);
   if (v === 'api') fillSignatures(rc, content);
-  if (v === 'redis')
-    layoutRedis(rc, content, () => {
-      if (UI.view !== 'redis') return;
-      applyZoom('redis');
-      renderOverlay();
-    });
+  if (v === 'redis') {
+    layRedis();
+    // Comment dots sit over the page: a sideways scroll inside the diagram's own box moves them too.
+    for (const box of $$<HTMLElement>('.rvscroll', content)) box.addEventListener('scroll', () => requestAnimationFrame(renderOverlay), { passive: true });
+  }
   if (v === 'prose') drawDiagrams();
   const paste = v === 'prose' ? content.querySelector<HTMLTextAreaElement>('#importPaste') : null;
   if (paste) {
@@ -262,6 +261,17 @@ function renderPane(v: ViewId): void {
     content.querySelector<HTMLInputElement>('#importAddr')!.value = importAddr;
     showImportNote();
   }
+}
+
+/** Lays out the Redis diagrams not placed yet, when their pane shows: a hidden one has nothing to measure. */
+function layRedis(): void {
+  const d = shown();
+  if (!d || UI.view !== 'redis' || !panes.redis?.classList.contains('show')) return;
+  layoutRedis(contextFor(d), $('.content', panes.redis), () => {
+    if (UI.view !== 'redis') return;
+    applyZoom('redis');
+    renderOverlay();
+  });
 }
 
 /** Redraws everything; `side: false` leaves the side panel alone (a preview of the working copy changes nothing there). */
@@ -463,6 +473,7 @@ function switchView(v: ViewId, fromHash = false): void {
   }
   renderRail();
   hideHover();
+  if (v === 'redis') layRedis();
   applyZoom(v);
   requestAnimationFrame(renderOverlay);
 }
@@ -492,7 +503,13 @@ const svgsOf = (v: ViewId) => $$<SVGSVGElement>('svg.diagram:not(.ghost-svg)', p
 /** The Redis diagrams that are laid out: HTML boxes, scaled as a whole inside a box of their own that scrolls. */
 const rvsOf = (v: ViewId) => $$<HTMLElement>('.rvwrap[data-w]', panes[v]);
 /** The Redis view shows in the rail only when the design has a Redis block. */
-const shownView = (v: ViewId) => v !== 'redis' || UI.view === 'redis' || !!shown()?.doc.nodes.some(n => isBlock(n) && n.kind === 'redis');
+const hasRedis = () => !!shown()?.doc.nodes.some(n => isBlock(n) && n.kind === 'redis');
+const shownView = (v: ViewId) => v !== 'redis' || UI.view === 'redis' || hasRedis();
+/** The view a hash names, but Redis only when the design has a Redis block: otherwise Document. */
+const hashView = (): ViewId | null => {
+  const v = viewFromHash();
+  return v === 'redis' && !hasRedis() ? 'prose' : v;
+};
 /** Document and API scale their text and wrap again; a diagram scales as a whole. */
 const zoomRange = (v: ViewId) => (DIAGRAM[v] ? [0.25, 3] : [0.8, 2]) as [number, number];
 const clampZoom = (v: ViewId, z: number) => Math.max(zoomRange(v)[0], Math.min(zoomRange(v)[1], z));
@@ -1999,8 +2016,8 @@ function wire(): void {
   });
 
   window.addEventListener('hashchange', () => {
-    const v = viewFromHash();
-    if (v && v !== UI.view) switchView(v, true);
+    const v = hashView();
+    if (v && v !== UI.view) switchView(v, v !== viewFromHash() ? false : true);
   });
   // The status pill fits its items whenever its room changes: a resize, the header coming back after
   // Whole window (it was measured while hidden), fonts arriving late. The width it settled at is kept so
@@ -2045,7 +2062,7 @@ async function boot(): Promise<void> {
   renderMax();
   readZoom();
   UI.coachOff = store.get('sf-hint') === 'off';
-  UI.view = viewFromHash() ?? (d.importable || noDesignYet(d.prd) ? 'prose' : UI.view);
+  UI.view = hashView() ?? (d.importable || noDesignYet(d.prd) ? 'prose' : UI.view);
   if (noDesignYet(d.prd)) UI.side = 'discuss';
   wire();
   wireImport();
@@ -2098,7 +2115,8 @@ async function boot(): Promise<void> {
   const imp = d.import ?? reviewRound(d.review);
   if (imp) S.imp = { ...imp };
   await loadChat();
-  switchView(UI.view, true);
+  // A hash that named a view this design does not show is put right.
+  switchView(UI.view, !viewFromHash() || viewFromHash() === UI.view);
   renderAll();
   if (S.round || S.imp) tickRound();
   listen();

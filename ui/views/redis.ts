@@ -155,8 +155,9 @@ const loadElk = () =>
     document.head.append(s);
   }));
 
-/** Layouts by their input: a redraw of the same block with the same sizes is placed at once. */
+/** Layouts by their input: a redraw of the same block with the same sizes is placed at once. The last few only. */
 const laid = new Map<string, ElkResult>();
+const MAX_LAID = 20;
 
 const LAYOUT = {
   'elk.algorithm': 'layered',
@@ -180,14 +181,18 @@ const labelWidth = (s: string) => {
   return Math.ceil(ctx.measureText(s).width) + 10;
 };
 
-/** Places every Redis diagram under `root` that is not placed yet; `done` is called after each one. */
+/**
+ * Places every Redis diagram under `root` that is not placed yet; `done` is called after each one. A diagram
+ * that is not shown (its pane hidden) has no sizes to measure: it is left for when it is, and called again then.
+ */
 export function layoutRedis(rc: RC, root: HTMLElement, done: () => void): void {
-  for (const rv of root.querySelectorAll<HTMLElement>('.rv:not(.laid)')) {
+  for (const rv of root.querySelectorAll<HTMLElement>('.rv:not(.laid):not(.laying)')) {
     const b = rc.data.doc.nodes.find((n): n is RedisBlock => 'kind' in n && n.kind === 'redis' && n.id === rv.dataset.rv) as RedisBlock | undefined;
     if (!b) continue;
     const m = model(rc, b);
     const els = new Map<string, HTMLElement>();
     for (const e of rv.querySelectorAll<HTMLElement>('.nd')) els.set(e.dataset.id!, e);
+    if ([...els.values()].some(e => !e.offsetWidth || !e.offsetHeight)) continue;
     const size = (id: string) => ({ width: els.get(id)!.offsetWidth, height: els.get(id)!.offsetHeight });
     const rowY = (k: RedisKey, field: string) => (field ? HEAD + k.fields.findIndex(f => f.name === field) * ROW + ROW / 2 : HEAD / 2);
     const children: object[] = [];
@@ -225,9 +230,16 @@ export function layoutRedis(rc: RC, root: HTMLElement, done: () => void): void {
       .then(elk => elk.layout(graph))
       .then(g => {
         laid.set(key, g);
+        if (laid.size > MAX_LAID) laid.delete(laid.keys().next().value!);
         put(g);
       })
-      .catch(() => rv.classList.add('nolayout'));
+      .catch(() => {
+        // Without ELK, the keys stand as on a phone, each with its writers and readers.
+        const box = rv.closest('.rvscroll');
+        if (!rv.isConnected || !box) return;
+        box.outerHTML = `<div class="rnote">${esc(T('The diagram layout (elkjs) could not be loaded: the keys are listed instead.', '圖的排版（elkjs）載入失敗：改為逐一列出 key。'))}</div>${stacked(rc, b, m)}`;
+        done();
+      });
   }
 }
 
