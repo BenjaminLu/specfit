@@ -33,8 +33,8 @@ export interface PermissionDenied extends ToolStep {
   detail: string;
   why: string;
   cut?: boolean;
-  /** Not a call: something the person is told on a card (`noShell`: the agent has no shell, as there is no sandbox). */
-  notice?: 'noShell';
+  /** Not a call: something the person is told on a card (`noShell`: the agent has no shell, as there is no sandbox; `noBrowser`: no browser, as there is no node to run it). */
+  notice?: 'noShell' | 'noBrowser';
 }
 
 const MAX_SUMMARY = 300;

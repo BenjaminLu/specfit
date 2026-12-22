@@ -196,10 +196,34 @@ export const sdkState = (): 'ready' | 'absent' | 'noCli' => (!claudePath() ? 'no
 /** An install from an earlier Specfit: the SDK is there, but not all of what this one needs (the browser). */
 export const sdkOld = (): boolean => !installed() && versionOf(SDK) !== null;
 
-/** The browser server, as the SDK starts it: from the installed package, attached to the person's running Chrome. */
-const browserServer = () => ({
+/** The Node versions chrome-devtools-mcp 1.17.0 runs on (its `engines`): it does not run under Bun. */
+export const BROWSER_NODE = '20.19+, 22.12+ or 23+';
+const nodeFits = (v: string): boolean => {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
+  if (!m) return false;
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  return (major === 20 && minor >= 19) || (major === 22 && minor >= 12) || major >= 23;
+};
+/** The `node` on the PATH when its version runs the browser; null when there is none, or it is too old. */
+export async function browserNode(): Promise<string | null> {
+  const node = Bun.which('node', { PATH: process.env.PATH ?? '' });
+  if (!node) return null;
+  try {
+    const p = Bun.spawn([node, '--version'], { stdout: 'pipe', stderr: 'ignore', stdin: 'ignore' });
+    const kill = setTimeout(() => p.kill(), 5000);
+    const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+    clearTimeout(kill);
+    return code === 0 && nodeFits(out) ? node : null;
+  } catch {
+    return null;
+  }
+}
+export const NO_BROWSER_MESSAGE = `The browser needs Node.js ${BROWSER_NODE} on the PATH, and there is none here: this conversation runs without the browser.`;
+
+/** The browser server, as the SDK starts it: from the installed package, with `node`, attached to the person's running Chrome. */
+const browserServer = (node: string) => ({
   type: 'stdio',
-  command: process.execPath,
+  command: node,
   args: [join(sdkDir(), 'node_modules', BROWSER, 'out', 'Default', 'gen', 'src', 'bin', 'chrome-devtools-mcp.js'), '--autoConnect', '--no-usage-statistics', '--no-performance-crux'],
   // Nothing fetched or sent while it runs: no update check, no usage statistics.
   env: { CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1', CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: '1' },
@@ -361,6 +385,8 @@ export function openSession(o: {
     toldNoShell = true;
     o.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'Bash', detail: '', why: NO_SHELL_MESSAGE, cut: true, notice: 'noShell' });
   };
+  /** The node that runs the browser, looked for once; without one the session has no browser, and the person is told once. */
+  let node: string | null | undefined;
   /** The SDK once loaded, and the text of the running turn: a run that finds no sandbox is started again without a shell. */
   let mod: { sdk: Sdk; z: Zod } | null = null;
   let turnText = '';
@@ -528,7 +554,7 @@ export function openSession(o: {
           ],
         },
         mcpServers: {
-          browser: browserServer(),
+          ...(node ? { browser: browserServer(node) } : {}),
           specfit: sdk.createSdkMcpServer({
             name: 'specfit',
             version: '1',
@@ -632,6 +658,13 @@ export function openSession(o: {
             if (turn !== mine) return;
             const loaded = live ? null : (mod ??= await load());
             if (turn !== mine) return;
+            if (node === undefined) {
+              node = await browserNode();
+              if (turn !== mine) return;
+              if (!node) o.onDenied?.({ tool: 'browser', kind: 'browser', summary: 'browser', detail: '', why: NO_BROWSER_MESSAGE, cut: true, notice: 'noBrowser' });
+              // Looking for node is not the agent being silent.
+              heard();
+            }
             if (loaded) live = start(loaded);
             turnText = text;
             live!.push(text);

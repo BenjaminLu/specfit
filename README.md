@@ -63,4 +63,4 @@ Third-party code bundled in `ui/vendor/`, used unmodified:
 
 Not bundled: installed with the Claude Agent SDK in `.specfit/sdk`, when you agree to it:
 
-- [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) 1.17.0, BSD-3-Clause, the browser of Chat and Discuss.
+- [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) 1.17.0, BSD-3-Clause, the browser of Chat and Discuss. It runs on Node.js 20.19+, 22.12+ or 23+ from your PATH, not on Bun; without it Chat and Discuss work with no browser. Specfit itself needs only Bun.

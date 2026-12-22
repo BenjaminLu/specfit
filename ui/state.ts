@@ -184,8 +184,8 @@ export interface PermItem {
   session?: string;
   /** A refused call too long to show in full: it cannot be allowed, only dismissed. */
   cut?: boolean;
-  /** Not a call: `noShell` says the agent has no shell, as this computer has no sandbox for it. */
-  notice?: 'noShell';
+  /** Not a call: `noShell` says the agent has no shell, as this computer has no sandbox for it; `noBrowser`, that it has no browser, as no node runs it. */
+  notice?: 'noShell' | 'noBrowser';
   answer?: 'allow' | 'session' | 'deny';
   at: string;
 }

@@ -65,6 +65,10 @@ export function chatAgent(root: string): OpenChatSession {
       h.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'Bash', detail: '', why: 'no sandbox', cut: true, notice: 'noShell' });
       return h.onText('I have no shell here.');
     }
+    if (said === 'no browser') {
+      h.onDenied?.({ tool: 'browser', kind: 'browser', summary: 'browser', detail: '', why: 'no node', cut: true, notice: 'noBrowser' });
+      return h.onText('I have no browser here.');
+    }
     if (said === 'too long') {
       h.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'echo', detail: `echo ${'x'.repeat(4000)}…`, why: 'too long to show in full', cut: true });
       return h.onText('I could not run it.');

@@ -100,6 +100,20 @@ test('without a sandbox the chat says once that the agent has no shell, and the 
   expect(app.errors).toEqual([]);
 });
 
+test('without a node that runs the browser the chat says once what to install, and the card is only dismissed', async ({ page, app }) => {
+  await open(page, app);
+  await send(page, 'no browser');
+  const card = page.locator('#sideBody .perm.denied');
+  await expect(card).toContainText('沒有瀏覽器', { timeout: 20_000 });
+  await expect(card).toContainText('Node.js 20.19+、22.12+ 或 23+');
+  await expect(card).toContainText('Bun');
+  await expect(card.locator('[data-perm="allow"]')).toHaveCount(0);
+  await expect(card.locator('pre')).toHaveCount(0);
+  await card.locator('[data-perm="deny"]').click();
+  await expect(page.locator('#sideBody .perm.denied')).toHaveCount(0);
+  expect(app.errors).toEqual([]);
+});
+
 test.describe('Discuss', () => {
   test.use({ discuss: 'tools' });
   test('shows the steps and an ask card while the agent thinks; Allow collapses it', async ({ page, app }) => {

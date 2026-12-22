@@ -73,6 +73,13 @@ function cardHTML(p: PermItem): string {
       '這台電腦沒有能把 shell 指令擋在設計資料夾外的 sandbox，所以這個對話不用 shell（Bash）。網頁搜尋、讀網頁和讀檔照常可用。',
     )}</div><div class="pa">${btn('deny', T('Dismiss', '關閉'))}</div></div>`;
   }
+  if (p.notice === 'noBrowser') {
+    return `<div class="perm denied" data-perm-id="${esc(p.id)}"><div class="ph">⛔ ${T('The agent has no browser', 'agent 沒有瀏覽器')}</div><div class="why">${esc(Tf(
+      'Reading pages in your Chrome needs Node.js {v} on the PATH, and there is none here, so this conversation runs without the browser. Install Node.js (nodejs.org) and start a new conversation. Specfit itself still needs only Bun.',
+      '用你的 Chrome 讀網頁需要 PATH 上有 Node.js {v}，這台電腦沒有，所以這個對話不用瀏覽器。安裝 Node.js（nodejs.org）後開新對話即可。Specfit 本身照樣只需要 Bun。',
+      { v: T('20.19+, 22.12+ or 23+', '20.19+、22.12+ 或 23+') },
+    ))}</div><div class="pa">${btn('deny', T('Dismiss', '關閉'))}</div></div>`;
+  }
   if (p.type === 'denied') {
     return `<div class="perm denied" data-perm-id="${esc(p.id)}"><div class="ph">⛔ ${T('Auto mode blocked a call', 'auto mode 擋下了一個呼叫')} <i>· ${esc(kindLabel(p.kind === 'other' ? p.tool : p.kind))}</i></div><pre>${esc(p.detail)}</pre>${
       p.why ? `<div class="why">${esc(p.why)}</div>` : ''

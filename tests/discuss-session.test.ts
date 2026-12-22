@@ -417,6 +417,8 @@ describe('openSdkSession', () => {
   beforeEach(() => {
     onlyBin();
     script('claude', 'exit 0');
+    // The browser does not run under Bun: it needs a node in its engines range on the PATH.
+    script('node', 'echo v20.19.6');
     runs.length = 0;
     seen = { rounds: [], drafts: [], text: [] };
     refuse = null;
@@ -969,13 +971,13 @@ describe('openSdkSession', () => {
       const browserHook = () => runs[0]!.options.hooks.PreToolUse.find((h: any) => h.matcher === 'mcp__browser__.*');
       const hookOf = (tool: string, input: Record<string, unknown>) => browserHook().hooks[0]({ tool_name: `mcp__browser__${tool}`, tool_input: input }, 't1', { signal: new AbortController().signal });
 
-      test('is an MCP server the SDK starts from the installed package, attached to the running Chrome, and stays without a shell', async () => {
+      test('is an MCP server the SDK starts from the installed package with the node on the PATH, attached to the running Chrome, and stays without a shell', async () => {
         const s = tools();
         void s.send('go');
         await until(() => runs[0]?.sent.length);
         expect(runs[0]!.options.mcpServers.browser).toEqual({
           type: 'stdio',
-          command: process.execPath,
+          command: join(bin(), 'node'),
           args: [cdm(), '--autoConnect', '--no-usage-statistics', '--no-performance-crux'],
           env: { CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1', CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: '1' },
         });
@@ -993,6 +995,46 @@ describe('openSdkSession', () => {
           t.close();
         } finally {
           sandbox.supported = before;
+        }
+      });
+
+      for (const [what, body] of [
+        ['no node on the PATH', null],
+        ['a node too old', 'echo v20.18.1'],
+        ['a node 21', 'echo v21.7.3'],
+        ['a node that fails', 'exit 1'],
+      ] as const) {
+        test(`${what}: no browser in the session, the rest works, and a card says once what to install`, async () => {
+          if (body) script('node', body);
+          else rmSync(join(bin(), 'node'));
+          const s = tools();
+          const first = s.send('go');
+          await until(() => runs[0]?.sent.length);
+          expect(runs[0]!.options.mcpServers.browser).toBeUndefined();
+          expect(runs[0]!.options.mcpServers.specfit).toBeTruthy();
+          const notices = () => denied.filter(d => d.notice === 'noBrowser');
+          expect(notices()).toHaveLength(1);
+          expect(notices()[0]!.why).toContain('20.19');
+          runs[0]!.emit(ok());
+          await first;
+          const second = s.send('again');
+          await until(() => runs[0]!.sent.length === 2);
+          runs[0]!.emit(ok());
+          await second;
+          expect(notices()).toHaveLength(1);
+          s.close();
+        });
+      }
+      test('a node of 22.12 or later, or 23 and on, runs it', async () => {
+        for (const v of ['v22.12.0', 'v23.1.0', 'v24.0.0']) {
+          script('node', `echo ${v}`);
+          runs.length = 0;
+          const s = tools();
+          void s.send('go');
+          await until(() => runs[0]?.sent.length);
+          expect(runs[0]!.options.mcpServers.browser?.command).toBe(join(bin(), 'node'));
+          expect(denied.filter(d => d.notice === 'noBrowser')).toHaveLength(0);
+          s.close();
         }
       });
 
