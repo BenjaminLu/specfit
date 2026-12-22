@@ -263,7 +263,7 @@ Codex:
 codex exec --skip-git-repo-check --sandbox workspace-write -C .
 ```
 
-Codex runs commands inside its `workspace-write` sandbox, which limits where it writes (the working folder and temp), not what it reads. `--skip-git-repo-check` lets it run outside a git repository, where designs live; the sandbox still holds. It runs its own default model unless you set one (`-m`).
+Codex runs commands inside its `workspace-write` sandbox, which limits where it writes (the working folder and temp), not what it reads. `--skip-git-repo-check` lets it run outside a git repository, where designs live; the sandbox still holds. It runs its own default model unless you set one (`-m`). In chat, Specfit adds `--approve-for-me`, `-c sandbox_workspace_write.network_access=true` and `-c web_search="live"`, so Codex can reach the network and search the web as Claude Code's chat does, still inside the same sandbox; a value you set yourself in `extraArgs` wins. Apply, Discuss and the other rounds run as configured.
 
 ### `<home>/specfit.json`
 

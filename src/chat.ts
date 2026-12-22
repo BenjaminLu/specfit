@@ -349,6 +349,24 @@ const blockOf = (t: string) => (t.includes('#') ? t.slice(0, t.indexOf('#')) : t
 const steps = (lines: string[]) => lines.slice(-MAX_STEPS).map(l => (l.length > MAX_STEP ? `${l.slice(0, MAX_STEP)}…` : l));
 const modelOf = (config: AgentConfig) => ({ ...(config.agent.model ? { model: config.agent.model } : {}), agent: cliName(config.agent.command) });
 
+/** What Codex gets for chat, to match Claude Code's chat: approvals reviewed for it, the network in its sandbox, and live web search. */
+export const CODEX_CHAT_ARGS = ['--approve-for-me', '-c', 'sandbox_workspace_write.network_access=true', '-c', 'web_search="live"'];
+
+/** The config a chat round runs with: Codex gets CODEX_CHAT_ARGS, less what its extra args already say; any other agent runs as configured. */
+export function chatConfig(config: AgentConfig): AgentConfig {
+  if (cliName(config.agent.command) !== 'codex') return config;
+  const have = [...config.agent.command, ...(config.agent.extraArgs ?? [])];
+  const add: string[] = [];
+  if (!have.includes('--approve-for-me')) add.push('--approve-for-me');
+  for (let i = 1; i < CODEX_CHAT_ARGS.length; i += 2) {
+    if (CODEX_CHAT_ARGS[i] !== '-c') continue;
+    const kv = CODEX_CHAT_ARGS[i + 1]!;
+    const key = kv.slice(0, kv.indexOf('='));
+    if (!have.some(a => a.startsWith(`${key}=`))) add.push('-c', kv);
+  }
+  return add.length ? { ...config, agent: { ...config.agent, extraArgs: [...(config.agent.extraArgs ?? []), ...add] } } : config;
+}
+
 /**
  * One chat round (see the file comment). Busy when a round already runs in this
  * design; otherwise the message and the reply (or why the round failed) go into the
@@ -361,7 +379,7 @@ export async function chatRound(store: DesignStore, config: AgentConfig, msg: Ch
   // The design's files, as generate gives them: beside the working copy, named in the prompt.
   const own = taskFiles(store.dir, FILES_BUDGET);
   const named = [...own.files.keys(), ...leftNames(own.left, n => `${FILES_DIR}/${n} (not read: not text, or over the budget)`)];
-  const r = await editRound(store, config, {
+  const r = await editRound(store, chatConfig(config), {
     ...opts,
     note: noteOf(msg),
     files: own.files,
