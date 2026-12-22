@@ -27,10 +27,11 @@ export interface PermissionAsk extends ToolStep {
 }
 export type PermissionAnswer = 'allow' | 'session' | 'deny';
 
-/** A call auto mode refused outright. */
+/** A call auto mode refused outright. `cut`: its detail is not the whole call, so it may not be allowed from the card. */
 export interface PermissionDenied extends ToolStep {
   detail: string;
   why: string;
+  cut?: boolean;
 }
 
 const MAX_SUMMARY = 300;
@@ -66,12 +67,22 @@ export function stepOf(tool: string, input: unknown): ToolStep {
   return { tool, kind: 'other', summary: oneLine(first) };
 }
 
-/** The whole input, for a card: a command as it is, anything else as JSON. */
-export function detailOf(tool: string, input: unknown): string {
+const wholeDetail = (tool: string, input: unknown): string => {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
-  const text = tool === 'Bash' && typeof i.command === 'string' ? i.command : JSON.stringify(input ?? {}, null, 2);
+  return tool === 'Bash' && typeof i.command === 'string' ? i.command : JSON.stringify(input ?? {}, null, 2);
+};
+
+/** The whole input, for a card: a command as it is, anything else as JSON; cut when it is too long to show. */
+export function detailOf(tool: string, input: unknown): string {
+  const text = wholeDetail(tool, input);
   return text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL)}…` : text;
 }
+
+/** Whether detailOf cuts this call: then the card does not show what would run, and the call may not be allowed. */
+export const detailCut = (tool: string, input: unknown) => wholeDetail(tool, input).length > MAX_DETAIL;
+
+/** What the agent hears when a call is too long to show the person. */
+export const TOO_LONG_MESSAGE = `This call is too long to show the person in full (over ${MAX_DETAIL} characters), so it cannot be approved. Do not try it another way; split it into shorter calls, or say what you could not do.`;
 
 // ---------------------------------------------------------------- the design's own files
 
@@ -151,6 +162,8 @@ export function toolsText(design: string): string {
 
 /** What the person sends when they allow a call auto mode refused: the call itself, and to run it again. */
 export function allowText(detail: string, lang: Lang | undefined): string {
+  // A cut detail is not the call: quoting it would allow something the person never saw whole.
+  if (detail.length > MAX_DETAIL) throw new Error('a cut call cannot be allowed');
   const block = detail.includes('\n');
   const ticks = '`'.repeat(Math.max(block ? 3 : 1, ...[...detail.matchAll(/`+/g)].map(m => m[0].length + 1)));
   const pad = ticks.length > 1 ? ' ' : '';

@@ -70,7 +70,11 @@ function cardHTML(p: PermItem): string {
   if (p.type === 'denied') {
     return `<div class="perm denied" data-perm-id="${esc(p.id)}"><div class="ph">⛔ ${T('Auto mode blocked a call', 'auto mode 擋下了一個呼叫')} <i>· ${esc(kindLabel(p.kind === 'other' ? p.tool : p.kind))}</i></div><pre>${esc(p.detail)}</pre>${
       p.why ? `<div class="why">${esc(p.why)}</div>` : ''
-    }<div class="pa">${btn('allow', T('Allow', '允許'), true)}</div></div>`;
+    }${
+      p.cut
+        ? `<div class="why">${T('Too long to show in full, so it cannot be allowed from here.', '太長，無法完整顯示，所以不能從這裡允許。')}</div><div class="pa">${btn('deny', T('Dismiss', '關閉'))}</div>`
+        : `<div class="pa">${btn('allow', T('Allow', '允許'), true)}</div>`
+    }</div>`;
   }
   const head = p.tool === 'Bash' ? T('The agent wants to run a command', 'agent 要執行一個指令') : Tf('The agent wants to use {t}', 'agent 要用 {t}', { t: p.tool });
   return `<div class="perm" data-perm-id="${esc(p.id)}"><div class="ph">⚠ ${esc(head)} <i>· ${T('auto mode asks you', 'auto mode 要你決定')}</i></div><pre>${esc(p.detail)}</pre>${

@@ -1394,6 +1394,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     why?: string;
     /** What "for this conversation" would allow, when it may. */
     session?: string;
+    /** A refused call whose detail is not the whole call: it is only dismissed. */
+    cut?: boolean;
     answer?: PermissionAnswer;
     at: string;
   }
@@ -1454,6 +1456,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       asking.get(id)?.(answer);
     } else {
       if (answer === 'session') throw new HttpError(400, 'a refused call is allowed once, or dismissed');
+      if (answer === 'allow' && item.cut) throw new HttpError(400, 'this call was too long to show in full, so it cannot be allowed; only dismissed');
       if (answer === 'allow') {
         const text = allowText(item.detail, sentLang(b.lang) ?? replyLang(dir, undefined, config()));
         if (item.panel === 'chat') sendChat({ text, view: typeof b.view === 'string' && (CHAT_VIEWS as readonly string[]).includes(b.view) ? b.view : 'prose', ...(typeof b.lang === 'string' ? { lang: b.lang } : {}) });

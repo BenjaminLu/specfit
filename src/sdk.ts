@@ -12,7 +12,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NOT_LOGGED_IN, QUIET } from './agent.ts';
-import { detailOf, guardedEdit, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
+import { detailCut, detailOf, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
 import { designHome } from './home.ts';
 
 const SDK = '@anthropic-ai/claude-agent-sdk';
@@ -50,7 +50,7 @@ interface Message {
 /** The options canUseTool gets, as far as they are used here. */
 interface AskOptions {
   signal?: AbortSignal;
-  suggestions?: { type: string; rules?: { toolName: string; ruleContent?: string }[]; directories?: string[]; destination: string }[];
+  suggestions?: { type: string; rules?: { toolName: string; ruleContent?: string }[]; behavior?: string; directories?: string[]; destination: string }[];
   decisionReason?: string;
   title?: string;
   description?: string;
@@ -147,14 +147,23 @@ function inbox() {
   };
 }
 
-/** What "for this conversation" would allow: the rules or folders of the suggestions. */
-function sessionLabel(suggestions: NonNullable<AskOptions['suggestions']>): string {
-  const parts = suggestions.flatMap(s => [
-    ...(s.rules ?? []).map(r => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)),
-    ...(s.directories ?? []),
-  ]);
-  const text = [...new Set(parts)].join(', ');
-  return text.length > 120 ? `${text.slice(0, 120)}…` : text || 'this';
+const MAX_SESSION_LABEL = 120;
+
+/**
+ * What "for this conversation" would allow, and the permission updates that do it: only when every suggestion
+ * adds allow rules, and the label shows them all. Anything else (a mode, rules replaced or removed, folders, a
+ * deny, a label too long to show) is not offered: the person would allow more than the button says.
+ */
+function sessionGrant(suggestions: NonNullable<AskOptions['suggestions']>): { label: string; updates: unknown[] } | null {
+  if (!suggestions.length || suggestions.some(s => s.type !== 'addRules' || s.behavior !== 'allow' || !s.rules?.length)) return null;
+  const updates = suggestions.map(s => ({
+    type: 'addRules',
+    rules: s.rules!.map(r => ({ toolName: String(r.toolName), ...(typeof r.ruleContent === 'string' ? { ruleContent: r.ruleContent } : {}) })),
+    behavior: 'allow',
+    destination: 'session',
+  }));
+  const label = [...new Set(updates.flatMap(u => u.rules.map(r => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName))))].join(', ');
+  return label && label.length <= MAX_SESSION_LABEL ? { label, updates } : null;
 }
 
 /** What the CLI says when it is told to resume a session it does not have. */
@@ -250,8 +259,11 @@ export function openSession(o: {
       const ask = o.onAsk;
       if (!ask || !turn || live !== me) return { behavior: 'deny', message: 'Nobody can approve this call now. Do not try it another way.' };
       const step = stepOf(name, input);
-      const suggestions = opts.suggestions ?? [];
-      const canSession = suggestions.length > 0 && !opts.suppressAlwaysAllowRule && !opts.autoModeUnchecked;
+      if (detailCut(name, input)) {
+        o.onDenied?.({ ...step, detail: detailOf(name, input), why: TOO_LONG_MESSAGE, cut: true });
+        return { behavior: 'deny', message: TOO_LONG_MESSAGE };
+      }
+      const grant = !opts.suppressAlwaysAllowRule && !opts.autoModeUnchecked ? sessionGrant(opts.suggestions ?? []) : null;
       const why = [opts.title, opts.decisionReason, opts.description].filter((x, i, all): x is string => !!x?.trim() && all.indexOf(x) === i).join(' — ');
       const signal = opts.signal ? AbortSignal.any([asks.signal, opts.signal]) : asks.signal;
       if (signal.aborted) return { behavior: 'deny', message: 'The turn is over.' };
@@ -260,7 +272,7 @@ export function openSession(o: {
       let answer: PermissionAnswer;
       try {
         const gone = new Promise<PermissionAnswer>(r => signal.addEventListener('abort', () => r('deny'), { once: true }));
-        answer = await Promise.race([ask({ ...step, detail: detailOf(name, input), ...(why ? { why } : {}), ...(canSession ? { session: sessionLabel(suggestions) } : {}) }, signal), gone]);
+        answer = await Promise.race([ask({ ...step, detail: detailOf(name, input), ...(why ? { why } : {}), ...(grant ? { session: grant.label } : {}) }, signal), gone]);
       } catch {
         answer = 'deny';
       } finally {
@@ -271,7 +283,7 @@ export function openSession(o: {
       return {
         behavior: 'allow',
         updatedInput: input,
-        ...(answer === 'session' && canSession ? { updatedPermissions: suggestions.map(s => ({ ...s, destination: 'session' })) } : {}),
+        ...(answer === 'session' && grant ? { updatedPermissions: grant.updates } : {}),
       };
     };
     const q = sdk.query({
@@ -340,7 +352,7 @@ export function openSession(o: {
         const call = m.tool_use_id ? calls.get(m.tool_use_id) : undefined;
         const input = call?.input ?? {};
         if (!guardedEdit(m.tool_name, input, o.design, sdkDir()))
-          o.onDenied?.({ ...stepOf(m.tool_name, input), detail: detailOf(m.tool_name, input), why: m.decision_reason || (typeof (m as { message?: unknown }).message === 'string' ? ((m as { message?: unknown }).message as string) : '') });
+          o.onDenied?.({ ...stepOf(m.tool_name, input), detail: detailOf(m.tool_name, input), ...(detailCut(m.tool_name, input) ? { cut: true } : {}), why: m.decision_reason || (typeof (m as { message?: unknown }).message === 'string' ? ((m as { message?: unknown }).message as string) : '') });
       }
       if (m.type === 'assistant' && !m.parent_tool_use_id) {
         // With `error` set, the text is the CLI's, not the agent's; it comes again in the result.

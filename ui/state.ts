@@ -180,6 +180,8 @@ export interface PermItem {
   detail: string;
   why?: string;
   session?: string;
+  /** A refused call too long to show in full: it cannot be allowed, only dismissed. */
+  cut?: boolean;
   answer?: 'allow' | 'session' | 'deny';
   at: string;
 }

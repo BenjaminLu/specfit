@@ -799,4 +799,21 @@ describe('POST /api/permission: what auto mode asks the person, and what it refu
     expect(currentDiscussion(dir)!.said.at(-1)).toMatchObject({ role: 'captain', text: 'I allow this exact call: `rm -rf /tmp/x` Please run it again.' });
     expect(await items()).toEqual([]);
   });
+
+  test('a refused call whose detail was cut cannot be allowed: it is not the call', async () => {
+    start([
+      (h: any) => {
+        h.onDenied({ tool: 'Bash', kind: 'bash', summary: 'echo', detail: `echo ${'x'.repeat(4000)}…`, why: 'too long to show in full', cut: true });
+        return { ok: true, session: 'fake-1' } as TurnEnd;
+      },
+    ]);
+    await post('discuss/start', {});
+    await settled();
+    const [item] = await items();
+    expect(item).toMatchObject({ type: 'denied', cut: true });
+    const sent = fake.sent.length;
+    expect((await post('permission', { id: item.id, answer: 'allow', lang: 'en' })).status).toBe(400);
+    expect(fake.sent).toHaveLength(sent);
+    expect((await post('permission', { id: item.id, answer: 'deny' })).status).toBe(200);
+  });
 });

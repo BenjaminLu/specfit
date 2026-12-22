@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { allowText, detailOf, guardedEdit, stepOf, toolsText } from '../src/agent-tools.ts';
+import { allowText, detailCut, detailOf, guardedEdit, stepOf, toolsText } from '../src/agent-tools.ts';
 import { addLink } from '../src/link.ts';
 
 let dir: string;
@@ -29,6 +29,9 @@ describe('stepOf', () => {
   test('the detail is the command, or the input as JSON', () => {
     expect(detailOf('Bash', { command: 'a\nb' })).toBe('a\nb');
     expect(detailOf('WebFetch', { url: 'u' })).toBe('{\n  "url": "u"\n}');
+    expect(detailCut('Bash', { command: 'x'.repeat(4000) })).toBe(false);
+    expect(detailCut('Bash', { command: 'x'.repeat(4001) })).toBe(true);
+    expect(detailCut('Write', { file_path: '/a', content: 'x'.repeat(5000) })).toBe(true);
   });
 });
 
@@ -51,6 +54,8 @@ test("allowText quotes the call in the person's language", () => {
   expect(allowText('rm -rf /tmp/x', 'zh-TW')).toBe('允許執行：`rm -rf /tmp/x`請再執行一次。');
   expect(allowText('echo `x`', 'en')).toBe('I allow this exact call: `` echo `x` `` Please run it again.');
   expect(allowText('a\nb', 'en')).toBe('I allow this exact call: \n```\na\nb\n```\n Please run it again.');
+  // A cut detail is not the call: it is never quoted as one.
+  expect(() => allowText(`${'x'.repeat(4000)}…`, 'en')).toThrow();
 });
 
 test('toolsText names the design folder, each linked repo with its branch and origin, and the rules', () => {
