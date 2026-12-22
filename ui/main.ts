@@ -29,6 +29,7 @@ import {
   setCommenting,
 } from './comment-mode.ts';
 import { chatFailed, curAgent, failureHTML, initChat, liveLine, loadChat, onChatInfo, openChat, renderCtx, type RoundFailure } from './chat.ts';
+import { initPerms, onPerms } from './agent-steps.ts';
 import { initDiscuss, loadDiscuss, onDiscuss, showLit, showPoint } from './discuss.ts';
 import { closeExport, exportOpen, openExport } from './export-modal.ts';
 import { openRefs, refreshRefs } from './refs-modal.ts';
@@ -42,7 +43,7 @@ import { initTheme, themeButton, toggleTheme } from './theme.ts';
 import { enableTableDrag } from './layout-er.ts';
 import { fitSide, initSideWidth, inWhole, setWhole, sideActsHTML } from './side-width.ts';
 import { focusCard, initSide, redo, renderSide, setSide, undo } from './side.ts';
-import { api, counters, holdingStream, stream, DIAGRAM, fromCodeOf, fullLabel, hooks, liveComments, noteText, pageName, points, REG, S, shown, statusOf, UI, updated, VIEWS, viewName, viewOf, type ChatInfo, type ChatRound, type DocView, type ImportRound, type LivePreview, type RC, type Round, type ViewId } from './state.ts';
+import { api, counters, holdingStream, stream, DIAGRAM, fromCodeOf, fullLabel, hooks, liveComments, noteText, pageName, points, REG, S, shown, statusOf, UI, updated, VIEWS, viewName, viewOf, type ChatInfo, type ChatRound, type DocView, type ImportRound, type LivePreview, type PermItem, type RC, type Round, type ViewId } from './state.ts';
 import { $, $$, copyText, esc, isEnter, reduced, store, toast } from './util.ts';
 import { fillSignatures, copyStore, renderApiBlock, resetApiStore } from './views/api.ts';
 import { renderBlocks } from './views/common.ts';
@@ -1070,6 +1071,7 @@ async function reload(before?: DocView | null): Promise<void> {
       const imp = d.import ?? reviewRound(d.review);
       if (imp) beginImport({ ...imp, lines: S.imp?.lines.length ? S.imp.lines : imp.lines });
       else if (S.imp) endImport();
+      S.perms = d.permissions ?? [];
       if (d.chat) beginChat({ ...d.chat, lines: S.chat?.lines.length ? S.chat.lines : d.chat.lines });
       else if (S.chat) {
         endChat();
@@ -1204,6 +1206,7 @@ function listen(): void {
       onApplyError(d);
     });
     on<Parameters<typeof onDiscuss>[0]>('discuss', onDiscuss);
+    on<{ items: PermItem[] }>('permissions', d => onPerms(d.items));
     // A PRD design: the pieces came, the design is being written, or it was.
     on<DocView['prd']>('prd', p => {
       if (S.data) S.data.prd = p;
@@ -2056,6 +2059,10 @@ async function boot(): Promise<void> {
   });
   if (d.apply) S.round = { ...d.apply };
   if (d.chat) S.chat = { ...d.chat };
+  S.perms = d.permissions ?? [];
+  initPerms(() => {
+    if (UI.side === 'chat' || UI.side === 'discuss') renderSide();
+  });
   const imp = d.import ?? reviewRound(d.review);
   if (imp) S.imp = { ...imp };
   await loadChat();

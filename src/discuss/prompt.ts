@@ -117,6 +117,9 @@ export function firstMessage(
 
 /** Added to a message: the person asks back about a question before answering it. */
 export const askedBack = (id: string, text: string, lang: Lang) => `Before answering, the person asks about question ${id}: ${JSON.stringify(text)}\nWrite in ${LANG_NAME[lang]}.`;
+/** Added to a message: the person allows a call auto mode refused, in their own words. */
+export const allowedCall = (text: string, lang: Lang) =>
+  `The person writes: ${JSON.stringify(text)}\nThey allow that exact call now: run it again, then go on. Write in ${LANG_NAME[lang]}.`;
 export const reopened = (id: string) => `The person reopened question ${id}.`;
 export const WANTS_POINTS = 'The person wants to settle the points the design leaves open now, whatever else the discussion is about. Ask about those that have no answer, up to 3 in this round.';
 export const WANTS_DEEPER = 'The person wants you to look further: read the design again for what was missed so far. If nothing is worth deciding, say so.';

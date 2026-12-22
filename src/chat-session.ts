@@ -1,5 +1,6 @@
 // Chat as one continuous session (docs/specs/2026-12-16-specfit-chat-session-design.md). The agent
-// stays open between messages, on the Claude Agent SDK, and its only tool is `edit_design`. A message
+// stays open between messages, on the Claude Agent SDK, and changes the design only with its tool
+// `edit_design`; Claude Code's own tools are there to look things up (src/agent-tools.ts). A message
 // is a turn: a round (textRound in src/agent.ts) on a copy of the design in memory, which each edit
 // changes once it passes the checks here. When the turn ends well the copy is committed as one
 // version, or none when it is as it was; else nothing of it is kept.
@@ -19,6 +20,7 @@ import { assignIds } from './ids.ts';
 import { isBlock, type DesignDoc } from './model.ts';
 import { parseDoc, partSource, serializeDoc } from './parse/doc.ts';
 import { openSession, type TurnEnd } from './sdk.ts';
+import { doneLine, stepLine, toolsText, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
 import type { DesignStore } from './store.ts';
 
 // ---------------------------------------------------------------- the checks
@@ -133,18 +135,26 @@ function designNow(md: string): string {
 export interface ChatHandlers {
   onEdits(edits: Edit[]): { ok: boolean; text: string };
   onText(text: string): void;
+  /** A built-in tool call, an ask the person answers, a call refused (src/sdk.ts). */
+  onTool?(step: ToolStep): void;
+  onAsk?(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionAnswer>;
+  onDenied?(denied: PermissionDenied): void;
 }
 /** One turn at a time, as a discussion's session (src/discuss/session.ts). */
 export interface ChatSession { send(text: string): Promise<TurnEnd>; stop(): void; close(): void }
-export type OpenChatSession = (o: { system: string; model?: string; resume: string | null; handlers: ChatHandlers }) => ChatSession;
+export type OpenChatSession = (o: { system: string; model?: string; resume: string | null; handlers: ChatHandlers; design?: string }) => ChatSession;
 
-export const openChatSession: OpenChatSession = ({ system, model, resume, handlers }) =>
+export const openChatSession: OpenChatSession = ({ system, model, resume, handlers, design }) =>
   openSession({
     system,
     model,
     resume,
+    design,
     stopped: 'The person stopped this turn; nothing was changed. End it now.',
     onText: handlers.onText,
+    onTool: s => handlers.onTool?.(s),
+    onAsk: (a, signal) => handlers.onAsk?.(a, signal) ?? Promise.resolve('deny'),
+    onDenied: d => handlers.onDenied?.(d),
     tools: [
       {
         name: 'edit_design',
@@ -173,19 +183,29 @@ export function chatSessions(open: OpenChatSession = openChatSession) {
     /** The native session Claude Code said it does not have any more. */
     gone: () => gone,
     /** Sends a message, in the open session or in one that goes on from `resume`. */
-    async send(text: string, o: { conversation: string; model: string | undefined; resume: string | null; handlers: ChatHandlers; files?: string; filesKey?: string }): Promise<TurnEnd> {
-      // The files are in the system text: other files (`filesKey`) reopen the session, which goes on from `resume`.
-      const files = o.filesKey ?? '';
+    async send(
+      text: string,
+      o: { conversation: string; model: string | undefined; resume: string | null; handlers: ChatHandlers; files?: string; filesKey?: string; design?: string; tools?: string },
+    ): Promise<TurnEnd> {
+      // The files and the tools' rules are in the system text: other ones reopen the session, which goes on from `resume`.
+      const files = `${o.filesKey ?? ''}\0${o.tools ?? ''}`;
       if (live && (live.conversation !== o.conversation || live.model !== o.model || live.files !== files)) close();
       live ??= {
         conversation: o.conversation,
         model: o.model,
         files,
         session: open({
-          system: o.files ? `${skillText('design-chat-session')}\n\n${o.files}` : skillText('design-chat-session'),
+          system: [skillText('design-chat-session'), o.tools, o.files].filter(Boolean).join('\n\n'),
           model: o.model,
           resume: o.resume,
-          handlers: { onEdits: e => turn?.onEdits(e) ?? { ok: false, text: 'This turn is over.' }, onText: t => turn?.onText(t) },
+          design: o.design,
+          handlers: {
+            onEdits: e => turn?.onEdits(e) ?? { ok: false, text: 'This turn is over.' },
+            onText: t => turn?.onText(t),
+            onTool: s => turn?.onTool?.(s),
+            onAsk: (a, signal) => turn?.onAsk?.(a, signal) ?? Promise.resolve('deny'),
+            onDenied: d => turn?.onDenied?.(d),
+          },
         }),
       };
       turn = o.handlers;
@@ -214,6 +234,9 @@ export async function chatTurn(
     onStart?(doc: DesignDoc): void;
     /** The design after an edit. */
     onEdit?(doc: DesignDoc): void;
+    /** A call auto mode asks the person about, and one it refused. */
+    onAsk?(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionAnswer>;
+    onDenied?(denied: PermissionDenied): void;
   } = {},
 ): Promise<ChatResult> {
   const { signal } = opts;
@@ -262,6 +285,13 @@ export async function chatTurn(
           opts.onEdit?.(doc);
           return { ok: true, text: accepted(before, doc, withIds.added, start.doc) };
         },
+        onTool: s => progress(stepLine(s)),
+        onAsk: async (a, signal) => {
+          const answer = opts.onAsk ? await opts.onAsk(a, signal) : 'deny';
+          progress(doneLine(signal.aborted ? 'deny' : answer, a.summary));
+          return answer;
+        },
+        onDenied: d => opts.onDenied?.(d),
       };
 
       const last = log.findLastIndex(l => l.session);
@@ -276,7 +306,7 @@ export async function chatTurn(
             : 'The conversation so far, oldest first, one JSON object per line:',
           designIs: !known ? `The design, version v${start.version}:` : turns.length || known.seen !== sha(start.md) ? `The design is now this, version v${start.version}. It replaces the text you have:` : null,
         });
-        return sessions.send(text, { conversation: msg.conversation, model: config.agent.model, resume: known?.id ?? null, handlers, files: filesBlock(store.dir), filesKey: filesKey(store.dir) });
+        return sessions.send(text, { conversation: msg.conversation, model: config.agent.model, resume: known?.id ?? null, handlers, files: filesBlock(store.dir), filesKey: filesKey(store.dir), design: store.dir, tools: toolsText(store.dir) });
       };
 
       const stop = () => sessions.stop();

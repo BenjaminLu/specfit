@@ -54,7 +54,7 @@ function shapes(z: Zod) {
   };
 }
 
-export const openSdkSession: OpenSession = ({ system, model, resume, handlers }) => {
+export const openSdkSession: OpenSession = ({ system, model, resume, handlers, design }) => {
   /** The running turn has shown a round; and its message was the person's own question. */
   let asked = false;
   let back = false;
@@ -65,7 +65,11 @@ export const openSdkSession: OpenSession = ({ system, model, resume, handlers })
     system,
     model,
     resume,
+    design,
     stopped: 'The person stopped this turn; nothing was shown. End it now.',
+    onTool: s => handlers.onTool?.(s),
+    onAsk: (a, signal) => handlers.onAsk?.(a, signal) ?? Promise.resolve('deny'),
+    onDenied: d => handlers.onDenied?.(d),
     // After a round, text only says that the cards are there, which the skill asks it not to write;
     // unless the person asked something: then it may be the answer.
     onText: text => {

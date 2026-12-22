@@ -713,3 +713,90 @@ describe('discuss', () => {
     expect((await settled()).discussion.drafts).toBeNull();
   });
 });
+
+describe('POST /api/permission: what auto mode asks the person, and what it refused', () => {
+  const ASK = { tool: 'Bash', kind: 'gh' as const, summary: 'gh pr view 812', detail: 'gh pr view 812 --comments', why: 'It reads a pull request.', session: 'Bash(gh pr view:*)' };
+  const items = async () => (await get('/api/doc')).permissions as any[];
+  const someItems = async (): Promise<any[]> => (await until(async () => ((x: any[]) => (x.length ? x : null))(await items())))!;
+  /** A first turn that asks once and says what the answer was. */
+  const asking = (): { answers: string[]; steps: Step[] } => {
+    const answers: string[] = [];
+    return {
+      answers,
+      steps: [
+        async (h: any) => {
+          h.onTool({ tool: 'WebSearch', kind: 'web', summary: 'refunds' });
+          answers.push(await h.onAsk(ASK, new AbortController().signal));
+          return { ok: true, session: 'fake-1' } as TurnEnd;
+        },
+      ],
+    };
+  };
+
+  test('allow answers the ask once; an answered or unknown id is 404; a bad answer 400; another origin 403', async () => {
+    const { answers, steps } = asking();
+    start(steps);
+    await post('discuss/start', {});
+    const [item] = await someItems();
+    expect(item).toMatchObject({ panel: 'discuss', type: 'ask', ...ASK });
+    expect((await get()).steps).toEqual([{ tool: 'WebSearch', kind: 'web', summary: 'refunds' }]);
+    expect((await post('permission', { id: item.id, answer: 'allow' }, 'http://evil.example')).status).toBe(403);
+    expect((await post('permission', { id: item.id, answer: 'maybe' })).status).toBe(400);
+    expect((await post('permission', { id: 'p-nope', answer: 'allow' })).status).toBe(404);
+    expect((await post('permission', { id: item.id, answer: 'allow' })).status).toBe(200);
+    expect((await post('permission', { id: item.id, answer: 'allow' })).status).toBe(404);
+    await settled();
+    expect(answers).toEqual(['allow']);
+    // The turn is over: the answered card goes.
+    expect(await items()).toEqual([]);
+  });
+
+  test('deny and session reach the agent; session is refused when it is not offered', async () => {
+    const { answers, steps } = asking();
+    start([...steps, ...asking().steps.map(s => async (h: any, t: string) => {
+      answers.push(await h.onAsk({ ...ASK, session: undefined }, new AbortController().signal));
+      return { ok: true, session: 'fake-1' } as TurnEnd;
+    })]);
+    await post('discuss/start', {});
+    const [a] = await someItems();
+    await post('permission', { id: a.id, answer: 'session' });
+    await settled();
+    await post('discuss/deeper');
+    const [b] = await someItems();
+    expect((await post('permission', { id: b.id, answer: 'session' })).status).toBe(400);
+    await post('permission', { id: b.id, answer: 'deny' });
+    await settled();
+    expect(answers).toEqual(['session', 'deny']);
+  });
+
+  test('Stop denies the ask that waits', async () => {
+    const { answers, steps } = asking();
+    start(steps);
+    await post('discuss/start', {});
+    await until(async () => (await items()).length);
+    await post('discuss/stop');
+    await until(() => answers.length);
+    expect(answers).toEqual(['deny']);
+    expect(await until(async () => ((x: any[]) => (x.length ? null : true))(await items()))).toBe(true);
+  });
+
+  test("a refused call stays after its turn; allowing it sends the person's word as a new turn", async () => {
+    start([
+      (h: any) => {
+        h.onDenied({ tool: 'Bash', kind: 'bash', summary: 'rm -rf /tmp/x', detail: 'rm -rf /tmp/x', why: 'It deletes files.' });
+        return { ok: true, session: 'fake-1' } as TurnEnd;
+      },
+    ]);
+    await post('discuss/start', {});
+    await settled();
+    const [item] = await items();
+    expect(item).toMatchObject({ type: 'denied', why: 'It deletes files.' });
+    expect((await post('permission', { id: item.id, answer: 'session' })).status).toBe(400);
+    expect((await post('permission', { id: item.id, answer: 'allow', lang: 'en' })).status).toBe(200);
+    await settled();
+    expect(fake.sent.at(-1)).toContain('I allow this exact call: `rm -rf /tmp/x` Please run it again.');
+    expect(fake.sent.at(-1)).toContain('They allow that exact call now');
+    expect(currentDiscussion(dir)!.said.at(-1)).toMatchObject({ role: 'captain', text: 'I allow this exact call: `rm -rf /tmp/x` Please run it again.' });
+    expect(await items()).toEqual([]);
+  });
+});

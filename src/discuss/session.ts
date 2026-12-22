@@ -4,6 +4,7 @@
 // goes back as the tool's result, and nothing reaches the person.
 
 import type { TurnEnd } from '../sdk.ts';
+import type { PermissionAnswer, PermissionAsk, PermissionDenied, ToolStep } from '../agent-tools.ts';
 import { PENDING_RE } from '../points.ts';
 import { due, isPointId, MAX_PLAN, type Discussion, type Draft, type Question } from './log.ts';
 
@@ -14,6 +15,10 @@ export interface Handlers {
   onPlan(qs: Question[]): string | null;
   onDrafts(d: Draft[], noChange: { decision: string; reason: string }[]): string | null;
   onText(text: string): void;
+  /** A built-in tool call, an ask the person answers, a call refused (src/sdk.ts). */
+  onTool?(step: ToolStep): void;
+  onAsk?(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionAnswer>;
+  onDenied?(denied: PermissionDenied): void;
 }
 export type { TurnEnd };
 /**
@@ -24,7 +29,7 @@ export type { TurnEnd };
  * fails with it. `askedBack`: the message is the person's own question, whose answer is never dropped.
  */
 export interface Session { send(text: string, opts?: { askedBack?: boolean }): Promise<TurnEnd>; stop(): void; close(): void }
-export type OpenSession = (o: { system: string; model?: string; resume: string | null; handlers: Handlers }) => Session;
+export type OpenSession = (o: { system: string; model?: string; resume: string | null; handlers: Handlers; design?: string }) => Session;
 
 /** The first id in `ids` that comes twice. */
 const twice = (ids: string[]) => ids.find((id, i) => ids.indexOf(id) !== i);

@@ -30,7 +30,8 @@ spec and the conversation, and name what is still open in your reply.
 
 ## Your tool
 
-`edit_design` replaces text in the spec. You have no files and no commands.
+`edit_design` replaces text in the spec, and it is the only way to change the spec. Your other tools (the web, a shell,
+reading files) are for looking things up; the system text says how to use them.
 
 - `old` is copied exactly from the spec, with its line breaks and indents, and must be in the spec once. Quote enough
   around the place for that, and no more.

@@ -172,6 +172,17 @@ export function discussAgent(name = 'talk'): DiscussAgent {
     /** The first question asked back fails. */
     askfail: [talk, () => ({ ok: false, reason: 'agent', detail: 'It broke' }), ...always(talk)],
     hang: [() => 'hang', ...always(talk)],
+    /** Claude Code's own tools: a step, then a call auto mode asks about; the round comes once it is answered. */
+    tools: [
+      async (h, text) => {
+        h.onTool?.({ tool: 'WebFetch', kind: 'web', summary: 'https://docs.example/refunds' });
+        await h.onAsk!({ tool: 'Bash', kind: 'gh', summary: 'gh pr view 812', detail: 'gh pr view 812 --comments', why: 'It reads a pull request.' }, new AbortController().signal);
+        await wait(1500);
+        talk(h, text);
+        return { ok: true, session: 'fake-1' };
+      },
+      ...always(talk),
+    ],
   };
   return {
     open: fakeSession(steps[name] ?? always(talk)).open,

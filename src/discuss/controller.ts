@@ -18,7 +18,8 @@ import { openPoints, pointIn, readyComments } from '../points.ts';
 import type { DesignStore } from '../store.ts';
 import { append, currentDiscussion, due, EventError, startDiscussion, type Discussion, type Event } from './log.ts';
 import { budgetLeft, taskFiles } from '../files.ts';
-import { answersMessage, askedBack, firstMessage, reopened, WANTS_COMMENTS, WANTS_DEEPER, WANTS_POINTS } from './prompt.ts';
+import { toolsText, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from '../agent-tools.ts';
+import { allowedCall, answersMessage, askedBack, firstMessage, reopened, WANTS_COMMENTS, WANTS_DEEPER, WANTS_POINTS } from './prompt.ts';
 import { discussModel, installSdk, openSdkSession, sdkState } from './sdk.ts';
 import { checkDrafts, checkPlan, checkRound, type OpenSession, type Session, type TurnEnd } from './session.ts';
 
@@ -38,12 +39,14 @@ export interface DiscussState {
   busy: boolean;
   /** What the running turn has written so far, or the last line of the install. */
   live?: string;
+  /** The built-in tool calls of the running turn, oldest first. */
+  steps?: ToolStep[];
   /** Why the last turn or install failed; gone once another starts. */
   error?: { reason: Exclude<TurnEnd, { ok: true }>['reason'] | 'install' | 'internal'; detail: string; loginHint: string };
 }
 
 /** Why a turn runs, beyond the state of the questions: the person asked back, reopened one, or wants the drafts, the open points or a further look. */
-type Want = { t: 'go' | 'drafts' | 'points' | 'deeper' } | { t: 'ask'; id: string; text: string } | { t: 'reopen'; id: string };
+type Want = { t: 'go' | 'drafts' | 'points' | 'deeper' } | { t: 'ask'; id: string; text: string } | { t: 'reopen'; id: string } | { t: 'allow'; text: string };
 
 interface Turn {
   want: Want;
@@ -54,6 +57,7 @@ interface Turn {
   stopped: boolean;
   notes: string[];
   text: string[];
+  steps: ToolStep[];
   /** How long the text is, joined. */
   size: number;
 }
@@ -71,6 +75,7 @@ interface Live {
 
 const REPO_LIMIT = { files: 40, bytes: 100 * 1024 };
 const MAX_ASK = 20_000;
+const MAX_STEPS = 40;
 const CLOSED = 'the discussion was closed';
 
 export function discussController(o: {
@@ -85,6 +90,13 @@ export function discussController(o: {
   inRound(ids: string[]): boolean;
   announce(s: DiscussState): void;
   agent?: DiscussAgent;
+  /** Where the agent's asks and refusals go (src/design-app.ts); `turnOver`: the turn ended; `reset`: the session did. */
+  perms?: {
+    ask(a: PermissionAsk, signal: AbortSignal): Promise<PermissionAnswer>;
+    denied(d: PermissionDenied): void;
+    turnOver(): void;
+    reset(): void;
+  };
 }) {
   const agent = o.agent ?? SDK;
   let live: Live | null = null;
@@ -102,7 +114,8 @@ export function discussController(o: {
   const writable = () => !closed && o.intact();
   const state = (): DiscussState => {
     const text = installing ? installing.line : running ? capText([...running.notes, ...running.text].join('\n\n')) : '';
-    return { state: agent.state(), discussion: currentDiscussion(o.dir), busy: !!turn || !!installing, ...(text ? { live: text } : {}), ...(error ? { error } : {}) };
+    const steps = running?.steps ?? [];
+    return { state: agent.state(), discussion: currentDiscussion(o.dir), busy: !!turn || !!installing, ...(text ? { live: text } : {}), ...(steps.length ? { steps } : {}), ...(error ? { error } : {}) };
   };
   const announce = () => {
     if (writable()) o.announce(state());
@@ -146,10 +159,20 @@ export function discussController(o: {
     const here = (f: () => string | null) => (live === me ? f() : CLOSED);
     const model = discussModel(o.config());
     const session = agent.open({
-      system: skillText('design-discuss'),
+      system: `${skillText('design-discuss')}\n\n${toolsText(o.dir)}`,
       model,
       resume: native,
+      design: o.dir,
       handlers: {
+        onTool: step => {
+          if (live !== me || !running) return;
+          running.steps = [...running.steps, step].slice(-MAX_STEPS);
+          announce();
+        },
+        onAsk: (a, signal) => (live === me && o.perms ? o.perms.ask(a, signal) : Promise.resolve('deny')),
+        onDenied: d => {
+          if (live === me) o.perms?.denied(d);
+        },
         onRound: questions => here(() => showQuestions((d, known, t, points) => checkRound(questions, d, known, t.asked, points), t => ({ t: 'round', questions, version: t.version }))),
         onPlan: questions => here(() => showQuestions((d, known, t, points) => checkPlan(questions, d, known, t.asked, points), t => ({ t: 'round', questions, version: t.version, plan: true }))),
         onDrafts: (drafts, noChange) =>
@@ -192,11 +215,12 @@ export function discussController(o: {
       const issues = checkDoc(doc).filter(i => !i.placeholderFor).map(i => `${i.target}: ${i.message.en}`);
       const comments = [...readyComments(doc), ...doc.comments.filter(c => c.status === 'applying')].map(c => `${c.target.join(' ')}: ${c.text}`);
       out.push(firstMessage(d, { md, version, issues, comments, points }, lang, repo.files, own));
-    } else if (t.want.t !== 'ask' || l.seen !== version || l.behind) {
+    } else if ((t.want.t !== 'ask' && t.want.t !== 'allow') || l.seen !== version || l.behind) {
       out.push(answersMessage(d, l.seen === version ? null : { md, version }, lang, points));
     }
     if (t.want.t === 'ask') out.push(askedBack(t.want.id, t.want.text, lang));
     if (t.want.t === 'reopen') out.push(reopened(t.want.id));
+    if (t.want.t === 'allow') out.push(allowedCall(t.want.text, lang));
     if (t.want.t === 'drafts') out.push(WANTS_COMMENTS);
     if (t.want.t === 'deeper') out.push(WANTS_DEEPER);
     if (t.want.t === 'points') out.push(WANTS_POINTS);
@@ -211,7 +235,7 @@ export function discussController(o: {
       session.close();
       live = Object.assign(openLive(native), { seen, behind });
     }
-    return live.session.send(compose(t, live), { askedBack: t.want.t === 'ask' });
+    return live.session.send(compose(t, live), { askedBack: t.want.t === 'ask' || t.want.t === 'allow' });
   };
 
   const run = async (t: Turn): Promise<void> => {
@@ -245,6 +269,7 @@ export function discussController(o: {
     }
     if (running !== t) return;
     running = null;
+    o.perms?.turnOver();
     // Another turn waits for this one: how that one ends is what counts.
     if (turn !== t) return;
     turn = null;
@@ -256,7 +281,7 @@ export function discussController(o: {
   // ---------------------------------------------------------------- the person's side
 
   const go = (want: Want): DiscussState => {
-    const t: Turn = { want, version: 0, asked: false, stopped: false, notes: [], text: [], size: 0 };
+    const t: Turn = { want, version: 0, asked: false, stopped: false, notes: [], text: [], steps: [], size: 0 };
     const wait = running ? ended : null;
     turn = t;
     error = undefined;
@@ -358,6 +383,18 @@ export function discussController(o: {
       return go({ t: 'ask', id, text });
     },
 
+    /**
+     * The person allows a call auto mode refused (`text` says which, in their words): a turn that asks the agent to
+     * run it again. While a turn runs, it waits for that one.
+     */
+    allow(text: string): DiscussState {
+      notClosed();
+      if (installing) throw new HttpError(409, 'busy: the Claude Agent SDK is being installed');
+      const d = current();
+      write(d, { t: 'say', role: 'captain', text });
+      return go({ t: 'allow', text });
+    },
+
     reopen(b: Record<string, unknown>): DiscussState {
       notBusy();
       const d = current();
@@ -405,6 +442,8 @@ export function discussController(o: {
     stop(): DiscussState {
       if (turn) turn.stopped = true;
       if (running) live?.session.stop();
+      // What the turn still asks the person is denied now, whatever its agent does.
+      if (running) o.perms?.turnOver();
       return state();
     },
 
@@ -458,5 +497,6 @@ export function discussController(o: {
     const l = live;
     live = turn = running = failed = null;
     l?.session.close();
+    o.perms?.reset();
   }
 }

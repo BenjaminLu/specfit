@@ -39,6 +39,21 @@ export function chatAgent(root: string): OpenChatSession {
       await gate(Number(said.slice(5, 6)));
     }
     if (said.startsWith('say ')) return h.onText(said.slice(4));
+    // Claude Code's own tools: steps, a call auto mode asks about, and one it refuses.
+    if (said === 'look up') {
+      h.onTool?.({ tool: 'WebSearch', kind: 'web', summary: 'Stripe refund policy' });
+      h.onTool?.({ tool: 'Bash', kind: 'git', summary: '~/code/api · git log -S "0.8"' });
+      const answer = await h.onAsk!(
+        { tool: 'Bash', kind: 'bash', summary: 'curl -s https://staging.example/refund', detail: 'curl -s https://staging.example/refund', why: 'It reaches an outside address.', session: 'Bash(curl:*)' },
+        new AbortController().signal,
+      );
+      return h.onText(`answer: ${answer}`);
+    }
+    if (said === 'blocked') {
+      h.onTool?.({ tool: 'Bash', kind: 'bash', summary: 'rm -rf /tmp/x' });
+      h.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'rm -rf /tmp/x', detail: 'rm -rf /tmp/x', why: 'It deletes files.' });
+      return h.onText('I could not run it.');
+    }
     if (said === 'fail') return { ok: false, reason: 'agent', detail: 'It broke' };
     if (said === 'rename') edit(h, ['  app->>api: POST /bookings\n', '  app->>api: POST /bookings, seats first\n']);
     // Four edits, one at a time: every view changes, and the step "pick" goes.

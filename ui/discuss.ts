@@ -7,6 +7,7 @@
 // While the middle has the whole window (UI.max), the question at hand is in a strip under it
 // (`renderStrip`): another drawing of the same state, with the same handlers.
 
+import { permsHTML, stepsHTML as toolStepsHTML } from './agent-steps.ts';
 import type { DiscussState } from '../src/discuss/controller.ts';
 import type { Answer, Decision, Discussion } from '../src/discuss/log.ts';
 import { replyHTML } from './reply.ts';
@@ -502,7 +503,10 @@ function errorHTML(): string {
   }`;
 }
 
-const working = (live?: string) => `<div class="msg-a"><div class="working">${T('The agent is thinking', 'agent 在想')}</div></div>${live ? said(live) : ''}`;
+const working = (live?: string) => {
+  const waits = S.perms.some(p => p.panel === 'discuss' && p.type === 'ask' && !p.answer);
+  return `<div class="msg-a"><div class="working">${T('The agent is thinking', 'agent 在想')}</div>${toolStepsHTML(S.disc?.steps ?? [], !waits)}</div>${live ? said(live) : ''}`;
+};
 const ownLogin = () => T('It uses the Claude Code login already on this machine. No API key.', '用的是這台機器上 Claude Code 的登入，不需要 API key。');
 
 function setupHTML(s: DiscussState): string {
@@ -706,6 +710,7 @@ function discussBodyHTML(): string {
   const onCard = talking && last?.role === 'captain' && last.question !== undefined && atHand()?.question.id === last.question;
   h += lineHTML(d, !openOf(d).length && !s.busy) + (onCard ? '' : errorHTML());
   if (s.busy && !usable() && !onCard) h += working(s.live);
+  h += permsHTML('discuss');
   const more = unasked(d).length;
   if (more && usable() && !open.length)
     h += `<div class="sugs"><button class="sug" data-disc="points" data-f="points"><b>${esc(T(`Answer the ${more} open question${more === 1 ? '' : 's'}`, `回答 ${more} 個待決定的問題`))}</b><small>${T('Left open in the design, with options to pick from', '設計裡還沒決定的事，用選的回答')}</small></button></div>`;

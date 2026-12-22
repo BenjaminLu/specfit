@@ -10,6 +10,8 @@ import { openChatSession } from '../src/chat-session.ts';
 import { append, startDiscussion, type Answer, type Discussion, type Draft, type Option, type Question } from '../src/discuss/log.ts';
 import { answersMessage, firstMessage } from '../src/discuss/prompt.ts';
 import { discussModel, installSdk, limits, openSdkSession, sdkState } from '../src/discuss/sdk.ts';
+import { openSession } from '../src/sdk.ts';
+import type { PermissionAnswer, PermissionAsk, PermissionDenied, ToolStep } from '../src/agent-tools.ts';
 import { checkDrafts, checkPlan, checkRound, type Handlers, type TurnEnd } from '../src/discuss/session.ts';
 import { fakeSession } from './fake-session.ts';
 
@@ -408,7 +410,7 @@ describe('openSdkSession', () => {
     restoreEnv();
   });
 
-  test('runs the claude on the PATH with no built-in tools and no settings, and keeps one session for several turns', async () => {
+  test("runs the claude on the PATH with Claude Code's own tools, the person's user settings and auto mode, and keeps one session for several turns", async () => {
     const s = open();
     const first = s.send('one');
     await until(() => runs[0]?.sent.length === 1);
@@ -416,13 +418,15 @@ describe('openSdkSession', () => {
       pathToClaudeCodeExecutable: join(bin(), 'claude'),
       model: 'opus',
       systemPrompt: 'SYSTEM',
-      tools: [],
-      settingSources: [],
+      tools: { type: 'preset', preset: 'claude_code' },
+      settingSources: ['user'],
+      permissionMode: 'auto',
       strictMcpConfig: true,
       allowedTools: ['mcp__specfit__ask_round', 'mcp__specfit__propose_plan', 'mcp__specfit__propose_comments'],
       // the design is in the prompt: an "@path" in it must not pull in a file
       verbatimPrompts: true,
     });
+    expect(typeof runs[0]!.options.canUseTool).toBe('function');
     // `env` replaces the whole environment: the login needs the rest of it
     expect(runs[0]!.options.env).toEqual({ ...process.env, CMUX_CLAUDE_HOOKS_DISABLED: '1' });
     expect(runs[0]!.options.resume).toBeUndefined();
@@ -467,6 +471,139 @@ describe('openSdkSession', () => {
     s.close();
   });
 
+  describe("Claude Code's own tools", () => {
+    let design: string;
+    let asked: { ask: PermissionAsk; signal: AbortSignal; answer(a: PermissionAnswer): void }[];
+    let steps: ToolStep[];
+    let denied: PermissionDenied[];
+    const tools = () => {
+      design = join(dir, 'home', 'booking');
+      mkdirSync(design, { recursive: true });
+      asked = [];
+      steps = [];
+      denied = [];
+      return openSession({
+        system: 'SYSTEM',
+        resume: null,
+        tools: [],
+        stopped: 'stopped',
+        design,
+        onText: () => {},
+        onTool: s => void steps.push(s),
+        onAsk: (ask, signal) => new Promise(answer => asked.push({ ask, signal, answer })),
+        onDenied: d => void denied.push(d),
+      });
+    };
+    const use = (name: string, input: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+      runs[0]!.options.canUseTool(name, input, { signal: new AbortController().signal, toolUseID: 't1', requestId: 'r1', ...extra });
+
+    test('the options: preset tools, user settings, auto mode, and edits in the design folder refused by rule and by hook', async () => {
+      const s = tools();
+      void s.send('go');
+      await until(() => runs[0]?.sent.length);
+      const o = runs[0]!.options;
+      expect(o.tools).toEqual({ type: 'preset', preset: 'claude_code' });
+      expect(o.settingSources).toEqual(['user']);
+      expect(o.permissionMode).toBe('auto');
+      expect(o.disallowedTools).toContain(`Edit(/${design}/**)`);
+      expect(o.disallowedTools).toContain(`Write(/${design}/**)`);
+      const hook = o.hooks.PreToolUse[0];
+      expect(hook.matcher).toBe('Write|Edit|MultiEdit|NotebookEdit');
+      expect((await hook.hooks[0]({ tool_name: 'Edit', tool_input: { file_path: join(design, 'design.md') } })).hookSpecificOutput.permissionDecision).toBe('deny');
+      expect(await hook.hooks[0]({ tool_name: 'Edit', tool_input: { file_path: join(dir, 'elsewhere.md') } })).toEqual({});
+      s.close();
+    });
+
+    test('a Write or Edit inside the design folder is denied without asking; one elsewhere is asked', async () => {
+      const s = tools();
+      void s.send('go');
+      await until(() => runs[0]?.sent.length);
+      for (const [name, input] of [
+        ['Write', { file_path: join(design, 'design.md'), content: 'x' }],
+        ['Edit', { file_path: join(design, 'files', 'new', 'a.md'), old_string: 'a', new_string: 'b' }],
+        ['NotebookEdit', { notebook_path: join(design, 'n.ipynb') }],
+        ['Write', { file_path: `${design}/../booking/.local.json`, content: '{}' }],
+      ] as const) {
+        const r = await use(name, input);
+        expect(r.behavior).toBe('deny');
+        expect(r.message).toContain("design's own folder");
+      }
+      expect(asked).toHaveLength(0);
+      const other = use('Write', { file_path: join(dir, 'booking-notes.md'), content: 'x' });
+      await until(() => asked.length === 1);
+      asked[0]!.answer('allow');
+      expect(await other).toEqual({ behavior: 'allow', updatedInput: { file_path: join(dir, 'booking-notes.md'), content: 'x' } });
+      s.close();
+    });
+
+    test('an ask carries the call, why, and what "for this conversation" allows; that answer adds the rules for the session only', async () => {
+      const s = tools();
+      void s.send('go');
+      await until(() => runs[0]?.sent.length);
+      const suggestions = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'curl:*' }], behavior: 'allow', destination: 'localSettings' }];
+      const call = use('Bash', { command: 'curl -s https://staging.example/x' }, { suggestions, decisionReason: 'It reaches an outside address.' });
+      await until(() => asked.length === 1);
+      expect(asked[0]!.ask).toEqual({ tool: 'Bash', kind: 'bash', summary: 'curl -s https://staging.example/x', detail: 'curl -s https://staging.example/x', why: 'It reaches an outside address.', session: 'Bash(curl:*)' });
+      asked[0]!.answer('session');
+      expect(await call).toEqual({
+        behavior: 'allow',
+        updatedInput: { command: 'curl -s https://staging.example/x' },
+        updatedPermissions: [{ ...suggestions[0], destination: 'session' }],
+      });
+      // An ask whose rule must not be kept offers no session answer, and a deny is a deny.
+      const once = use('Bash', { command: 'gh api x' }, { suggestions, suppressAlwaysAllowRule: true });
+      await until(() => asked.length === 2);
+      expect(asked[1]!.ask.session).toBeUndefined();
+      asked[1]!.answer('deny');
+      expect((await once).behavior).toBe('deny');
+      s.close();
+    });
+
+    test('stopping the turn denies the ask that waits, and no ask is made outside a turn', async () => {
+      const s = tools();
+      const turn = s.send('go');
+      await until(() => runs[0]?.sent.length);
+      const call = use('Bash', { command: 'curl x' });
+      await until(() => asked.length === 1);
+      s.stop();
+      expect(asked[0]!.signal.aborted).toBe(true);
+      expect((await call).behavior).toBe('deny');
+      expect((await turn).ok).toBe(false);
+      expect((await use('Bash', { command: 'curl y' })).behavior).toBe('deny');
+      expect(asked).toHaveLength(1);
+      s.close();
+    });
+
+    test('tool calls become steps; a refusal is reported with the input of its call', async () => {
+      const s = tools();
+      const turn = s.send('go');
+      await until(() => runs[0]?.sent.length);
+      runs[0]!.emit({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            { type: 'tool_use', id: 'u1', name: 'WebSearch', input: { query: 'stripe refunds' } },
+            { type: 'tool_use', id: 'u2', name: 'Bash', input: { command: 'cd ~/code/api && git log -S "0.8"' } },
+            { type: 'tool_use', id: 'u3', name: 'mcp__specfit__edit_design', input: {} },
+            { type: 'tool_use', id: 'u4', name: 'Bash', input: { command: 'rm -rf /tmp/x' } },
+          ],
+        },
+      });
+      runs[0]!.emit({ type: 'assistant', parent_tool_use_id: 'u9', message: { content: [{ type: 'tool_use', id: 'u5', name: 'Read', input: { file_path: '/a' } }] } });
+      runs[0]!.emit({ type: 'system', subtype: 'permission_denied', tool_name: 'Bash', tool_use_id: 'u4', decision_reason: 'It deletes files.', message: 'denied' });
+      runs[0]!.emit(ok());
+      await turn;
+      expect(steps).toEqual([
+        { tool: 'WebSearch', kind: 'web', summary: 'stripe refunds' },
+        { tool: 'Bash', kind: 'git', summary: '~/code/api · git log -S "0.8"' },
+        { tool: 'Bash', kind: 'bash', summary: 'rm -rf /tmp/x' },
+      ]);
+      expect(denied).toEqual([{ tool: 'Bash', kind: 'bash', summary: 'rm -rf /tmp/x', detail: 'rm -rf /tmp/x', why: 'It deletes files.' }]);
+      s.close();
+    });
+  });
+
   const say = (text: string) => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } });
 
   test.each<[string, boolean, string[]]>([
@@ -488,13 +625,13 @@ describe('openSdkSession', () => {
     s.close();
   });
 
-  test('the chat session has one tool, and takes edits', async () => {
+  test('the chat session has one tool of its own besides Claude Code\'s, and takes edits', async () => {
     const got: unknown[] = [];
     let long = '';
     const s = openChatSession({ system: 'CHAT', resume: null, handlers: { onEdits: e => (got.push(e), { ok: !long && got.length > 1, text: long || `call ${got.length}` }), onText: t => void seen.text.push(t) } });
     const t = s.send('go');
     await until(() => runs[0]?.sent.length);
-    expect(runs[0]!.options).toMatchObject({ systemPrompt: 'CHAT', tools: [], settingSources: [], allowedTools: ['mcp__specfit__edit_design'], verbatimPrompts: true });
+    expect(runs[0]!.options).toMatchObject({ systemPrompt: 'CHAT', tools: { type: 'preset', preset: 'claude_code' }, settingSources: ['user'], permissionMode: 'auto', allowedTools: ['mcp__specfit__edit_design'], verbatimPrompts: true });
     const edits = [{ old: 'a', new: 'b' }];
     expect(await runs[0]!.call('edit_design', { edits })).toEqual({ isError: true, content: [{ type: 'text', text: 'call 1' }] } as never);
     expect(await runs[0]!.call('edit_design', { edits })).toEqual({ content: [{ type: 'text', text: 'call 2' }] } as never);

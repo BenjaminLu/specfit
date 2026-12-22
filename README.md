@@ -43,6 +43,7 @@ specfit
 - **Follow what it is written from.** PRD and Design pages on Confluence: when one changes, Review changes turns the difference into points to decide.
 - **Files and issues of its own.** Drag files or folders (20 MB each) onto the tree under Document, or paste a GitHub issue or PR into References (read with your `gh`); the agents read them, and the tree marks what they read.
 - **Your own agent.** It runs the Claude Code or Codex already on your machine, as you. Specfit stores no credentials and never touches your code.
+- **An agent that can look things up.** In Chat and Discuss it searches the web, reads your linked repos' history with git and pull requests with gh, in auto mode with your own settings; what auto mode asks about waits for your Allow on the page.
 - **Room to talk.** Widen the side panel to half the window, or give it the whole window, for a long discussion.
 - **Hand it off.** Export `handoff.md` for any coding agent, `openapi.yaml`, `schema.dbml`, or a Confluence page that carries the design's source.
 

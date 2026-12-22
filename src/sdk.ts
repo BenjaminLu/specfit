@@ -3,12 +3,16 @@
 // the SDK, so it is not a dependency: it is installed the first time, after the person agrees, in
 // `<designs folder>/.specfit/sdk/`, without its own copy of Claude Code, and imported from there.
 //
-// The agent has no file, shell or web tools: only the ones a session is given, which run in this process.
+// The agent has Claude Code's built-in tools (the web, a shell, reading files), loads the person's own
+// user settings, and runs in auto mode: what auto mode cannot decide is asked of the person through
+// `onAsk`, and what it refuses is said through `onDenied` (src/agent-tools.ts). Its own tools, which
+// change the design, run in this process. It never writes a file inside the design's folder.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NOT_LOGGED_IN, QUIET } from './agent.ts';
+import { detailOf, guardedEdit, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
 import { designHome } from './home.ts';
 
 const SDK = '@anthropic-ai/claude-agent-sdk';
@@ -30,14 +34,30 @@ export interface Zod { string(): Schema; array(x: Schema): Schema; object(shape:
 interface ToolResult { isError?: boolean; content: { type: 'text'; text: string }[] }
 interface Message {
   type: string;
+  subtype?: string;
   session_id?: string;
   parent_tool_use_id?: string | null;
   error?: string;
-  message?: { content: { type: string; text?: string }[] };
+  message?: { content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[] };
   is_error?: boolean;
   result?: string;
   errors?: string[];
+  // A `permission_denied` system message.
+  tool_name?: string;
+  tool_use_id?: string;
+  decision_reason?: string;
 }
+/** The options canUseTool gets, as far as they are used here. */
+interface AskOptions {
+  signal?: AbortSignal;
+  suggestions?: { type: string; rules?: { toolName: string; ruleContent?: string }[]; directories?: string[]; destination: string }[];
+  decisionReason?: string;
+  title?: string;
+  description?: string;
+  suppressAlwaysAllowRule?: boolean;
+  autoModeUnchecked?: true;
+}
+type Permission = { behavior: 'allow'; updatedInput?: Record<string, unknown>; updatedPermissions?: unknown[] } | { behavior: 'deny'; message: string };
 interface Sdk {
   query(p: { prompt: AsyncIterable<unknown>; options: Record<string, unknown> }): AsyncIterable<Message> & { close(): void };
   tool(name: string, description: string, shape: Record<string, Schema>, handler: (args: any) => Promise<ToolResult>): object;
@@ -48,7 +68,7 @@ interface Sdk {
 
 /** The same folder for every design, also with `--here`: never inside a project. */
 const specfitDir = () => join(designHome({ cwd: process.cwd(), env: process.env }), '.specfit');
-const sdkDir = () => join(specfitDir(), 'sdk');
+export const sdkDir = () => join(specfitDir(), 'sdk');
 const claudePath = () => Bun.which('claude', { PATH: process.env.PATH ?? '' });
 
 const installed = () =>
@@ -127,6 +147,16 @@ function inbox() {
   };
 }
 
+/** What "for this conversation" would allow: the rules or folders of the suggestions. */
+function sessionLabel(suggestions: NonNullable<AskOptions['suggestions']>): string {
+  const parts = suggestions.flatMap(s => [
+    ...(s.rules ?? []).map(r => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)),
+    ...(s.directories ?? []),
+  ]);
+  const text = [...new Set(parts)].join(', ');
+  return text.length > 120 ? `${text.slice(0, 120)}…` : text || 'this';
+}
+
 /** What the CLI says when it is told to resume a session it does not have. */
 const NO_SESSION = /no conversation found/i;
 
@@ -165,6 +195,14 @@ export function openSession(o: {
   stopped: string;
   /** Each piece of text the agent writes. */
   onText(text: string): void;
+  /** The design's folder: no file tool may write inside it. */
+  design?: string;
+  /** Each call of a built-in tool the agent makes. */
+  onTool?(step: ToolStep): void;
+  /** A call auto mode asks about; `signal` aborts when the turn ends first. Without it, such calls are denied. */
+  onAsk?(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionAnswer>;
+  /** A call auto mode refused. */
+  onDenied?(denied: PermissionDenied): void;
 }): SdkSession {
   let session = o.resume; // the native session of the last turn that ended well
   let live: Live | null = null;
@@ -172,6 +210,10 @@ export function openSession(o: {
   let closed = false;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let silent: ReturnType<typeof setTimeout> | undefined;
+  /** Aborted when the running turn ends: the asks it is waiting on are denied. */
+  let asks = new AbortController();
+  /** How many asks wait for the person: the turn is not silent meanwhile. */
+  let waiting = 0;
 
   const drop = () => {
     clearTimeout(idle);
@@ -183,6 +225,7 @@ export function openSession(o: {
     clearTimeout(silent);
     const t = turn;
     turn = null;
+    asks.abort();
     if (!e.ok) drop();
     t?.resolve(e);
   };
@@ -193,13 +236,44 @@ export function openSession(o: {
   };
   const heard = () => {
     clearTimeout(silent);
-    if (turn) silent = setTimeout(() => finish({ ok: false, reason: 'timeout', detail: `no output for ${Math.round(limits.silentMs / 60_000)} minutes` }), limits.silentMs);
+    if (turn && !waiting) silent = setTimeout(() => finish({ ok: false, reason: 'timeout', detail: `no output for ${Math.round(limits.silentMs / 60_000)} minutes` }), limits.silentMs);
   };
 
   const start = ({ sdk, z }: { sdk: Sdk; z: Zod }): Live => {
     const input = inbox();
     let stderr = '';
     let login = false;
+    /** The calls of this run, by id: a refusal names only the id. */
+    const calls = new Map<string, { name: string; input: unknown }>();
+    const canUseTool = async (name: string, input: Record<string, unknown>, opts: AskOptions = {}): Promise<Permission> => {
+      if (guardedEdit(name, input, o.design, sdkDir())) return { behavior: 'deny', message: GUARD_MESSAGE };
+      const ask = o.onAsk;
+      if (!ask || !turn || live !== me) return { behavior: 'deny', message: 'Nobody can approve this call now. Do not try it another way.' };
+      const step = stepOf(name, input);
+      const suggestions = opts.suggestions ?? [];
+      const canSession = suggestions.length > 0 && !opts.suppressAlwaysAllowRule && !opts.autoModeUnchecked;
+      const why = [opts.title, opts.decisionReason, opts.description].filter((x, i, all): x is string => !!x?.trim() && all.indexOf(x) === i).join(' — ');
+      const signal = opts.signal ? AbortSignal.any([asks.signal, opts.signal]) : asks.signal;
+      if (signal.aborted) return { behavior: 'deny', message: 'The turn is over.' };
+      waiting++;
+      clearTimeout(silent);
+      let answer: PermissionAnswer;
+      try {
+        const gone = new Promise<PermissionAnswer>(r => signal.addEventListener('abort', () => r('deny'), { once: true }));
+        answer = await Promise.race([ask({ ...step, detail: detailOf(name, input), ...(why ? { why } : {}), ...(canSession ? { session: sessionLabel(suggestions) } : {}) }, signal), gone]);
+      } catch {
+        answer = 'deny';
+      } finally {
+        waiting--;
+        heard();
+      }
+      if (signal.aborted || answer === 'deny') return { behavior: 'deny', message: 'The person did not allow this call. Do not try it another way; say what you could not do.' };
+      return {
+        behavior: 'allow',
+        updatedInput: input,
+        ...(answer === 'session' && canSession ? { updatedPermissions: suggestions.map(s => ({ ...s, destination: 'session' })) } : {}),
+      };
+    };
     const q = sdk.query({
       prompt: input,
       options: {
@@ -209,10 +283,27 @@ export function openSession(o: {
         ...(o.model ? { model: o.model } : {}),
         ...(session ? { resume: session } : {}),
         systemPrompt: o.system,
-        tools: [],
-        settingSources: [],
+        // Claude Code's own tools and the person's own settings, as in their CLI; auto mode decides, and asks through canUseTool.
+        tools: { type: 'preset', preset: 'claude_code' },
+        settingSources: ['user'],
+        permissionMode: 'auto',
+        canUseTool,
         strictMcpConfig: true,
         allowedTools: o.tools.map(t => `mcp__specfit__${t.name}`),
+        disallowedTools: guardRules(o.design),
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: EDIT_TOOLS.join('|'),
+              hooks: [
+                async (h: { tool_name?: string; tool_input?: unknown }) =>
+                  guardedEdit(h.tool_name ?? '', h.tool_input, o.design, sdkDir())
+                    ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: GUARD_MESSAGE } }
+                    : {},
+              ],
+            },
+          ],
+        },
         mcpServers: {
           specfit: sdk.createSdkMcpServer({
             name: 'specfit',
@@ -236,6 +327,21 @@ export function openSession(o: {
 
     const onMessage = (m: Message) => {
       heard();
+      if (m.type === 'assistant') {
+        for (const b of m.message?.content ?? []) {
+          if (b.type !== 'tool_use' || !b.id || !b.name) continue;
+          calls.set(b.id, { name: b.name, input: b.input });
+          if (calls.size > 500) calls.delete(calls.keys().next().value!);
+          // Its own tools show what they do in their own way; a subagent's steps are its own.
+          if (turn && !m.parent_tool_use_id && !b.name.startsWith('mcp__specfit__')) o.onTool?.(stepOf(b.name, b.input));
+        }
+      }
+      if (m.type === 'system' && m.subtype === 'permission_denied' && turn && m.tool_name) {
+        const call = m.tool_use_id ? calls.get(m.tool_use_id) : undefined;
+        const input = call?.input ?? {};
+        if (!guardedEdit(m.tool_name, input, o.design, sdkDir()))
+          o.onDenied?.({ ...stepOf(m.tool_name, input), detail: detailOf(m.tool_name, input), why: m.decision_reason || (typeof (m as { message?: unknown }).message === 'string' ? ((m as { message?: unknown }).message as string) : '') });
+      }
       if (m.type === 'assistant' && !m.parent_tool_use_id) {
         // With `error` set, the text is the CLI's, not the agent's; it comes again in the result.
         if (m.error) login ||= m.error === 'authentication_failed' || m.error === 'oauth_org_not_allowed';
@@ -275,6 +381,7 @@ export function openSession(o: {
         if (state !== 'ready') return resolve({ ok: false, reason: 'missing', detail: state === 'noCli' ? 'claude is not on the PATH' : 'the Claude Agent SDK is not installed' });
         const { promise: ended, resolve: end } = Promise.withResolvers<TurnEnd>();
         const mine = (turn = { resolve: end, ended });
+        asks = new AbortController();
         resolve(ended);
         clearTimeout(idle);
         heard();

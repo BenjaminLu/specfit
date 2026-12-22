@@ -52,6 +52,8 @@ export interface DocView {
   apply: Round | null;
   /** The chat message in progress. */
   chat: ChatRound | null;
+  /** What the Chat and Discuss agents wait for the person to allow, and calls auto mode refused. */
+  permissions?: PermItem[];
   /** An import's agent stage in progress. */
   import: ImportRound | null;
   /** The references: pages (a PRD among them) and Figma files, and the repos and branches it is read against, by folder name: never a full path. */
@@ -165,6 +167,21 @@ export function viewOf(target: string): ViewId {
 
 export const DIAGRAM: Partial<Record<ViewId, true>> = { flow: true, seq: true, er: true };
 
+/** A call of the Chat or Discuss agent that waits for the person, or that auto mode refused (src/design-app.ts). */
+export interface PermItem {
+  id: string;
+  panel: 'chat' | 'discuss';
+  type: 'ask' | 'denied';
+  tool: string;
+  kind: string;
+  summary: string;
+  detail: string;
+  why?: string;
+  session?: string;
+  answer?: 'allow' | 'session' | 'deny';
+  at: string;
+}
+
 export const S: {
   data: DocView | null;
   /** An old version the captain opened read-only. */
@@ -181,7 +198,9 @@ export const S: {
   info: ChatInfo;
   /** The discussion (GET api/discuss), once read. */
   disc: DiscussState | null;
-} = { data: null, preview: null, live: null, round: null, chat: null, imp: null, log: { conversation: null, lines: [] }, info: { mode: 'round', canInstall: false, queue: { items: [], held: false, cleared: 0 } }, disc: null };
+  /** The agents' permission asks and refusals (api/doc, then the `permissions` event). */
+  perms: PermItem[];
+} = { perms: [], data: null, preview: null, live: null, round: null, chat: null, imp: null, log: { conversation: null, lines: [] }, info: { mode: 'round', canInstall: false, queue: { items: [], held: false, cleared: 0 } }, disc: null };
 
 type PageRefView = DocView['refs']['pages'][number];
 

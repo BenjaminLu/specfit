@@ -11,6 +11,7 @@ import { foldChanges, labelsOf, type ChangeRow } from './chat-changes.ts';
 import { numOf, targetLabel } from './comment-mode.ts';
 import { getLang, T, Tf } from './i18n.ts';
 import { install } from './discuss.ts';
+import { isMarked, linesHTML, parseLine, permsHTML, stepsHTML, doneHTML, type Step } from './agent-steps.ts';
 import { replyHTML } from './reply.ts';
 import { KIND, renderSide, setSide, undo } from './side.ts';
 import { api, counters, fullLabel, hooks, REG, S, SEEN, UI, VIEWS, viewName, viewOf, type ChatInfo, type DocView } from './state.ts';
@@ -265,7 +266,7 @@ function userHTML(l: ChatLine): string {
 function agentHTML(l: ChatLine, k: number): string {
   const steps = l.steps ?? [];
   const head = steps.length
-    ? `<details data-k="${k}"><summary>${esc(Tf('{m} · {n} steps', '{m} · {n} 個步驟', { m: modelLabel(l), n: steps.length }))}</summary>${steps.map(s => `<div class="stepl">${esc(s)}</div>`).join('')}</details>`
+    ? `<details data-k="${k}"><summary>${esc(Tf('{m} · {n} steps', '{m} · {n} 個步驟', { m: modelLabel(l), n: steps.length }))}</summary>${linesHTML(steps)}</details>`
     : `<div class="who">${esc(modelLabel(l))}</div>`;
   if (l.error) {
     const c = S.data?.config;
@@ -337,14 +338,32 @@ export function chatHTML(): string {
   }
   lines.forEach((l, k) => (s += l.role === 'user' ? userHTML(l) : agentHTML(l, k)));
   if (busy() && lines.at(-1)?.role === 'user') {
-    const live = (S.chat ?? S.round)?.lines.at(-1) ?? '';
-    s += `<div class="msg-a"><div class="working">${stopping() ? T('Stopping', '正在停止') : S.chat ? T('The agent is working', 'agent 正在處理') : T('The agent is applying the comments', 'agent 正在套用評論')}</div><div class="live" id="liveLine">${esc(live)}</div></div>`;
-  }
+    const all = (S.chat ?? S.round)?.lines ?? [];
+    const live = all.filter(l => !isMarked(l)).at(-1) ?? '';
+    s += `<div class="msg-a"><div class="working">${stopping() ? T('Stopping', '正在停止') : S.chat ? T('The agent is working', 'agent 正在處理') : T('The agent is applying the comments', 'agent 正在套用評論')}</div>${S.chat ? workHTML(all) : ''}<div class="live" id="liveLine">${esc(live)}</div></div>`;
+  } else s += permsHTML('chat', false);
   return s;
+}
+
+/** The running turn's tool steps, the last one under way, with its answered cards and the ones that wait. */
+function workHTML(lines: string[]): string {
+  const steps: Step[] = [];
+  let done = '';
+  for (const l of lines) {
+    const p = parseLine(l);
+    if ('step' in p) steps.push(p.step);
+    else if ('done' in p) done += doneHTML(p.done.answer !== 'deny', p.done.summary);
+  }
+  const waits = S.perms.some(p => p.panel === 'chat' && !p.answer && p.type === 'ask');
+  return stepsHTML(steps, !waits) + done + permsHTML('chat', false);
 }
 
 /** The latest step of the round, in the working turn. */
 export function liveLine(l: string): void {
+  if (isMarked(l)) {
+    if (UI.side === 'chat') renderSide();
+    return;
+  }
   const el = document.getElementById('liveLine');
   if (!el || el.textContent === l) return;
   el.textContent = l;

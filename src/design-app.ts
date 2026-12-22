@@ -56,6 +56,13 @@
 // POST /api/refs/review `{ url }` reviews a followed page's newer version (src/upstream.ts) as the
 // one round, 202 at once: `review:start`, `review:line`, `review:preview`, then `review:done`
 // (with how many "to confirm" comments it added) or `review:error`, and `refs:changed`.
+//
+// The Chat and Discuss agents have Claude Code's own tools in auto mode (src/agent-tools.ts). A call
+// auto mode asks about waits for the person: it is an item of `permissions` (in GET /api/doc and every
+// `permissions` event) until POST /api/permission `{ id, answer: allow|session|deny }` answers it, or its
+// turn ends, which denies it. A call auto mode refused is an item too; answering it `allow` sends, in
+// the same conversation, the person's word that they allow that call. It stays until answered, or
+// until the conversation or the discussion is replaced.
 
 import { dropEnd, isNewline } from './text.ts';
 import { capDetail } from './text-cap.ts';
@@ -88,6 +95,7 @@ import { openPoints, readyComments } from './points.ts';
 import { decisionRecords } from './discuss/log.ts';
 import { exportedDesign, ImportError, importStage, prepareImport, seenOf, versioned, type ImportErrorCode, type ImportInput } from './importer.ts';
 import { sdkState } from './sdk.ts';
+import { allowText, type PermissionAnswer, type PermissionAsk, type PermissionDenied } from './agent-tools.ts';
 import { atomicWrite, DesignStore, folderId, StaleError, type VersionEntry } from './store.ts';
 
 const DEBOUNCE_MS = 80;
@@ -794,6 +802,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       layout: readLayout(),
       apply: roundState(),
       chat: chatState(),
+      permissions: perms,
       import: importState(),
       review: reviewState(),
       refs: refsView(),
@@ -868,6 +877,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     clearInterval(r.poll);
     if (round !== r) return;
     round = null;
+    if (r.kind === 'chat') turnOver('chat');
     try {
       if (intact()) changed();
     } catch (e) {
@@ -1006,6 +1016,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
               started();
             },
             onEdit: doc => broadcast('chat:preview', previewOf(base, doc)),
+            onAsk: askPerm('chat'),
+            onDenied: deniedPerm('chat'),
           })
         : chatRound(store, cfg, msg, {
             signal: r.stop.signal,
@@ -1115,6 +1127,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     notClosed();
     if (round) throw new HttpError(409, `busy: the agent is ${doing()}; start a new conversation when it is done`);
     sessions.close();
+    resetPerms('chat');
     [cleared, queue, held] = [queue.length, [], false];
     const conversation = newConversation(dir);
     announceChat();
@@ -1364,10 +1377,95 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     return r.version;
   };
 
+  // ---------------------------------------------------------------- the agents' permission asks
+
+  type Panel = 'chat' | 'discuss';
+  interface PermItem {
+    id: string;
+    panel: Panel;
+    type: 'ask' | 'denied';
+    tool: string;
+    kind: string;
+    summary: string;
+    detail: string;
+    why?: string;
+    /** What "for this conversation" would allow, when it may. */
+    session?: string;
+    answer?: PermissionAnswer;
+    at: string;
+  }
+  let perms: PermItem[] = [];
+  /** The asks that wait, by id: answering one lets its call go on, or not. */
+  const asking = new Map<string, (a: PermissionAnswer) => void>();
+  const MAX_DENIED = 5;
+  const announcePerms = () => {
+    if (!closed) broadcast('permissions', { items: perms });
+  };
+  const newPermId = () => `p${randomBytes(6).toString('hex')}`;
+  const askPerm = (panel: Panel) => (a: PermissionAsk, signal: AbortSignal): Promise<PermissionAnswer> =>
+    new Promise(resolve => {
+      if (closed || signal.aborted) return resolve('deny');
+      const id = newPermId();
+      const onAbort = () => {
+        if (!asking.has(id)) return;
+        perms = perms.filter(p => p.id !== id);
+        asking.get(id)!('deny');
+        announcePerms();
+      };
+      asking.set(id, answer => {
+        asking.delete(id);
+        signal.removeEventListener('abort', onAbort);
+        resolve(answer);
+      });
+      signal.addEventListener('abort', onAbort, { once: true });
+      perms = [...perms, { ...a, id, panel, type: 'ask', at: new Date().toISOString() }];
+      announcePerms();
+    });
+  const deniedPerm = (panel: Panel) => (d: PermissionDenied) => {
+    if (closed) return;
+    const item: PermItem = { ...d, id: newPermId(), panel, type: 'denied', at: new Date().toISOString() };
+    const mine = perms.filter(p => p.panel === panel && p.type === 'denied' && !p.answer);
+    const drop = new Set(mine.slice(0, Math.max(0, mine.length + 1 - MAX_DENIED)).map(p => p.id));
+    perms = [...perms.filter(p => !drop.has(p.id)), item];
+    announcePerms();
+  };
+  /** A panel's turn ended: what it still asked is denied, and what was answered goes; a refusal not answered stays. */
+  const turnOver = (panel: Panel, all = false) => {
+    for (const p of perms) if (p.panel === panel && p.type === 'ask' && !p.answer) asking.get(p.id)?.('deny');
+    const before = perms.length;
+    perms = perms.filter(p => p.panel !== panel || (!all && p.type === 'denied' && !p.answer));
+    if (perms.length !== before) announcePerms();
+  };
+  const resetPerms = (panel: Panel) => turnOver(panel, true);
+  /** POST /api/permission. */
+  const answerPerm = (b: Record<string, unknown>) => {
+    notClosed();
+    const { id, answer } = b;
+    if (typeof id !== 'string') throw new HttpError(400, 'id must be the id of an ask');
+    if (answer !== 'allow' && answer !== 'session' && answer !== 'deny') throw new HttpError(400, 'answer must be allow, session or deny');
+    const item = perms.find(p => p.id === id);
+    if (!item || item.answer) throw new HttpError(404, `no ask ${id.slice(0, 40)} waits for an answer`);
+    if (item.type === 'ask') {
+      if (answer === 'session' && !item.session) throw new HttpError(400, 'this call cannot be allowed for the whole conversation');
+      item.answer = answer;
+      asking.get(id)?.(answer);
+    } else {
+      if (answer === 'session') throw new HttpError(400, 'a refused call is allowed once, or dismissed');
+      if (answer === 'allow') {
+        const text = allowText(item.detail, sentLang(b.lang) ?? replyLang(dir, undefined, config()));
+        if (item.panel === 'chat') sendChat({ text, view: typeof b.view === 'string' && (CHAT_VIEWS as readonly string[]).includes(b.view) ? b.view : 'prose', ...(typeof b.lang === 'string' ? { lang: b.lang } : {}) });
+        else discuss.allow(text);
+      }
+      item.answer = answer;
+    }
+    announcePerms();
+    return { items: perms };
+  };
+
   const discuss = discussController({ dir, store, config, intact, changed, inRound: ids => ids.some(id => !!round?.known.has(id)), announce: s => {
     broadcast('discuss', s);
     announceChat(); // the SDK may be there now
-  }, agent: opts.discuss });
+  }, agent: opts.discuss, perms: { ask: askPerm('discuss'), denied: deniedPerm('discuss'), turnOver: () => turnOver('discuss'), reset: () => resetPerms('discuss') } });
 
   // Both specfit.json files, as last announced: a change to either goes out as `config`.
   const configPaths = [join(dir, 'specfit.json'), sharedConfig];
@@ -1553,6 +1651,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     [/^\/api\/chat\/queue\/resume$/, { POST: () => json(resumeQueue(), 202) }],
     [/^\/api\/chat\/queue\/([^/]+)$/, { DELETE: (_, m) => json(unqueue(segment(m[1]!))) }],
     [/^\/api\/discuss$/, { GET: () => json(discuss.state()) }],
+    [/^\/api\/permission$/, { POST: async req => json(answerPerm(await body(req))) }],
     [/^\/api\/decisions$/, { GET: () => json(decisionRecords(dir)) }],
     [/^\/api\/discuss\/confirm$/, { POST: async req => json(discuss.confirm(await body(req)), 201) }],
     [/^\/api\/discuss\/(start|answers|ask|reopen)$/, { POST: async (req, m) => {
@@ -1636,6 +1735,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     async stop(how = {}) {
       gone = !!how.gone;
       closed = true;
+      for (const answer of [...asking.values()]) answer('deny');
       discuss.close();
       proposal.stop?.abort(new Error('Specfit is stopping'));
       checkStop.abort();
