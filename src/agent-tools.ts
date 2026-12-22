@@ -4,7 +4,8 @@
 // the design's linked repos are. The page shows steps and asks (ui/agent-steps.ts) by `kind`.
 
 import { existsSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, resolve, sep } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { Lang } from './agent.ts';
 import { git, linkedPath, readLinksDetailed } from './link.ts';
 
@@ -89,7 +90,9 @@ export const TOO_LONG_MESSAGE = `This call is too long to show the person in ful
 /** The tools that write a file, and where their path is. */
 export const EDIT_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
 export const GUARD_MESSAGE =
-  "This path is inside the design's own folder. Never write it with a file tool: change the design only through your Specfit tools.";
+  "This path is inside the design's own folder or Specfit's own folder (.specfit). Never write it with a file tool: change the design only through your Specfit tools.";
+export const BASH_GUARD_MESSAGE =
+  "This command names the design's own folder, the designs folder's specfit.json or Specfit's own folder (.specfit). Never touch them with a shell command: read the design with Read, and change it only through your Specfit tools.";
 
 const real = (p: string): string => {
   // The file may not exist yet: its folder, or the nearest one that does, decides.
@@ -107,23 +110,56 @@ const real = (p: string): string => {
 };
 const inside = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 
-/** Whether this call would write a file inside `design` (the design's folder). `cwd`: where a relative path starts. */
-export function guardedEdit(tool: string, input: unknown, design: string | undefined, cwd: string): boolean {
-  if (!design || !EDIT_TOOLS.includes(tool)) return false;
+/**
+ * Whether this call would write a file inside `design` (the design's folder) or `specfit` (Specfit's own folder,
+ * `<home>/.specfit`, whose SDK this process imports). `cwd`: where a relative path starts.
+ */
+export function guardedEdit(tool: string, input: unknown, design: string | undefined, cwd: string, specfit?: string): boolean {
+  if (!EDIT_TOOLS.includes(tool)) return false;
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const raw = str(i.file_path) || str(i.notebook_path) || str(i.path);
   if (!raw) return false;
   const p = isAbsolute(raw) ? resolve(raw) : resolve(cwd, raw);
-  const d = resolve(design);
-  return inside(p, d) || inside(real(p), real(d));
+  return [design, specfit].some(dir => {
+    if (!dir) return false;
+    const d = resolve(dir);
+    return inside(p, d) || inside(real(p), real(d));
+  });
 }
 
 /** Deny rules for the same, in Claude Code's rule syntax: `//` starts an absolute path. */
-export function guardRules(design: string | undefined): string[] {
-  if (!design) return [];
+export function guardRules(design: string | undefined, specfit?: string): string[] {
   // resolve() leaves no slash at the end, but for the root.
-  const d = resolve(design);
-  return EDIT_TOOLS.map(t => `${t}(/${d === '/' ? '' : d}/**)`);
+  return [design, specfit].filter((d): d is string => !!d).flatMap(dir => {
+    const d = resolve(dir);
+    return EDIT_TOOLS.map(t => `${t}(/${d === '/' ? '' : d}/**)`);
+  });
+}
+
+const PATH_END = '(?![^/\\s\'"`;|&<>(){}*?$,:=\\\\])';
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The ways a command may write a path: as resolved, as real, and from ~ or $HOME. */
+function spellings(p: string): string[] {
+  const out = new Set([resolve(p), real(resolve(p))]);
+  const h = homedir();
+  for (const x of [...out]) if (x === h || x.startsWith(h + sep)) for (const at of ['~', '$HOME', '${HOME}']) out.add(at + x.slice(h.length));
+  return [...out];
+}
+
+/**
+ * Whether a shell command names the design's folder, `<home>/specfit.json` or Specfit's own folder (`.specfit`).
+ * A name that only starts the same (`booking-2` for `booking`) is not the folder. A command that gets there another
+ * way is not caught here: the turn's check of those files (src/turn-guard.ts) undoes what it changed.
+ */
+export function guardedBash(tool: string, input: unknown, design: string | undefined, home: string): boolean {
+  if (tool !== 'Bash') return false;
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const command = str(i.command);
+  if (!command) return false;
+  if (/\.specfit(?![\w-])/.test(command)) return true;
+  const names = [...(design ? spellings(design) : []), ...spellings(join(home, 'specfit.json'))];
+  // The name ends where a path name cannot go on: the end, a slash, a quote, a space or shell punctuation.
+  return names.some(n => new RegExp(escapeRe(n) + PATH_END).test(command));
 }
 
 // ---------------------------------------------------------------- the system text

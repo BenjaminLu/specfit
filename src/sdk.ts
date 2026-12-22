@@ -10,9 +10,10 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { join, resolve } from 'node:path';
 import { NOT_LOGGED_IN, QUIET } from './agent.ts';
-import { detailCut, detailOf, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
+import { BASH_GUARD_MESSAGE, detailCut, detailOf, guardedBash, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
 import { designHome } from './home.ts';
 
 const SDK = '@anthropic-ai/claude-agent-sdk';
@@ -67,8 +68,22 @@ interface Sdk {
 // ---------------------------------------------------------------- install
 
 /** The same folder for every design, also with `--here`: never inside a project. */
-const specfitDir = () => join(designHome({ cwd: process.cwd(), env: process.env }), '.specfit');
+const homeDir = () => designHome({ cwd: process.cwd(), env: process.env });
+export const specfitDir = () => join(homeDir(), '.specfit');
 export const sdkDir = () => join(specfitDir(), 'sdk');
+
+/**
+ * Where the agent runs: an empty folder per design, outside `.specfit` (whose SDK this process imports) and
+ * outside the design. Native sessions are kept per folder, so it is the same one for a design every time.
+ */
+export function agentDir(design: string | undefined): string {
+  const root = join(homeDir(), '.agent-work');
+  const dir = join(root, createHash('sha256').update(resolve(design ?? homeDir())).digest('hex').slice(0, 16));
+  mkdirSync(dir, { recursive: true });
+  // The designs folder may be in a git repo.
+  if (!existsSync(join(root, '.gitignore'))) writeFileSync(join(root, '.gitignore'), '*\n');
+  return dir;
+}
 const claudePath = () => Bun.which('claude', { PATH: process.env.PATH ?? '' });
 
 const installed = () =>
@@ -254,8 +269,13 @@ export function openSession(o: {
     let login = false;
     /** The calls of this run, by id: a refusal names only the id. */
     const calls = new Map<string, { name: string; input: unknown }>();
+    const cwd = agentDir(o.design);
+    const guard = (name: string, input: unknown): string | null =>
+      guardedEdit(name, input, o.design, cwd, specfitDir()) ? GUARD_MESSAGE : guardedBash(name, input, o.design, homeDir()) ? BASH_GUARD_MESSAGE : null;
+    const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
     const canUseTool = async (name: string, input: Record<string, unknown>, opts: AskOptions = {}): Promise<Permission> => {
-      if (guardedEdit(name, input, o.design, sdkDir())) return { behavior: 'deny', message: GUARD_MESSAGE };
+      const guarded = guard(name, input);
+      if (guarded) return { behavior: 'deny', message: guarded };
       const ask = o.onAsk;
       if (!ask || !turn || live !== me) return { behavior: 'deny', message: 'Nobody can approve this call now. Do not try it another way.' };
       const step = stepOf(name, input);
@@ -289,7 +309,7 @@ export function openSession(o: {
     const q = sdk.query({
       prompt: input,
       options: {
-        cwd: sdkDir(), // native sessions are kept per folder, so always the same one
+        cwd,
         pathToClaudeCodeExecutable: claudePath()!,
         env: { ...process.env, ...QUIET }, // replaces the whole environment
         ...(o.model ? { model: o.model } : {}),
@@ -302,19 +322,17 @@ export function openSession(o: {
         canUseTool,
         strictMcpConfig: true,
         allowedTools: o.tools.map(t => `mcp__specfit__${t.name}`),
-        disallowedTools: guardRules(o.design),
+        disallowedTools: guardRules(o.design, specfitDir()),
         hooks: {
-          PreToolUse: [
-            {
-              matcher: EDIT_TOOLS.join('|'),
-              hooks: [
-                async (h: { tool_name?: string; tool_input?: unknown }) =>
-                  guardedEdit(h.tool_name ?? '', h.tool_input, o.design, sdkDir())
-                    ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: GUARD_MESSAGE } }
-                    : {},
-              ],
-            },
-          ],
+          PreToolUse: [EDIT_TOOLS.join('|'), 'Bash'].map(matcher => ({
+            matcher,
+            hooks: [
+              async (h: { tool_name?: string; tool_input?: unknown }) => {
+                const guarded = guard(h.tool_name ?? '', h.tool_input);
+                return guarded ? deny(guarded) : {};
+              },
+            ],
+          })),
         },
         mcpServers: {
           specfit: sdk.createSdkMcpServer({
@@ -351,7 +369,7 @@ export function openSession(o: {
       if (m.type === 'system' && m.subtype === 'permission_denied' && turn && m.tool_name) {
         const call = m.tool_use_id ? calls.get(m.tool_use_id) : undefined;
         const input = call?.input ?? {};
-        if (!guardedEdit(m.tool_name, input, o.design, sdkDir()))
+        if (!guard(m.tool_name, input))
           o.onDenied?.({ ...stepOf(m.tool_name, input), detail: detailOf(m.tool_name, input), ...(detailCut(m.tool_name, input) ? { cut: true } : {}), why: m.decision_reason || (typeof (m as { message?: unknown }).message === 'string' ? ((m as { message?: unknown }).message as string) : '') });
       }
       if (m.type === 'assistant' && !m.parent_tool_use_id) {

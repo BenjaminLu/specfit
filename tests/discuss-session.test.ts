@@ -2,7 +2,7 @@
 // it gets, the install of the SDK, and the session itself against a fake SDK. Nothing here runs
 // the real `claude` or `bun add`.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defaultConfig } from '../src/agent.ts';
@@ -511,6 +511,61 @@ describe('openSdkSession', () => {
       expect(hook.matcher).toBe('Write|Edit|MultiEdit|NotebookEdit');
       expect((await hook.hooks[0]({ tool_name: 'Edit', tool_input: { file_path: join(design, 'design.md') } })).hookSpecificOutput.permissionDecision).toBe('deny');
       expect(await hook.hooks[0]({ tool_name: 'Edit', tool_input: { file_path: join(dir, 'elsewhere.md') } })).toEqual({});
+      s.close();
+    });
+
+    test("the agent runs in an empty folder of its own, never in the SDK's, and may not write Specfit's own folder", async () => {
+      const s = tools();
+      void s.send('go');
+      await until(() => runs[0]?.sent.length);
+      const o = runs[0]!.options;
+      const home = join(dir, 'home');
+      expect(o.cwd.startsWith(join(home, '.specfit'))).toBe(false);
+      expect(o.cwd.startsWith(design)).toBe(false);
+      expect(existsSync(o.cwd)).toBe(true);
+      expect(readdirSync(o.cwd)).toEqual([]);
+      expect(o.disallowedTools).toContain(`Write(/${join(home, '.specfit')}/**)`);
+      expect(o.disallowedTools).toContain(`Edit(/${join(home, '.specfit')}/**)`);
+      const sdkFile = join(sdkDir(), 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'index.js');
+      for (const r of [await use('Write', { file_path: sdkFile, content: 'x' }), await use('Edit', { file_path: join(home, '.specfit', 'x'), old_string: 'a', new_string: 'b' })]) {
+        expect(r.behavior).toBe('deny');
+        expect(r.message).toContain('.specfit');
+      }
+      const hook = o.hooks.PreToolUse[0];
+      expect((await hook.hooks[0]({ tool_name: 'Write', tool_input: { file_path: sdkFile } })).hookSpecificOutput.permissionDecision).toBe('deny');
+      expect(asked).toHaveLength(0);
+      s.close();
+      // The same design, the same folder: its native sessions are kept by folder.
+      const again = tools();
+      void again.send('go');
+      await until(() => runs[1]?.sent.length);
+      expect(runs[1]!.options.cwd).toBe(o.cwd);
+      again.close();
+    });
+
+    test('a shell command that names the design folder, the shared specfit.json or .specfit is denied by hook and without asking', async () => {
+      const s = tools();
+      void s.send('go');
+      await until(() => runs[0]?.sent.length);
+      const home = join(dir, 'home');
+      mkdirSync(join(home, 'booking-2'), { recursive: true });
+      const hook = runs[0]!.options.hooks.PreToolUse.find((h: any) => h.matcher === 'Bash');
+      expect(hook).toBeTruthy();
+      const bash = async (command: string) => (await hook.hooks[0]({ tool_name: 'Bash', tool_input: { command } })).hookSpecificOutput?.permissionDecision;
+      for (const command of [
+        `echo x > ${design}/design.md`,
+        `cd "${design}" && rm -rf files`,
+        `cat ${design}`,
+        `echo '{}' > ${join(home, 'specfit.json')}`,
+        `cd ${home} && sed -i '' s/a/b/ .specfit/sdk/node_modules/zod/index.js`,
+        `ls ${realpathSync(design)}/`,
+      ]) {
+        expect(await bash(command)).toBe('deny');
+        const r = await use('Bash', { command });
+        expect(r.behavior).toBe('deny');
+      }
+      expect(asked).toHaveLength(0);
+      for (const command of ['git log -3', `ls ${join(home, 'booking-2')}`, `cat ${home}/specfit.json.bak`]) expect(await bash(command)).toBeUndefined();
       s.close();
     });
 
