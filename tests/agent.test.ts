@@ -736,11 +736,45 @@ describe('applyRound', () => {
     expect(confined(c(['--profile=work']))).toBe(false);
     expect(confined(c(['--add-dir', '/tmp', '-m', 'x']))).toBe(false);
     expect(confined(c(['--dangerously-bypass-hook-trust']))).toBe(false);
-    expect(confined(c(['-c', 'sandbox_mode=read-only']))).toBe(true);
-    expect(confined(c(['-c', 'sandbox_mode="workspace-write"']))).toBe(true);
+    // sandbox_mode through -c is not on the list: only --sandbox names the sandbox.
+    expect(confined(c(['-c', 'sandbox_mode=read-only']))).toBe(false);
     expect(confined(c(['-c', 'web_search="live"']))).toBe(true);
     // Claude's -p is its print flag, not a profile.
     expect(confined(defaultConfig('claude'))).toBe(true);
+  });
+
+  test('confined(): Codex is confined only by a list of known args; anything else, or an attached short form, is not', () => {
+    const c = (command: string[], extraArgs?: string[]): AgentConfig => ({ agent: { command, loginHint: '', modelFlag: ['-m'], ...(extraArgs ? { extraArgs } : {}) }, lang: 'en' });
+    const base = ['codex', 'exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', '.'];
+    for (const extra of [
+      [],
+      ['--json', '-'],
+      ['-m', 'gpt-5', '--model=o3'],
+      ['--cd', '/tmp/x', '-s', 'read-only'],
+      ['-c', 'model="gpt-5"', '-c', 'model_reasoning_effort=high', '-c', 'web_search="live"', '-c', 'sandbox_workspace_write.network_access=true'],
+      ['--config=web_search="cached"'],
+      ['--sandbox=read-only'],
+    ]) expect([extra, confined(c([...base, ...extra]))]).toEqual([extra, true]);
+    for (const extra of [
+      ['-pdanger'],
+      ['-c', 'profile=danger'],
+      ['-c', 'sandbox_workspace_write.writable_roots=["/"]'],
+      ['-csandbox_mode=danger-full-access'],
+      ['-sdanger-full-access'],
+      ['-sread-only'],
+      ['--yolo'],
+      ['-c', 'sandbox_permissions=[]'],
+      ['--profile=x'],
+      ['-i', 'a.png'],
+      ['--approve-for-me'],
+      ['--sandbox', 'workspace-write', '--sandbox', 'danger-full-access'],
+    ]) expect([extra, confined(c([...base, ...extra]))]).toEqual([extra, false]);
+    // A sandbox must be named.
+    expect(confined(c(['codex', 'exec', '-C', '.']))).toBe(false);
+    // `env FOO=1 codex …` is still codex; extraArgs and the model flag count too.
+    expect(confined(c(['env', 'FOO=1', ...base]))).toBe(true);
+    expect(confined(c(base, ['-pdanger']))).toBe(false);
+    expect(confined({ ...c(base), agent: { ...c(base).agent, model: 'gpt-5' } })).toBe(true);
   });
 
   test('no open comments → ok, nothing run, version unchanged', async () => {

@@ -292,18 +292,40 @@ export function confined(cfg: AgentConfig): boolean {
   const cli = cliName(cfg.agent.command);
   if (cli === 'claude') return !unrestricted(cfg);
   if (cli !== 'codex') return false;
-  // An automated reviewer may let a command run outside the sandbox; a profile or a config value may change it;
-  // another writable folder, or hooks that run untrusted, reach past it.
-  if (all.some(w => CODEX_ESCAPES.includes(w.split('=')[0]!))) return false;
-  const settings = flagValues(all, ['-c', '--config']);
-  if (settings.some(kv => /^sandbox_permissions\b/.test(kv))) return false;
-  const mode = settings.filter(kv => /^sandbox_mode\s*=/.test(kv)).map(kv => kv.replace(/^sandbox_mode\s*=\s*/, '').replace(/^["']|["']$/g, ''));
-  const sandbox = [...flagValues(all, ['--sandbox', '-s']), ...mode];
-  return sandbox.length > 0 && sandbox.every(v => v === 'workspace-write' || v === 'read-only');
+  return codexConfined(all);
 }
 
-/** Codex flags after which its sandbox no longer bounds what a round can change. */
-const CODEX_ESCAPES = ['--approve-for-me', '-p', '--profile', '--add-dir', '--dangerously-bypass-hook-trust'];
+/** Codex `-c` keys that leave its sandbox as it is. */
+const CODEX_SAFE_CONFIG = new Set(['model', 'model_reasoning_effort', 'web_search', 'sandbox_workspace_write.network_access']);
+
+/**
+ * Codex is confined only when every arg after `codex` is one this list knows: a flag Specfit has no
+ * reason to doubt, a sandbox of workspace-write or read-only, a folder, a model, or a `-c` key that
+ * leaves the sandbox alone. A flag it does not know, or a short flag with its value attached (`-pX`,
+ * `-cX`, `-sX`), is not confined: a profile, another writable root or an automated reviewer reach past it.
+ */
+function codexConfined(all: string[]): boolean {
+  const at = all.findIndex((w, i) => !(i === 0 && basename(w) === 'env') && !/^\w+=/.test(w));
+  const args = all.slice(at + 1);
+  let sandboxes = 0;
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i]!;
+    if (w === 'exec' || w === '--skip-git-repo-check' || w === '--json' || w === '-') continue;
+    const eq = w.startsWith('--') ? w.indexOf('=') : -1;
+    const name = eq > 0 ? w.slice(0, eq) : w;
+    if (!['--sandbox', '-s', '-C', '--cd', '-m', '--model', '-c', '--config'].includes(name)) return false;
+    const value = eq > 0 ? w.slice(eq + 1) : args[++i];
+    if (value === undefined) return false;
+    if (name === '--sandbox' || name === '-s') {
+      if (value !== 'workspace-write' && value !== 'read-only') return false;
+      sandboxes++;
+    } else if (name === '-c' || name === '--config') {
+      const key = value.slice(0, Math.max(0, value.indexOf('='))).trim();
+      if (!CODEX_SAFE_CONFIG.has(key)) return false;
+    }
+  }
+  return sandboxes > 0;
+}
 
 /** `--flag value…` or `--flag=value`: the values a flag takes, up to the next flag. */
 function flagValues(args: string[], names: string[]): string[] {
