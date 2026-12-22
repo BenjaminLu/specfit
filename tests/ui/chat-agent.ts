@@ -54,6 +54,10 @@ export function chatAgent(root: string): OpenChatSession {
       h.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'rm -rf /tmp/x', detail: 'rm -rf /tmp/x', why: 'It deletes files.' });
       return h.onText('I could not run it.');
     }
+    if (said === 'too long') {
+      h.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'echo', detail: `echo ${'x'.repeat(4000)}…`, why: 'too long to show in full', cut: true });
+      return h.onText('I could not run it.');
+    }
     if (said === 'fail') return { ok: false, reason: 'agent', detail: 'It broke' };
     if (said === 'rename') edit(h, ['  app->>api: POST /bookings\n', '  app->>api: POST /bookings, seats first\n']);
     // Four edits, one at a time: every view changes, and the step "pick" goes.

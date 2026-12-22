@@ -58,6 +58,18 @@ test("a refused call's card sends the person's allow as a new chat message", asy
   expect(app.errors).toEqual([]);
 });
 
+test('a refused call too long to show in full has no Allow, only Dismiss', async ({ page, app }) => {
+  await open(page, app);
+  await send(page, 'too long');
+  const card = page.locator('#sideBody .perm.denied');
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await expect(card.locator('[data-perm="allow"]')).toHaveCount(0);
+  await expect(card).toContainText('太長');
+  await card.locator('[data-perm="deny"]').click();
+  await expect(page.locator('#sideBody .perm.denied')).toHaveCount(0);
+  expect(app.errors).toEqual([]);
+});
+
 test.describe('Discuss', () => {
   test.use({ discuss: 'tools' });
   test('shows the steps and an ask card while the agent thinks; Allow collapses it', async ({ page, app }) => {
