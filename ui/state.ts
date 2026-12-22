@@ -130,6 +130,8 @@ export interface ChatInfo {
   mode: 'session' | 'round';
   /** Claude Code without the Agent SDK: installing it makes chat a session. */
   canInstall: boolean;
+  /** The install there is from an earlier Specfit, without the browser: it is offered again, and says why. */
+  old?: boolean;
   /** `held`: the queue waits for the person. `cleared`: how many messages the last New chat dropped. */
   queue: { items: { id: string; text: string; target?: string; view: string; at: string }[]; held: boolean; cleared: number };
 }

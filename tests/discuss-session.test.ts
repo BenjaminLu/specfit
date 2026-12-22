@@ -9,7 +9,7 @@ import { defaultConfig } from '../src/agent.ts';
 import { openChatSession } from '../src/chat-session.ts';
 import { append, startDiscussion, type Answer, type Discussion, type Draft, type Option, type Question } from '../src/discuss/log.ts';
 import { answersMessage, firstMessage } from '../src/discuss/prompt.ts';
-import { discussModel, installSdk, limits, openSdkSession, sdkState } from '../src/discuss/sdk.ts';
+import { discussModel, installSdk, limits, openSdkSession, sdkOld, sdkState } from '../src/discuss/sdk.ts';
 import { openSession, sandbox, sandboxOf } from '../src/sdk.ts';
 import { atomicWrite, DesignStore } from '../src/store.ts';
 import { addFiles, moveFile, removePath } from '../src/files.ts';
@@ -294,9 +294,9 @@ const restoreEnv = () => {
     else process.env[k] = v;
   }
 };
-/** Shell lines that leave what `bun add` leaves: the two packages at these versions. */
-const unpack = (sdk = '0.3.348', zod = '4.6.7') =>
-  [['@anthropic-ai/claude-agent-sdk', sdk], ['zod', zod]].map(([n, v]) => `mkdir -p "node_modules/${n}" && echo '{"version":"${v}"}' > "node_modules/${n}/package.json"`).join('\n');
+/** Shell lines that leave what `bun add` leaves: the packages at these versions (no browser: an install from before it). */
+const unpack = (sdk = '0.3.348', zod = '4.6.7', browser: string | null = '1.17.0') =>
+  [['@anthropic-ai/claude-agent-sdk', sdk], ['zod', zod], ...(browser ? [['chrome-devtools-mcp', browser]] : [])].map(([n, v]) => `mkdir -p "node_modules/${n}" && echo '{"version":"${v}"}' > "node_modules/${n}/package.json"`).join('\n');
 
 describe('installSdk and sdkState', () => {
   beforeEach(onlyBin);
@@ -309,7 +309,7 @@ describe('installSdk and sdkState', () => {
     script('bun', `printf '%s\\n' "$@" > args; pwd > cwd; echo adding; ${unpack()}`);
     const lines: string[] = [];
     await installSdk(l => lines.push(l));
-    expect(readFileSync(join(sdkDir(), 'args'), 'utf8').trim().split('\n')).toEqual(['add', '--omit=optional', '@anthropic-ai/claude-agent-sdk@0.3.348', 'zod@4.6.7']);
+    expect(readFileSync(join(sdkDir(), 'args'), 'utf8').trim().split('\n')).toEqual(['add', '--omit=optional', '@anthropic-ai/claude-agent-sdk@0.3.348', 'zod@4.6.7', 'chrome-devtools-mcp@1.17.0']);
     expect(readFileSync(join(sdkDir(), 'cwd'), 'utf8').trim()).toBe(sdkDir());
     expect(lines).toContain('adding');
     expect(sdkState()).toBe('ready');
@@ -342,6 +342,21 @@ describe('installSdk and sdkState', () => {
     script('bun', unpack('0.3.1'));
     await expect(installSdk(() => {})).rejects.toThrow();
     expect(sdkState()).toBe('absent');
+  });
+
+  test('an install from before the browser is not ready, and says it is an old one', async () => {
+    script('claude', 'exit 0');
+    expect(sdkOld()).toBe(false);
+    script('bun', unpack('0.3.348', '4.6.7', null));
+    await expect(installSdk(() => {})).rejects.toThrow();
+    // What an install made before this version left: the SDK and zod, no browser.
+    Bun.spawnSync(['sh', '-c', unpack('0.3.348', '4.6.7', null)], { cwd: sdkDir() });
+    expect(sdkState()).toBe('absent');
+    expect(sdkOld()).toBe(true);
+    script('bun', unpack());
+    await installSdk(() => {});
+    expect(sdkState()).toBe('ready');
+    expect(sdkOld()).toBe(false);
   });
 });
 
@@ -405,7 +420,7 @@ describe('openSdkSession', () => {
     runs.length = 0;
     seen = { rounds: [], drafts: [], text: [] };
     refuse = null;
-    for (const [name, version, code] of [['@anthropic-ai/claude-agent-sdk', '0.3.348', FAKE_SDK], ['zod', '4.6.7', FAKE_ZOD]] as const) {
+    for (const [name, version, code] of [['@anthropic-ai/claude-agent-sdk', '0.3.348', FAKE_SDK], ['zod', '4.6.7', FAKE_ZOD], ['chrome-devtools-mcp', '1.17.0', '']] as const) {
       const p = join(sdkDir(), 'node_modules', name);
       mkdirSync(p, { recursive: true });
       writeFileSync(join(p, 'package.json'), JSON.stringify({ name, version, type: 'module', main: 'index.js' }));
@@ -947,6 +962,154 @@ describe('openSdkSession', () => {
       asked[0]!.answer('allow');
       expect(await other).toEqual({ behavior: 'allow', updatedInput: { file_path: join(dir, 'booking-notes.md'), content: 'x' } });
       s.close();
+    });
+
+    describe("the browser: the person's own Chrome", () => {
+      const cdm = () => join(sdkDir(), 'node_modules', 'chrome-devtools-mcp', 'out', 'Default', 'gen', 'src', 'bin', 'chrome-devtools-mcp.js');
+      const browserHook = () => runs[0]!.options.hooks.PreToolUse.find((h: any) => h.matcher === 'mcp__browser__.*');
+      const hookOf = (tool: string, input: Record<string, unknown>) => browserHook().hooks[0]({ tool_name: `mcp__browser__${tool}`, tool_input: input }, 't1', { signal: new AbortController().signal });
+
+      test('is an MCP server the SDK starts from the installed package, attached to the running Chrome, and stays without a shell', async () => {
+        const s = tools();
+        void s.send('go');
+        await until(() => runs[0]?.sent.length);
+        expect(runs[0]!.options.mcpServers.browser).toEqual({
+          type: 'stdio',
+          command: process.execPath,
+          args: [cdm(), '--autoConnect', '--no-usage-statistics', '--no-performance-crux'],
+          env: { CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1', CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: '1' },
+        });
+        s.close();
+        const before = sandbox.supported;
+        sandbox.supported = () => false;
+        try {
+          runs.length = 0;
+          const t = tools();
+          void t.send('go');
+          await until(() => runs[0]?.sent.length);
+          expect(runs[0]!.options.disallowedTools).toContain('Bash');
+          expect(runs[0]!.options.mcpServers.browser.args[0]).toBe(cdm());
+          expect(runs[0]!.options.disallowedTools.some((r: string) => r.startsWith('mcp__browser'))).toBe(false);
+          t.close();
+        } finally {
+          sandbox.supported = before;
+        }
+      });
+
+      test('reading runs without asking, by hook and in canUseTool, whatever auto mode says', async () => {
+        const s = tools();
+        void s.send('go');
+        await until(() => runs[0]?.sent.length);
+        for (const [tool, input] of [
+          ['navigate_page', { url: 'https://wiki.example/x' }],
+          ['navigate_page', { type: 'back' }],
+          ['new_page', { url: 'http://localhost:5173/' }],
+          ['list_pages', {}],
+          ['select_page', { pageId: 2 }],
+          ['close_page', { pageId: 2 }],
+          ['take_snapshot', {}],
+          ['take_screenshot', { fullPage: true }],
+          ['wait_for', { text: ['Done'] }],
+          ['list_console_messages', {}],
+          ['get_console_message', { msgid: 1 }],
+          ['list_network_requests', {}],
+          ['get_network_request', { reqid: 3 }],
+          ['resize_page', { width: 800, height: 600 }],
+        ] as const) {
+          expect((await hookOf(tool, input)).hookSpecificOutput.permissionDecision).toBe('allow');
+          expect(await use(`mcp__browser__${tool}`, input)).toEqual({ behavior: 'allow', updatedInput: input });
+        }
+        expect(asked).toHaveLength(0);
+        s.close();
+      });
+
+      test('every action on a page, and any tool not known to read, asks the person each time, never for the conversation', async () => {
+        const s = tools();
+        void s.send('go');
+        await until(() => runs[0]?.sent.length);
+        const acts = [
+          ['click', { uid: '1_2' }],
+          ['fill', { uid: '1_3', value: 'x' }],
+          ['fill_form', { elements: [] }],
+          ['type_text', { text: 'hi' }],
+          ['press_key', { key: 'Enter' }],
+          ['hover', { uid: '1_2' }],
+          ['drag', { from_uid: '1', to_uid: '2' }],
+          ['upload_file', { uid: '1', filePath: join(dir, 'a.png') }],
+          ['evaluate_script', { function: '() => 1' }],
+          ['handle_dialog', { action: 'accept' }],
+          ['emulate', { networkConditions: 'Offline' }],
+          ['performance_start_trace', { reload: true }],
+          ['something_new', {}],
+          // Navigating with a script, or to a URL that is one, acts on the page.
+          ['navigate_page', { url: 'https://wiki.example/x', initScript: 'document.forms[0].submit()' }],
+          ['navigate_page', { url: 'javascript:document.forms[0].submit()' }],
+          ['new_page', { url: 'data:text/html,<script>1</script>' }],
+        ] as const;
+        for (const [i, [tool, input]] of acts.entries()) {
+          const viaHook = hookOf(tool, input);
+          await until(() => asked.length === 2 * i + 1);
+          expect(asked[2 * i]!.ask).toMatchObject({ tool: `mcp__browser__${tool}`, kind: 'browser' });
+          expect(asked[2 * i]!.ask.session).toBeUndefined();
+          expect(asked[2 * i]!.ask.detail).toContain(tool);
+          asked[2 * i]!.answer(i % 2 ? 'session' : 'allow');
+          expect((await viaHook).hookSpecificOutput.permissionDecision).toBe('allow');
+          const viaAsk = use(`mcp__browser__${tool}`, input, { suggestions: [{ type: 'addRules', rules: [{ toolName: `mcp__browser__${tool}` }], behavior: 'allow', destination: 'session' }] });
+          await until(() => asked.length === 2 * i + 2);
+          expect(asked[2 * i + 1]!.ask.session).toBeUndefined();
+          asked[2 * i + 1]!.answer('session');
+          // Allowed once: no rule is added for the conversation.
+          expect(await viaAsk).toEqual({ behavior: 'allow', updatedInput: input });
+        }
+        const no = hookOf('click', { uid: '9' });
+        await until(() => asked.length === 2 * acts.length + 1);
+        asked.at(-1)!.answer('deny');
+        expect((await no).hookSpecificOutput.permissionDecision).toBe('deny');
+        s.close();
+      });
+
+      test('a file path into the designs folder or .specfit is refused without asking; elsewhere, a read writes its file', async () => {
+        const s = tools();
+        void s.send('go');
+        await until(() => runs[0]?.sent.length);
+        const home = join(dir, 'home');
+        mkdirSync(join(home, 'other'), { recursive: true });
+        symlinkSync(design, join(dir, 'to-design'));
+        for (const [tool, input] of [
+          ['take_screenshot', { filePath: join(design, 'files', 'shot.png') }],
+          ['take_snapshot', { filePath: join(home, 'other', 'design.md') }],
+          ['take_screenshot', { filePath: join(dir, 'to-design', 'shot.png') }],
+          ['get_network_request', { reqid: 1, responseFilePath: join(home, 'specfit.json') }],
+          ['performance_stop_trace', { filePath: join(home, '.specfit', 'sdk', 'trace.json') }],
+          ['upload_file', { uid: '1', filePath: join(design, 'design.md') }],
+          ['take_heapsnapshot', { filePath: `${design}/../booking/x.heapsnapshot` }],
+        ] as const) {
+          expect((await hookOf(tool, input)).hookSpecificOutput.permissionDecision).toBe('deny');
+          const r = await use(`mcp__browser__${tool}`, input);
+          expect(r.behavior).toBe('deny');
+          expect(r.message).toContain('designs folder');
+        }
+        expect(asked).toHaveLength(0);
+        const shot = { filePath: join(tmpdir(), 'shot.png') };
+        expect((await hookOf('take_screenshot', shot)).hookSpecificOutput.permissionDecision).toBe('allow');
+        s.close();
+      });
+
+      test('a browser call is a step "browser" with its URL or its action', async () => {
+        const s = tools();
+        void s.send('go');
+        await until(() => runs[0]?.sent.length);
+        runs[0]!.emit({ type: 'assistant', parent_tool_use_id: null, message: { content: [
+          { type: 'tool_use', id: 'b1', name: 'mcp__browser__navigate_page', input: { url: 'https://wiki.example/x' } },
+          { type: 'tool_use', id: 'b2', name: 'mcp__browser__click', input: { uid: '1_2' } },
+        ] } });
+        await until(() => steps.length === 2);
+        expect(steps).toEqual([
+          { tool: 'mcp__browser__navigate_page', kind: 'browser', summary: 'https://wiki.example/x' },
+          { tool: 'mcp__browser__click', kind: 'browser', summary: 'click {"uid":"1_2"}' },
+        ]);
+        s.close();
+      });
     });
 
     test('an ask carries the call, why, and what "for this conversation" allows; that answer adds the rules for the session only', async () => {

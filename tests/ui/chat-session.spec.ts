@@ -353,6 +353,20 @@ test.describe('without the SDK', () => {
   });
 });
 
+test.describe('with an install from before the browser', () => {
+  test.use({ discuss: 'old' });
+
+  test('the offer says why, and comes back even when the first one was closed', async ({ page, app }) => {
+    await page.addInitScript(() => localStorage.setItem('sf-chat-install', 'off'));
+    await open(page, app);
+    const offer = page.locator('.cw-offer');
+    await expect(offer).toContainText('Chrome');
+    await expect(offer).toContainText('chrome-devtools-mcp');
+    await offer.locator('[data-chat="install"]').click();
+    await expect(offer).toHaveCount(0);
+  });
+});
+
 test.describe('in English', () => {
   test.use({ lang: 'en' });
 

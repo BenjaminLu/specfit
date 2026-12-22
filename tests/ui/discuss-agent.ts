@@ -150,7 +150,8 @@ const always = (s: Step): Step[] => Array<Step>(60).fill(s);
 
 /** A whole agent by name: `talk` unless the test needs something else. */
 export function discussAgent(name = 'talk'): DiscussAgent {
-  let state: 'ready' | 'absent' | 'noCli' = name === 'absent' || name === 'noCli' ? name : 'ready';
+  // `old`: an install from before the browser, which is offered again.
+  let state: 'ready' | 'absent' | 'noCli' = name === 'absent' || name === 'old' || name === 'noCli' ? (name === 'old' ? 'absent' : name) : 'ready';
   const steps: Record<string, Step[]> = {
     /** The turn goes on writing for a while after its round is there. */
     slow: [
@@ -187,6 +188,7 @@ export function discussAgent(name = 'talk'): DiscussAgent {
   return {
     open: fakeSession(steps[name] ?? always(talk)).open,
     state: () => state,
+    old: () => name === 'old' && state === 'absent',
     install: async onLine => {
       onLine('bun add v1.3');
       await wait(600);

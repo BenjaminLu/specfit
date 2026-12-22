@@ -60,3 +60,7 @@ Third-party code bundled in `ui/vendor/`, used unmodified:
 
 - [Mermaid](https://github.com/mermaid-js/mermaid) 11.17.2, MIT ([`ui/vendor/mermaid/LICENSE`](ui/vendor/mermaid/LICENSE)).
 - [elkjs](https://github.com/kieler/elkjs) 0.12.2, EPL-2.0 ([`ui/vendor/elkjs/LICENSE.md`](ui/vendor/elkjs/LICENSE.md)), which lays out the Redis view.
+
+Not bundled: installed with the Claude Agent SDK in `.specfit/sdk`, when you agree to it:
+
+- [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) 1.17.0, BSD-3-Clause, the browser of Chat and Discuss.

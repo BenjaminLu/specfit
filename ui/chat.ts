@@ -91,9 +91,9 @@ let reads = 0;
 let infos = 0;
 
 /** The server's word on how chat runs and what waits. */
-function takeInfo({ mode, canInstall, queue }: ChatInfo): void {
+function takeInfo({ mode, canInstall, old, queue }: ChatInfo): void {
   const was = S.info;
-  S.info = { mode, canInstall, queue };
+  S.info = { mode, canInstall, ...(old ? { old } : {}), queue };
   if (!queue.held) elsewhere = false;
   if (was.canInstall && mode === 'session') toast(T('Installed: from the next message, this is one continuous conversation', '裝好了：從下一則訊息開始，就是一段連續的對話'), 'ok');
   if (UI.side !== 'chat') return;
@@ -456,16 +456,21 @@ function queueHTML(items: ChatInfo['queue']['items']): string {
 }
 
 const OFFER = 'sf-chat-install';
+/** The offer after an install from before the browser: closing the first offer did not close this one. */
+const OLD_OFFER = 'sf-chat-install-browser';
+const offerKey = () => (S.info.old ? OLD_OFFER : OFFER);
 /** Claude Code without its SDK: chat works, and could be one conversation. Offered until it is closed. */
 function installHTML(): string {
-  if (S.info.mode !== 'round' || !S.info.canInstall || store.get(OFFER) === 'off') return '';
+  if (S.info.mode !== 'round' || !S.info.canInstall || store.get(offerKey()) === 'off') return '';
   const d = S.disc;
   if (d?.state === 'absent' && d.busy) return `<div class="cw-offer"><span>${T('Installing…', '安裝中…')} <span class="mono">${esc(d.live ?? '')}</span></span></div>`;
   const failed = d?.error?.reason === 'install' ? d.error.detail : null;
   return `<div class="cw-offer"><span${failed ? ` title="${esc(failed)}"` : ''}>${
     failed
       ? T('The install did not finish. Chat works as before.', '沒有安裝完成，對話照常可以用。')
-      : T('One continuous conversation: faster follow-ups, and it may restructure. Installs the Agent SDK (68 MB).', '讓對話連續不斷：追問更快，也能重組設計。會安裝 Agent SDK（68 MB）。')
+      : S.info.old
+        ? T('The agent can now read pages in your own Chrome (Confluence, private GitHub). This needs chrome-devtools-mcp (11 MB) beside the Agent SDK you installed.', 'agent 現在可以用你自己的 Chrome 讀網頁（Confluence、私有 GitHub）。需要在已裝的 Agent SDK 旁邊加裝 chrome-devtools-mcp（11 MB）。')
+        : T('One continuous conversation: faster follow-ups, and it may restructure. Installs the Agent SDK and a browser tool (79 MB).', '讓對話連續不斷：追問更快，也能重組設計。會安裝 Agent SDK 和瀏覽器工具（79 MB）。')
   }</span><button class="btn sm" data-chat="install">${failed ? T('Try again', '再試一次') : T('Install', '安裝')}</button><button class="x" data-chat="nooffer" aria-label="${esc(T('Do not offer this again', '不要再提示'))}" title="${esc(T('Do not offer this again', '不要再提示'))}">×</button></div>`;
 }
 
@@ -604,7 +609,7 @@ export function initChat(): void {
     else if (a === 'unqueue') void queueDo('DELETE', `api/chat/queue/${encodeURIComponent(b.dataset.id!)}`);
     else if (a === 'install') void install();
     else if (a === 'nooffer') {
-      store.set(OFFER, 'off');
+      store.set(offerKey(), 'off');
       renderCtx();
     }
     else if (a === 'changes') setSide('changes');

@@ -20,20 +20,24 @@ import { append, currentDiscussion, due, EventError, startDiscussion, type Discu
 import { budgetLeft, taskFiles } from '../files.ts';
 import { toolsText, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from '../agent-tools.ts';
 import { allowedCall, answersMessage, askedBack, firstMessage, reopened, WANTS_COMMENTS, WANTS_DEEPER, WANTS_POINTS } from './prompt.ts';
-import { discussModel, installSdk, openSdkSession, sdkState } from './sdk.ts';
+import { discussModel, installSdk, openSdkSession, sdkOld, sdkState } from './sdk.ts';
 import { checkDrafts, checkPlan, checkRound, type OpenSession, type Session, type TurnEnd } from './session.ts';
 
 /** What runs the agent: the Claude Agent SDK, or a script in the tests. */
 export interface DiscussAgent {
   open: OpenSession;
   state(): 'ready' | 'absent' | 'noCli';
+  /** An install from an earlier Specfit, without all this one needs: it is offered again. */
+  old?(): boolean;
   install(onLine: (l: string) => void): Promise<void>;
 }
-const SDK: DiscussAgent = { open: openSdkSession, state: sdkState, install: installSdk };
+const SDK: DiscussAgent = { open: openSdkSession, state: sdkState, old: sdkOld, install: installSdk };
 
 /** GET /api/discuss, every 202 and every `discuss` event. */
 export interface DiscussState {
   state: 'ready' | 'absent' | 'noCli';
+  /** Absent, as an install from an earlier Specfit lacks the browser. */
+  old?: true;
   discussion: Discussion | null;
   /** A turn or an install is running. */
   busy: boolean;
@@ -115,7 +119,8 @@ export function discussController(o: {
   const state = (): DiscussState => {
     const text = installing ? installing.line : running ? capText([...running.notes, ...running.text].join('\n\n')) : '';
     const steps = running?.steps ?? [];
-    return { state: agent.state(), discussion: currentDiscussion(o.dir), busy: !!turn || !!installing, ...(text ? { live: text } : {}), ...(steps.length ? { steps } : {}), ...(error ? { error } : {}) };
+    const st = agent.state();
+    return { state: st, ...(st === 'absent' && agent.old?.() ? { old: true as const } : {}), discussion: currentDiscussion(o.dir), busy: !!turn || !!installing, ...(text ? { live: text } : {}), ...(steps.length ? { steps } : {}), ...(error ? { error } : {}) };
   };
   const announce = () => {
     if (writable()) o.announce(state());

@@ -6,7 +6,9 @@
 // The agent has Claude Code's built-in tools (the web, a shell, reading files), loads the person's own
 // user settings, and runs in auto mode: what auto mode cannot decide is asked of the person through
 // `onAsk`, and what it refuses is said through `onDenied` (src/agent-tools.ts). Its own tools, which
-// change the design, run in this process.
+// change the design, run in this process. It also has a browser: chrome-devtools-mcp, installed with the SDK and
+// started by it, attached to the person's running Chrome with their logins. A hook decides each browser call
+// before auto mode: reading runs, every action on a page waits for the person, each time.
 //
 // What keeps the shell out of the designs folder (the designs, specfit.json, `.specfit` with the SDK this
 // process imports) is Claude Code's OS sandbox (sandboxOf): every command runs in it, it may not write the
@@ -24,13 +26,15 @@ import { homedir, tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { NOT_LOGGED_IN, QUIET } from './agent.ts';
-import { BASH_GUARD_MESSAGE, COMMAND_TOOLS, EXCLUDED_MESSAGE, excludedCall, excludedWords, SHELL_TOOLS, detailCut, detailOf, guardedBash, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
+import { BROWSER_GUARD_MESSAGE, BROWSER_PREFIX, browserReads, guardedBrowser, BASH_GUARD_MESSAGE, COMMAND_TOOLS, EXCLUDED_MESSAGE, excludedCall, excludedWords, SHELL_TOOLS, detailCut, detailOf, guardedBash, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
 import { designHome } from './home.ts';
 import { holdForeign } from './store.ts';
 import { markTurn, undoneText, undoTurn, type TurnMarks } from './turn-guard.ts';
 
 const SDK = '@anthropic-ai/claude-agent-sdk';
-const PINNED: Record<string, string> = { [SDK]: '0.3.348', zod: '4.6.7' };
+/** The browser tool: an MCP server the SDK starts, attached to the person's running Chrome. */
+const BROWSER = 'chrome-devtools-mcp';
+const PINNED: Record<string, string> = { [SDK]: '0.3.348', zod: '4.6.7', [BROWSER]: '1.17.0' };
 
 /**
  * Claude Code cuts the middle out of an error over about 11,000 characters, and puts another answer over
@@ -179,16 +183,29 @@ export function sandboxOf(...dirs: string[]): Record<string, unknown> {
 
 const claudePath = () => Bun.which('claude', { PATH: process.env.PATH ?? '' });
 
-const installed = () =>
-  Object.entries(PINNED).every(([name, version]) => {
-    try {
-      return JSON.parse(readFileSync(join(sdkDir(), 'node_modules', name, 'package.json'), 'utf8')).version === version;
-    } catch {
-      return false;
-    }
-  });
+const versionOf = (name: string): string | null => {
+  try {
+    return String(JSON.parse(readFileSync(join(sdkDir(), 'node_modules', name, 'package.json'), 'utf8')).version);
+  } catch {
+    return null;
+  }
+};
+const installed = () => Object.entries(PINNED).every(([name, version]) => versionOf(name) === version);
 
 export const sdkState = (): 'ready' | 'absent' | 'noCli' => (!claudePath() ? 'noCli' : installed() ? 'ready' : 'absent');
+/** An install from an earlier Specfit: the SDK is there, but not all of what this one needs (the browser). */
+export const sdkOld = (): boolean => !installed() && versionOf(SDK) !== null;
+
+/** The browser server, as the SDK starts it: from the installed package, attached to the person's running Chrome. */
+const browserServer = () => ({
+  type: 'stdio',
+  command: process.execPath,
+  args: [join(sdkDir(), 'node_modules', BROWSER, 'out', 'Default', 'gen', 'src', 'bin', 'chrome-devtools-mcp.js'), '--autoConnect', '--no-usage-statistics', '--no-performance-crux'],
+  // Nothing fetched or sent while it runs: no update check, no usage statistics.
+  env: { CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1', CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: '1' },
+});
+/** How long a hook may wait for the person to answer a browser action. */
+const ASK_HOOK_S = 24 * 3600;
 
 let installing: Promise<void> | null = null;
 /**
@@ -412,7 +429,9 @@ export function openSession(o: {
     const cwd = agentDir(o.design);
     const excluded = excludedOfUser();
     const guard = (name: string, input: unknown): string | null =>
-      guardedEdit(name, input, o.design, cwd, specfitDir(), designs)
+      guardedBrowser(name, input, cwd, designs, specfitDir())
+        ? BROWSER_GUARD_MESSAGE
+        : guardedEdit(name, input, o.design, cwd, specfitDir(), designs)
         ? GUARD_MESSAGE
         : guardedBash(name, input, o.design, designs)
           ? BASH_GUARD_MESSAGE
@@ -420,9 +439,8 @@ export function openSession(o: {
             ? EXCLUDED_MESSAGE
             : null;
     const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
-    const canUseTool = async (name: string, input: Record<string, unknown>, opts: AskOptions = {}): Promise<Permission> => {
-      const guarded = guard(name, input);
-      if (guarded) return { behavior: 'deny', message: guarded };
+    /** Asks the person about a call; `grant`: what "for this conversation" would add, if it may be offered. */
+    const askPerson = async (name: string, input: Record<string, unknown>, why: string, grant: { label: string; updates: unknown[] } | null, abort?: AbortSignal): Promise<Permission> => {
       const ask = o.onAsk;
       if (!ask || !turn || live !== me) return { behavior: 'deny', message: 'Nobody can approve this call now. Do not try it another way.' };
       const step = stepOf(name, input);
@@ -430,9 +448,7 @@ export function openSession(o: {
         o.onDenied?.({ ...step, detail: detailOf(name, input), why: TOO_LONG_MESSAGE, cut: true });
         return { behavior: 'deny', message: TOO_LONG_MESSAGE };
       }
-      const grant = !opts.suppressAlwaysAllowRule && !opts.autoModeUnchecked ? sessionGrant(opts.suggestions ?? []) : null;
-      const why = [opts.title, opts.decisionReason, opts.description].filter((x, i, all): x is string => !!x?.trim() && all.indexOf(x) === i).join(' — ');
-      const signal = opts.signal ? AbortSignal.any([asks.signal, opts.signal]) : asks.signal;
+      const signal = abort ? AbortSignal.any([asks.signal, abort]) : asks.signal;
       if (signal.aborted) return { behavior: 'deny', message: 'The turn is over.' };
       waiting++;
       clearTimeout(silent);
@@ -452,6 +468,17 @@ export function openSession(o: {
         updatedInput: input,
         ...(answer === 'session' && grant ? { updatedPermissions: grant.updates } : {}),
       };
+    };
+    /** A browser call: reading runs, anything else is the person's to allow, each time. */
+    const browserCall = (name: string, input: Record<string, unknown>, abort?: AbortSignal): Promise<Permission> =>
+      browserReads(name, input) ? Promise.resolve({ behavior: 'allow', updatedInput: input }) : askPerson(name, input, '', null, abort);
+    const canUseTool = async (name: string, input: Record<string, unknown>, opts: AskOptions = {}): Promise<Permission> => {
+      const guarded = guard(name, input);
+      if (guarded) return { behavior: 'deny', message: guarded };
+      if (name.startsWith(BROWSER_PREFIX)) return browserCall(name, input, opts.signal);
+      const grant = !opts.suppressAlwaysAllowRule && !opts.autoModeUnchecked ? sessionGrant(opts.suggestions ?? []) : null;
+      const why = [opts.title, opts.decisionReason, opts.description].filter((x, i, all): x is string => !!x?.trim() && all.indexOf(x) === i).join(' — ');
+      return askPerson(name, input, why, grant, opts.signal);
     };
     const q = sdk.query({
       prompt: input,
@@ -473,17 +500,35 @@ export function openSession(o: {
         allowedTools: o.tools.map(t => `mcp__specfit__${t.name}`),
         disallowedTools: [...guardRules(o.design, specfitDir(), designs), ...(noShell ? COMMAND_TOOLS : [])],
         hooks: {
-          PreToolUse: [EDIT_TOOLS.join('|'), SHELL_TOOLS.join('|')].map(matcher => ({
-            matcher,
-            hooks: [
-              async (h: { tool_name?: string; tool_input?: unknown }) => {
-                const guarded = guard(h.tool_name ?? '', h.tool_input);
-                return guarded ? deny(guarded) : {};
-              },
-            ],
-          })),
+          PreToolUse: [
+            ...[EDIT_TOOLS.join('|'), SHELL_TOOLS.join('|')].map(matcher => ({
+              matcher,
+              hooks: [
+                async (h: { tool_name?: string; tool_input?: unknown }) => {
+                  const guarded = guard(h.tool_name ?? '', h.tool_input);
+                  return guarded ? deny(guarded) : {};
+                },
+              ],
+            })),
+            {
+              // The browser is decided here, before auto mode: reading runs, an action waits for the person.
+              matcher: `${BROWSER_PREFIX}.*`,
+              timeout: ASK_HOOK_S,
+              hooks: [
+                async (h: { tool_name?: string; tool_input?: unknown }, _id: string | undefined, opts?: { signal?: AbortSignal }) => {
+                  const name = h.tool_name ?? '';
+                  const input = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>;
+                  const guarded = guard(name, input);
+                  if (guarded) return deny(guarded);
+                  const p = await browserCall(name, input, opts?.signal);
+                  return p.behavior === 'deny' ? deny(p.message) : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } };
+                },
+              ],
+            },
+          ],
         },
         mcpServers: {
+          browser: browserServer(),
           specfit: sdk.createSdkMcpServer({
             name: 'specfit',
             version: '1',

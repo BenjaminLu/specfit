@@ -26,7 +26,7 @@ export function parseLine(l: string): { step: Step } | { done: { answer: string;
 export const isMarked = (l: string) => l[0] === STEP_MARK || l[0] === DONE_MARK;
 
 const kindLabel = (kind: string) =>
-  kind === 'web' ? T('Web', '網頁') : kind === 'read' ? T('Read', '讀檔') : kind === 'bash' ? 'Bash' : kind;
+  kind === 'web' ? T('Web', '網頁') : kind === 'read' ? T('Read', '讀檔') : kind === 'bash' ? 'Bash' : kind === 'browser' ? T('Browser', '瀏覽器') : kind;
 
 /** The step lines; `running`: the last one is the call under way. */
 export function stepsHTML(steps: Step[], running = false): string {
@@ -82,8 +82,15 @@ function cardHTML(p: PermItem): string {
         : `<div class="pa">${btn('allow', T('Allow', '允許'), true)}</div>`
     }</div>`;
   }
-  const head = p.tool === 'Bash' ? T('The agent wants to run a command', 'agent 要執行一個指令') : Tf('The agent wants to use {t}', 'agent 要用 {t}', { t: p.tool });
-  return `<div class="perm" data-perm-id="${esc(p.id)}"><div class="ph">⚠ ${esc(head)} <i>· ${T('auto mode asks you', 'auto mode 要你決定')}</i></div><pre>${esc(p.detail)}</pre>${
+  const browser = p.kind === 'browser';
+  const head =
+    p.tool === 'Bash'
+      ? T('The agent wants to run a command', 'agent 要執行一個指令')
+      : browser
+        ? T('The agent wants to act in your Chrome', 'agent 要在你的 Chrome 裡操作')
+        : Tf('The agent wants to use {t}', 'agent 要用 {t}', { t: p.tool });
+  const who = browser ? T('Specfit asks for every action, with your logins', 'Specfit 每個操作都會問你，用的是你的登入') : T('auto mode asks you', 'auto mode 要你決定');
+  return `<div class="perm" data-perm-id="${esc(p.id)}"><div class="ph">⚠ ${esc(head)} <i>· ${who}</i></div><pre>${esc(p.detail)}</pre>${
     p.why ? `<div class="why">${esc(p.why)}</div>` : ''
   }<div class="pa">${btn('allow', T('Allow', '允許'), true)}${
     p.session ? btn('session', Tf('Allow {x} for this conversation', '這個對話都允許 {x}', { x: ruleLabel(p.session) })) : ''

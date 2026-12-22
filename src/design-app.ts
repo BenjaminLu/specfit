@@ -94,7 +94,7 @@ import { parseDoc, serializeDoc } from './parse/doc.ts';
 import { openPoints, readyComments } from './points.ts';
 import { decisionRecords } from './discuss/log.ts';
 import { exportedDesign, ImportError, importStage, prepareImport, seenOf, versioned, type ImportErrorCode, type ImportInput } from './importer.ts';
-import { sdkState } from './sdk.ts';
+import { sdkOld, sdkState } from './sdk.ts';
 import { allowText, type PermissionAnswer, type PermissionAsk, type PermissionDenied } from './agent-tools.ts';
 import { atomicWrite, DesignStore, folderId, recordGone, StaleError, type VersionEntry } from './store.ts';
 
@@ -976,7 +976,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     // A command of one's own stays a round of its own: only the plain name is the Claude Code the SDK runs.
     const plain = config().agent.command[0] === 'claude';
     const sdk = (opts.discuss?.state ?? sdkState)();
-    return { mode: plain && sdk === 'ready' ? ('session' as const) : ('round' as const), canInstall: plain && sdk === 'absent', queue: { items: queue, held, cleared } };
+    const old = plain && sdk === 'absent' && !!(opts.discuss ? opts.discuss.old?.() : sdkOld());
+    return { mode: plain && sdk === 'ready' ? ('session' as const) : ('round' as const), canInstall: plain && sdk === 'absent', ...(old ? { old } : {}), queue: { items: queue, held, cleared } };
   };
   let infoSent = JSON.stringify(chatInfo());
   const announceChat = () => {

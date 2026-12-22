@@ -49,6 +49,13 @@ export function chatAgent(root: string): OpenChatSession {
       );
       return h.onText(`answer: ${answer}`);
     }
+    // The browser: a page read, then an action on it, which is asked with the whole call.
+    if (said === 'browse') {
+      h.onTool?.({ tool: 'mcp__browser__navigate_page', kind: 'browser', summary: 'https://wiki.example/pages/42' });
+      const detail = 'click {\n  "uid": "1_7"\n}';
+      const answer = await h.onAsk!({ tool: 'mcp__browser__click', kind: 'browser', summary: 'click {"uid":"1_7"}', detail }, new AbortController().signal);
+      return h.onText(`answer: ${answer}`);
+    }
     if (said === 'blocked') {
       h.onTool?.({ tool: 'Bash', kind: 'bash', summary: 'rm -rf /tmp/x' });
       h.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'rm -rf /tmp/x', detail: 'rm -rf /tmp/x', why: 'It deletes files.' });

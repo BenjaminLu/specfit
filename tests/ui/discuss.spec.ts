@@ -425,10 +425,22 @@ test.describe(() => {
     await open(page, app);
     await page.keyboard.press('d');
     await expect(body(page)).toContainText('Claude Agent SDK');
-    await expect(body(page)).toContainText('68 MB');
+    await expect(body(page)).toContainText('79 MB');
     await expect(body(page).getByRole('button')).toHaveCount(1);
     await body(page).getByRole('button', { name: '安裝' }).click();
     await expect(body(page)).toContainText('bun add v1.3');
+    await expect(page.getByRole('button', { name: '談整份設計' })).toBeVisible();
+  });
+});
+
+test.describe(() => {
+  test.use({ discuss: 'old' });
+  test('an install from before the browser: says why it is offered again', async ({ page, app }) => {
+    await open(page, app);
+    await page.keyboard.press('d');
+    await expect(body(page)).toContainText('chrome-devtools-mcp');
+    await expect(body(page)).toContainText('Chrome');
+    await body(page).getByRole('button', { name: '安裝' }).click();
     await expect(page.getByRole('button', { name: '談整份設計' })).toBeVisible();
   });
 });

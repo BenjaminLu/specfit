@@ -6,7 +6,7 @@ import { openSession, type Zod } from '../sdk.ts';
 import { MAX_PLAN, type Draft, type Question } from './log.ts';
 import type { OpenSession, Session } from './session.ts';
 
-export { installSdk, limits, sdkState } from '../sdk.ts';
+export { installSdk, limits, sdkOld, sdkState } from '../sdk.ts';
 
 /** The model for a discussion: the one set for claude. Another CLI's model means nothing to it, so claude's own default then. */
 export const discussModel = (config: AgentConfig): string | undefined => (cliName(config.agent.command) === 'claude' ? config.agent.model : undefined);

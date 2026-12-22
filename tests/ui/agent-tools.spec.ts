@@ -34,6 +34,24 @@ test('Chat shows the steps and an ask card; Allow collapses it to one line, and 
   expect(app.errors).toEqual([]);
 });
 
+test.describe('in English', () => {
+  test.use({ lang: 'en' });
+  test('a browser read is a step "Browser" with its URL; an action asks with the whole call and no "for this conversation"', async ({ page, app }) => {
+    await open(page, app);
+    await send(page, 'browse');
+    const card = page.locator('#sideBody .perm:not(.done)');
+    await expect(card).toBeVisible();
+    await expect(card.locator('.ph')).toContainText('The agent wants to act in your Chrome');
+    await expect(card.locator('.ph')).toContainText('Specfit asks for every action');
+    await expect(card.locator('pre')).toHaveText('click {\n  "uid": "1_7"\n}');
+    await expect(card.locator('[data-perm="session"]')).toHaveCount(0);
+    await expect(page.locator('#sideBody .tl .t', { hasText: 'wiki.example' }).locator('b')).toHaveText('Browser');
+    await card.locator('[data-perm="deny"]').click();
+    await expect(page.locator('#sideBody .msg-a').last().locator('.reply')).toHaveText('answer: deny', { timeout: 20_000 });
+    expect(app.errors).toEqual([]);
+  });
+});
+
 test('Deny answers the ask; the agent hears it', async ({ page, app }) => {
   await open(page, app);
   await send(page, 'look up');

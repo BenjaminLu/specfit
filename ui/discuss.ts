@@ -515,10 +515,17 @@ function setupHTML(s: DiscussState): string {
 claude
 /login</pre>${T('No API key is needed. Everything else in Specfit works without it.', '不需要 API key。沒有它，Specfit 的其他功能照常使用。')}<div class="dgo">${btn('check', T('Check again', '再檢查一次'))}</div></div>`;
   }
-  return `<div class="chat-empty"><b>${T('One thing to install first.', '先裝一樣東西。')}</b><br>${T(
-    'Discuss talks to the Claude Code on this machine through the Claude Agent SDK: about 68 MB, kept in your designs folder under <code>.specfit/sdk</code>, for every design.',
-    '討論透過 Claude Agent SDK 和這台機器上的 Claude Code 對話：大約 68 MB，放在設計資料夾的 <code>.specfit/sdk</code>，所有設計共用一份。',
-  )}<br>${ownLogin()}</div>${errorHTML()}${
+  return `<div class="chat-empty"><b>${T('One thing to install first.', '先裝一樣東西。')}</b><br>${
+    s.old
+      ? T(
+          'The agent can now read pages in your own Chrome (Confluence, private GitHub). This needs chrome-devtools-mcp, about 11 MB, beside the Claude Agent SDK already in <code>.specfit/sdk</code>.',
+          'agent 現在可以用你自己的 Chrome 讀網頁（Confluence、私有 GitHub）。需要在 <code>.specfit/sdk</code> 裡已有的 Claude Agent SDK 旁邊加裝 chrome-devtools-mcp，大約 11 MB。',
+        )
+      : T(
+          'Discuss talks to the Claude Code on this machine through the Claude Agent SDK, with chrome-devtools-mcp for reading pages in your Chrome: about 79 MB, kept in your designs folder under <code>.specfit/sdk</code>, for every design.',
+          '討論透過 Claude Agent SDK 和這台機器上的 Claude Code 對話，加上用你的 Chrome 讀網頁的 chrome-devtools-mcp：大約 79 MB，放在設計資料夾的 <code>.specfit/sdk</code>，所有設計共用一份。',
+        )
+  }<br>${ownLogin()}</div>${errorHTML()}${
     s.busy
       ? `<div class="msg-a"><div class="working">${T('Installing', '安裝中')}</div><div class="live">${esc(s.live ?? '')}</div></div>`
       : `<div class="dgo">${btn('install', T('Install', '安裝'), 'btn primary', sending ? 'disabled' : '')}</div>`

@@ -73,5 +73,10 @@ test('toolsText names the design folder, each linked repo with its branch and or
   expect(text).toContain('use git in that local clone');
   expect(text).toContain('Otherwise use gh');
   expect(text).toContain('`Sources: `');
+  // The browser: the person's own Chrome, to read; acting only on their word; how to reach it.
+  expect(text).toContain("the person's own Chrome, logged in as them");
+  expect(text).toContain('Never click, type, comment, edit, approve or submit anything');
+  expect(text).toContain('read only');
+  expect(text).toContain('chrome://inspect/#remote-debugging');
   expect(toolsText(join(dir, 'other'))).toContain('This design has no linked repository.');
 });

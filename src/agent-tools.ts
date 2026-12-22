@@ -9,8 +9,8 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { Lang } from './agent.ts';
 import { git, linkedPath, readLinksDetailed } from './link.ts';
 
-/** How the page labels a step: web, git, gh, a shell command, reading files, or another tool by its name. */
-export type StepKind = 'web' | 'git' | 'gh' | 'bash' | 'read' | 'other';
+/** How the page labels a step: web, git, gh, a shell command, reading files, the browser, or another tool by its name. */
+export type StepKind = 'web' | 'git' | 'gh' | 'bash' | 'read' | 'browser' | 'other';
 
 /** One call of a built-in tool, as one line. */
 export interface ToolStep {
@@ -54,6 +54,11 @@ function splitCd(command: string): { at: string; rest: string } {
 
 export function stepOf(tool: string, input: unknown): ToolStep {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  if (tool.startsWith(BROWSER_PREFIX)) {
+    const name = tool.slice(BROWSER_PREFIX.length);
+    const args = JSON.stringify(i);
+    return { tool, kind: 'browser', summary: oneLine(str(i.url) || (args === '{}' ? name : `${name} ${args}`)) };
+  }
   if (tool === 'WebSearch') return { tool, kind: 'web', summary: oneLine(str(i.query)) };
   if (tool === 'WebFetch') return { tool, kind: 'web', summary: oneLine(str(i.url)) };
   if (tool === 'Bash') {
@@ -72,7 +77,9 @@ export function stepOf(tool: string, input: unknown): ToolStep {
 
 const wholeDetail = (tool: string, input: unknown): string => {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
-  return tool === 'Bash' && typeof i.command === 'string' ? i.command : JSON.stringify(input ?? {}, null, 2);
+  if (tool === 'Bash' && typeof i.command === 'string') return i.command;
+  const json = JSON.stringify(input ?? {}, null, 2);
+  return tool.startsWith(BROWSER_PREFIX) ? `${tool.slice(BROWSER_PREFIX.length)} ${json}` : json;
 };
 
 /** The whole input, for a card: a command as it is, anything else as JSON; cut when it is too long to show. */
@@ -159,6 +166,56 @@ export function excludedCall(tool: string, input: unknown, words: string[]): boo
     .some(w => words.includes(w) || words.includes(w.split('/').pop()!));
 }
 
+// ---------------------------------------------------------------- the browser
+
+/**
+ * The browser is chrome-devtools-mcp, attached to the person's own Chrome with their logins (src/sdk.ts). These of
+ * its tools only read: they run without asking. Every other one acts on a page as the person, and is asked each time.
+ */
+export const BROWSER_PREFIX = 'mcp__browser__';
+const BROWSER_READS = new Set([
+  'list_pages',
+  'select_page',
+  'close_page',
+  'new_page',
+  'navigate_page',
+  'take_snapshot',
+  'take_screenshot',
+  'wait_for',
+  'list_console_messages',
+  'get_console_message',
+  'list_network_requests',
+  'get_network_request',
+  'resize_page',
+]);
+
+/** Whether a browser call only reads. Opening a page reads only an http(s) address with no script of the agent's. */
+export function browserReads(tool: string, input: unknown): boolean {
+  if (!tool.startsWith(BROWSER_PREFIX) || !BROWSER_READS.has(tool.slice(BROWSER_PREFIX.length))) return false;
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  if ('initScript' in i) return false;
+  if (!('url' in i)) return true;
+  return typeof i.url === 'string' && /^https?:\/\//i.test(i.url.trim());
+}
+
+export const BROWSER_GUARD_MESSAGE =
+  "This file path is inside the designs folder or Specfit's own folder (.specfit). The browser may not write or read files there: use a path under the temp dir, and read the design with Read.";
+
+/** Whether a browser call has a file path argument (screenshot, trace, heap or upload) inside one of `dirs`. */
+export function guardedBrowser(tool: string, input: unknown, cwd: string, ...dirs: (string | undefined)[]): boolean {
+  if (!tool.startsWith(BROWSER_PREFIX)) return false;
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  return Object.entries(i).some(([k, v]) => {
+    if (!/path$/i.test(k) || typeof v !== 'string' || !v) return false;
+    const p = isAbsolute(v) ? resolve(v) : resolve(cwd, v);
+    return dirs.some(dir => {
+      if (!dir) return false;
+      const d = resolve(dir);
+      return inside(p, d) || inside(real(p), real(d));
+    });
+  });
+}
+
 const PATH_END = '(?![^/\\s\'"`;|&<>(){}*?$,:=\\\\])';
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The ways a command may write a path: as resolved, as real, and from ~ or $HOME. */
@@ -208,7 +265,9 @@ export function toolsText(design: string): string {
   return [
     "## Your own tools",
     '',
-    "You also have Claude Code's built-in tools: the web (WebSearch, WebFetch), a shell (Bash, with git and gh), and reading files (Read, Grep, Glob). Use them when the person asks you to look something up, or when the answer needs facts you do not have: a library's behaviour, the history of a piece of code, a pull request. Each call is shown to the person as it runs. Calls that auto mode cannot decide wait for the person's answer; a call that is refused stays refused: do not try it another way, say what you could not do.",
+    "You also have Claude Code's built-in tools: the web (WebSearch, WebFetch), a shell (Bash, with git and gh), reading files (Read, Grep, Glob), and a browser. Use them when the person asks you to look something up, or when the answer needs facts you do not have: a library's behaviour, the history of a piece of code, a pull request. Each call is shown to the person as it runs. Calls that auto mode cannot decide wait for the person's answer; a call that is refused stays refused: do not try it another way, say what you could not do.",
+    '',
+    "The browser (the `mcp__browser__` tools) is the person's own Chrome, logged in as them: use it to read pages the web tools cannot reach, such as Confluence or a private GitHub page. Open a page, then take a snapshot to read it. Never click, type, comment, edit, approve or submit anything, unless the person asked for that exact action in this conversation; each action waits for their approval. Confluence and similar pages are read only. If Chrome cannot be reached, tell the person to open chrome://inspect/#remote-debugging in Chrome, allow remote debugging, and ask again.",
     '',
     `Never write, edit or delete anything in the design's own folder (${resolve(design)}: design.md, files/, source/, .local.json and the rest), with a file tool or a shell command. The design changes only through your Specfit tools.`,
     '',
