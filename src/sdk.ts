@@ -663,10 +663,16 @@ export function openSession(o: {
             const loaded = live ? null : (mod ??= await load());
             if (turn !== mine) return;
             if (node === undefined) {
-              node = await browserNode();
+              // Looking for node is not the agent being silent: the silence clock stops while it runs.
+              clearTimeout(silent);
+              waiting++;
+              try {
+                node = await browserNode();
+              } finally {
+                waiting--;
+              }
               if (turn !== mine) return;
               if (!node) o.onDenied?.({ tool: 'browser', kind: 'browser', summary: 'browser', detail: '', why: NO_BROWSER_MESSAGE, cut: true, notice: 'noBrowser' });
-              // Looking for node is not the agent being silent.
               heard();
             }
             if (loaded) live = start(loaded);
