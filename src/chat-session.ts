@@ -20,7 +20,7 @@ import { assignIds } from './ids.ts';
 import { isBlock, type DesignDoc } from './model.ts';
 import { parseDoc, partSource, serializeDoc } from './parse/doc.ts';
 import { openSession, type TurnEnd } from './sdk.ts';
-import { doneLine, stepLine, toolsText, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
+import { doneLine, stepLine, toolsText, trustedHosts, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
 import type { DesignStore } from './store.ts';
 
 // ---------------------------------------------------------------- the checks
@@ -139,6 +139,8 @@ export interface ChatHandlers {
   onTool?(step: ToolStep): void;
   onAsk?(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionAnswer>;
   onDenied?(denied: PermissionDenied): void;
+  /** The hosts the browser may open without asking (src/agent-tools.ts trustedHosts). */
+  trusted?(): Iterable<string>;
 }
 /** One turn at a time, as a discussion's session (src/discuss/session.ts). */
 export interface ChatSession { send(text: string): Promise<TurnEnd>; stop(): void; close(): void }
@@ -155,6 +157,7 @@ export const openChatSession: OpenChatSession = ({ system, model, resume, handle
     onTool: s => handlers.onTool?.(s),
     onAsk: (a, signal) => handlers.onAsk?.(a, signal) ?? Promise.resolve('deny'),
     onDenied: d => handlers.onDenied?.(d),
+    trusted: () => handlers.trusted?.() ?? [],
     tools: [
       {
         name: 'edit_design',
@@ -205,6 +208,7 @@ export function chatSessions(open: OpenChatSession = openChatSession) {
             onTool: s => turn?.onTool?.(s),
             onAsk: (a, signal) => turn?.onAsk?.(a, signal) ?? Promise.resolve('deny'),
             onDenied: d => turn?.onDenied?.(d),
+            trusted: () => turn?.trusted?.() ?? [],
           },
         }),
       };
@@ -292,6 +296,8 @@ export async function chatTurn(
           return answer;
         },
         onDenied: d => opts.onDenied?.(d),
+        // The browser opens unasked only the design's references' hosts and those the person wrote in this conversation.
+        trusted: () => [...trustedHosts(store.dir, [msg.text, ...log.filter(l => l.role === 'user' && l.kind !== 'apply').map(l => l.text)])],
       };
 
       const last = log.findLastIndex(l => l.session);

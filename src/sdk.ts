@@ -26,7 +26,7 @@ import { homedir, tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { NOT_LOGGED_IN, QUIET } from './agent.ts';
-import { BROWSER_GUARD_MESSAGE, BROWSER_PREFIX, browserReads, guardedBrowser, BASH_GUARD_MESSAGE, COMMAND_TOOLS, EXCLUDED_MESSAGE, excludedCall, excludedWords, SHELL_TOOLS, detailCut, detailOf, guardedBash, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
+import { BROWSER_GUARD_MESSAGE, BROWSER_PREFIX, browserInput, browserReads, guardedBrowser, BASH_GUARD_MESSAGE, COMMAND_TOOLS, EXCLUDED_MESSAGE, excludedCall, excludedWords, SHELL_TOOLS, detailCut, detailOf, guardedBash, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
 import { designHome } from './home.ts';
 import { holdForeign } from './store.ts';
 import { markTurn, undoneText, undoTurn, type TurnMarks } from './turn-guard.ts';
@@ -361,6 +361,8 @@ export function openSession(o: {
   onAsk?(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionAnswer>;
   /** A call auto mode refused. */
   onDenied?(denied: PermissionDenied): void;
+  /** The hosts the browser may open without asking, read at each call (trustedHosts in src/agent-tools.ts). */
+  trusted?(): Iterable<string>;
 }): SdkSession {
   let session = o.resume; // the native session of the last turn that ended well
   /** The designs folder this design is in: `<home>`, or `./design` with --here. */
@@ -496,8 +498,10 @@ export function openSession(o: {
       };
     };
     /** A browser call: reading runs, anything else is the person's to allow, each time. */
-    const browserCall = (name: string, input: Record<string, unknown>, abort?: AbortSignal): Promise<Permission> =>
-      browserReads(name, input) ? Promise.resolve({ behavior: 'allow', updatedInput: input }) : askPerson(name, input, '', null, abort);
+    const browserCall = async (name: string, input: Record<string, unknown>, abort?: AbortSignal): Promise<Permission> => {
+      const p = browserReads(name, input, new Set(o.trusted?.() ?? [])) ? ({ behavior: 'allow', updatedInput: input } as const) : await askPerson(name, input, '', null, abort);
+      return p.behavior === 'allow' ? { behavior: 'allow', updatedInput: browserInput(name, input) } : p;
+    };
     const canUseTool = async (name: string, input: Record<string, unknown>, opts: AskOptions = {}): Promise<Permission> => {
       const guarded = guard(name, input);
       if (guarded) return { behavior: 'deny', message: guarded };
@@ -547,7 +551,7 @@ export function openSession(o: {
                   const guarded = guard(name, input);
                   if (guarded) return deny(guarded);
                   const p = await browserCall(name, input, opts?.signal);
-                  return p.behavior === 'deny' ? deny(p.message) : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } };
+                  return p.behavior === 'deny' ? deny(p.message) : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: p.updatedInput } };
                 },
               ],
             },

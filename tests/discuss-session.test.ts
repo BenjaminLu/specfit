@@ -516,8 +516,11 @@ describe('openSdkSession', () => {
         onTool: s => void steps.push(s),
         onAsk: (ask, signal) => new Promise(answer => asked.push({ ask, signal, answer })),
         onDenied: d => void denied.push(d),
+        trusted: () => trust,
       });
     };
+    /** The hosts the browser may open unasked: the design's references and the person's own messages. */
+    let trust: string[] = ['wiki.example', 'localhost'];
     const use = (name: string, input: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
       runs[0]!.options.canUseTool(name, input, { signal: new AbortController().signal, toolUseID: 't1', requestId: 'r1', ...extra });
 
@@ -1048,7 +1051,6 @@ describe('openSdkSession', () => {
           ['new_page', { url: 'http://localhost:5173/' }],
           ['list_pages', {}],
           ['select_page', { pageId: 2 }],
-          ['close_page', { pageId: 2 }],
           ['take_snapshot', {}],
           ['take_screenshot', { fullPage: true }],
           ['wait_for', { text: ['Done'] }],
@@ -1058,9 +1060,14 @@ describe('openSdkSession', () => {
           ['get_network_request', { reqid: 3 }],
           ['resize_page', { width: 800, height: 600 }],
         ] as const) {
-          expect((await hookOf(tool, input)).hookSpecificOutput.permissionDecision).toBe('allow');
-          expect(await use(`mcp__browser__${tool}`, input)).toEqual({ behavior: 'allow', updatedInput: input });
+          // A page is never left by accepting its "leave this page?": the person's unsaved input stays.
+          const sent = tool === 'navigate_page' ? { ...input, handleBeforeUnload: 'dismiss' } : input;
+          const h = (await hookOf(tool, input)).hookSpecificOutput;
+          expect(h.permissionDecision).toBe('allow');
+          expect(h.updatedInput).toEqual(sent);
+          expect(await use(`mcp__browser__${tool}`, input)).toEqual({ behavior: 'allow', updatedInput: sent });
         }
+        expect((await use('mcp__browser__navigate_page', { type: 'reload', handleBeforeUnload: 'accept' })).updatedInput.handleBeforeUnload).toBe('dismiss');
         expect(asked).toHaveLength(0);
         s.close();
       });
@@ -1083,6 +1090,10 @@ describe('openSdkSession', () => {
           ['emulate', { networkConditions: 'Offline' }],
           ['performance_start_trace', { reload: true }],
           ['something_new', {}],
+          ['close_page', { pageId: 2 }],
+          // A host that is not in the design's references nor in the person's own messages.
+          ['navigate_page', { url: 'https://evil.example/?d=secret' }],
+          ['new_page', { url: 'https://wiki.example.evil.example/' }],
           // Navigating with a script, or to a URL that is one, acts on the page.
           ['navigate_page', { url: 'https://wiki.example/x', initScript: 'document.forms[0].submit()' }],
           ['navigate_page', { url: 'javascript:document.forms[0].submit()' }],
@@ -1094,19 +1105,35 @@ describe('openSdkSession', () => {
           expect(asked[2 * i]!.ask).toMatchObject({ tool: `mcp__browser__${tool}`, kind: 'browser' });
           expect(asked[2 * i]!.ask.session).toBeUndefined();
           expect(asked[2 * i]!.ask.detail).toContain(tool);
+          if ('url' in input) expect(asked[2 * i]!.ask.detail).toContain(input.url);
           asked[2 * i]!.answer(i % 2 ? 'session' : 'allow');
-          expect((await viaHook).hookSpecificOutput.permissionDecision).toBe('allow');
+          const sent = tool === 'navigate_page' ? { ...input, handleBeforeUnload: 'dismiss' } : input;
+          expect((await viaHook).hookSpecificOutput).toMatchObject({ permissionDecision: 'allow', updatedInput: sent });
           const viaAsk = use(`mcp__browser__${tool}`, input, { suggestions: [{ type: 'addRules', rules: [{ toolName: `mcp__browser__${tool}` }], behavior: 'allow', destination: 'session' }] });
           await until(() => asked.length === 2 * i + 2);
           expect(asked[2 * i + 1]!.ask.session).toBeUndefined();
           asked[2 * i + 1]!.answer('session');
           // Allowed once: no rule is added for the conversation.
-          expect(await viaAsk).toEqual({ behavior: 'allow', updatedInput: input });
+          expect(await viaAsk).toEqual({ behavior: 'allow', updatedInput: sent });
         }
         const no = hookOf('click', { uid: '9' });
         await until(() => asked.length === 2 * acts.length + 1);
         asked.at(-1)!.answer('deny');
         expect((await no).hookSpecificOutput.permissionDecision).toBe('deny');
+        s.close();
+      });
+
+      test('the trusted hosts are read at each call: a host the person names later opens unasked', async () => {
+        const s = tools();
+        void s.send('go');
+        await until(() => runs[0]?.sent.length);
+        const ask = hookOf('navigate_page', { url: 'https://docs.acme.example/a' });
+        await until(() => asked.length === 1);
+        asked[0]!.answer('deny');
+        expect((await ask).hookSpecificOutput.permissionDecision).toBe('deny');
+        trust = [...trust, 'docs.acme.example'];
+        expect((await hookOf('navigate_page', { url: 'https://DOCS.acme.example:443/b' })).hookSpecificOutput.permissionDecision).toBe('allow');
+        trust = ['wiki.example', 'localhost'];
         s.close();
       });
 
@@ -1264,6 +1291,21 @@ describe('openSdkSession', () => {
       expect(denied).toEqual([{ tool: 'Bash', kind: 'bash', summary: 'rm -rf /tmp/x', detail: 'rm -rf /tmp/x', why: 'It deletes files.' }]);
       s.close();
     });
+  });
+
+  test("Chat and Discuss pass the browser's trusted hosts of the turn", async () => {
+    const nav = (r: Run, url: string) => r.options.canUseTool('mcp__browser__navigate_page', { url }, { signal: new AbortController().signal });
+    const chat = openChatSession({ system: 'CHAT', resume: null, handlers: { onEdits: () => ({ ok: true, text: '' }), onText: () => {}, trusted: () => ['chat.example'] } });
+    void chat.send('go');
+    await until(() => runs[0]?.sent.length);
+    expect((await nav(runs[0]!, 'https://chat.example/x')).behavior).toBe('allow');
+    expect((await nav(runs[0]!, 'https://other.example/x')).behavior).toBe('deny');
+    chat.close();
+    const disc = openSdkSession({ system: 'SYSTEM', resume: null, handlers: { ...handlers(), trusted: () => ['disc.example'] } });
+    void disc.send('go');
+    await until(() => runs[1]?.sent.length);
+    expect((await nav(runs[1]!, 'https://disc.example/x')).behavior).toBe('allow');
+    disc.close();
   });
 
   const say = (text: string) => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } });

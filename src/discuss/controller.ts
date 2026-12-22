@@ -18,7 +18,7 @@ import { openPoints, pointIn, readyComments } from '../points.ts';
 import type { DesignStore } from '../store.ts';
 import { append, currentDiscussion, due, EventError, startDiscussion, type Discussion, type Event } from './log.ts';
 import { budgetLeft, taskFiles } from '../files.ts';
-import { toolsText, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from '../agent-tools.ts';
+import { toolsText, trustedHosts, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from '../agent-tools.ts';
 import { allowedCall, answersMessage, askedBack, firstMessage, reopened, WANTS_COMMENTS, WANTS_DEEPER, WANTS_POINTS } from './prompt.ts';
 import { discussModel, installSdk, openSdkSession, sdkOld, sdkState } from './sdk.ts';
 import { checkDrafts, checkPlan, checkRound, type OpenSession, type Session, type TurnEnd } from './session.ts';
@@ -178,6 +178,8 @@ export function discussController(o: {
         onDenied: d => {
           if (live === me) o.perms?.denied(d);
         },
+        // The browser opens unasked only the design's references' hosts and those the person wrote.
+        trusted: () => [...trustedHosts(o.dir, (currentDiscussion(o.dir)?.said ?? []).filter(x => x.role === 'captain').map(x => x.text))],
         onRound: questions => here(() => showQuestions((d, known, t, points) => checkRound(questions, d, known, t.asked, points), t => ({ t: 'round', questions, version: t.version }))),
         onPlan: questions => here(() => showQuestions((d, known, t, points) => checkPlan(questions, d, known, t.asked, points), t => ({ t: 'round', questions, version: t.version, plan: true }))),
         onDrafts: (drafts, noChange) =>

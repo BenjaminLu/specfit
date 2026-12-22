@@ -70,6 +70,7 @@ export const openSdkSession: OpenSession = ({ system, model, resume, handlers, d
     onTool: s => handlers.onTool?.(s),
     onAsk: (a, signal) => handlers.onAsk?.(a, signal) ?? Promise.resolve('deny'),
     onDenied: d => handlers.onDenied?.(d),
+    trusted: () => handlers.trusted?.() ?? [],
     // After a round, text only says that the cards are there, which the skill asks it not to write;
     // unless the person asked something: then it may be the answer.
     onText: text => {

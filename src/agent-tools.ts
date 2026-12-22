@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { Lang } from './agent.ts';
 import { git, linkedPath, readLinksDetailed } from './link.ts';
+import { readRefs } from './refs.ts';
 
 /** How the page labels a step: web, git, gh, a shell command, reading files, the browser, or another tool by its name. */
 export type StepKind = 'web' | 'git' | 'gh' | 'bash' | 'read' | 'browser' | 'other';
@@ -176,7 +177,6 @@ export const BROWSER_PREFIX = 'mcp__browser__';
 const BROWSER_READS = new Set([
   'list_pages',
   'select_page',
-  'close_page',
   'new_page',
   'navigate_page',
   'take_snapshot',
@@ -189,13 +189,67 @@ const BROWSER_READS = new Set([
   'resize_page',
 ]);
 
-/** Whether a browser call only reads. Opening a page reads only an http(s) address with no script of the agent's. */
-export function browserReads(tool: string, input: unknown): boolean {
+/**
+ * Whether a browser call only reads. Opening a page reads only an http(s) address with no script of the agent's, on a
+ * host trusted for the session (`hosts`, trustedHosts): any other address may carry what the agent read out, or change
+ * something with the person's cookies, so it is asked.
+ */
+export function browserReads(tool: string, input: unknown, hosts: ReadonlySet<string>): boolean {
   if (!tool.startsWith(BROWSER_PREFIX) || !BROWSER_READS.has(tool.slice(BROWSER_PREFIX.length))) return false;
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   if ('initScript' in i) return false;
   if (!('url' in i)) return true;
-  return typeof i.url === 'string' && /^https?:\/\//i.test(i.url.trim());
+  if (typeof i.url !== 'string' || !/^https?:\/\//i.test(i.url.trim())) return false;
+  try {
+    return hosts.has(new URL(i.url.trim()).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/** The call as it runs: a navigation never accepts a "leave this page?" dialog, so unsaved input in the tab stays. */
+export const browserInput = (tool: string, input: Record<string, unknown>): Record<string, unknown> =>
+  tool === `${BROWSER_PREFIX}navigate_page` ? { ...input, handleBeforeUnload: 'dismiss' } : input;
+
+const HOST_RE = /\bhttps?:\/\/([^\s/?#:'"<>()\[\]]+)|(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?![\w-])/gi;
+/** The hosts a text names: in an http(s) address, or bare (`docs.acme.io`). */
+export function hostsIn(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(HOST_RE)) out.add((m[1] ?? m[2]!).replace(/^[^@]*@/, '').toLowerCase());
+  return [...out];
+}
+
+/** The host of a git remote: `https://host/…`, `ssh://git@host/…` or `git@host:…`. */
+const remoteHost = (url: string): string | null => {
+  const m = /^[a-z+]+:\/\/(?:[^@/]*@)?([^/:]+)/i.exec(url) ?? /^[^@\s]+@([^:\s]+):/.exec(url);
+  return m ? m[1]!.toLowerCase() : null;
+};
+
+/**
+ * The hosts the browser opens without asking: those of the design's references (its Confluence pages, issues, links),
+ * of its linked repos' origins, and those the person named in their own messages (`said`). Never a host from the
+ * agent's text, a page or the design.
+ */
+export function trustedHosts(design: string, said: string[]): Set<string> {
+  const out = new Set<string>();
+  for (const r of readRefs(design)) {
+    try {
+      out.add(new URL(r.url).hostname.toLowerCase());
+    } catch {
+      // not an address
+    }
+  }
+  for (const l of readLinksDetailed(design).links) {
+    try {
+      const r = git(l.repo, ['config', '--get', 'remote.origin.url']);
+      const h = r.status === 0 ? remoteHost(String(r.stdout).trim()) : null;
+      if (h) out.add(h);
+    } catch {
+      // no git
+    }
+  }
+  for (const t of said) for (const h of hostsIn(t)) out.add(h);
+  return out;
 }
 
 export const BROWSER_GUARD_MESSAGE =

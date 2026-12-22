@@ -19,6 +19,8 @@ export interface Handlers {
   onTool?(step: ToolStep): void;
   onAsk?(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionAnswer>;
   onDenied?(denied: PermissionDenied): void;
+  /** The hosts the browser may open without asking (src/agent-tools.ts trustedHosts). */
+  trusted?(): Iterable<string>;
 }
 export type { TurnEnd };
 /**

@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { allowText, detailCut, detailOf, guardedEdit, stepOf, toolsText } from '../src/agent-tools.ts';
+import { allowText, detailCut, detailOf, guardedEdit, hostsIn, stepOf, toolsText, trustedHosts } from '../src/agent-tools.ts';
+import { addRef } from '../src/refs.ts';
 import { addLink } from '../src/link.ts';
 
 let dir: string;
@@ -79,4 +80,19 @@ test('toolsText names the design folder, each linked repo with its branch and or
   expect(text).toContain('read only');
   expect(text).toContain('chrome://inspect/#remote-debugging');
   expect(toolsText(join(dir, 'other'))).toContain('This design has no linked repository.');
+});
+
+test("the browser's trusted hosts: the design's references, its linked repos' origins, and hosts in the person's own words", () => {
+  const design = join(dir, 'booking');
+  const repo = join(dir, 'api');
+  mkdirSync(design);
+  mkdirSync(repo);
+  spawnSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+  spawnSync('git', ['-C', repo, 'remote', 'add', 'origin', 'git@github.example:acme/api.git']);
+  addLink(design, { repo, branch: 'main' });
+  addRef(design, { url: 'https://acme.atlassian.net/wiki/spaces/X/pages/1', kind: 'page' });
+  const hosts = trustedHosts(design, ['look at https://Docs.Acme.example/refunds and staging.acme.io please']);
+  expect([...hosts].sort()).toEqual(['acme.atlassian.net', 'docs.acme.example', 'github.example', 'staging.acme.io']);
+  expect(hostsIn('no host here: just words, and an agent')).toEqual([]);
+  expect(hostsIn('http://localhost:5173/s/x')).toEqual(['localhost']);
 });
