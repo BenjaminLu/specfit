@@ -3,8 +3,8 @@
 // the cursor), so the captain can undo any of them.
 
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { assignIds } from './ids.ts';
 import { isBlock } from './model.ts';
 import type { Comment, CommentStatus, DesignDoc, Part } from './model.ts';
@@ -67,6 +67,42 @@ export const storeRemoved = (path: string) => lastWrite.get(resolve(path)) === G
 // that Specfit did not write is the agent's: it is never taken as a manual edit, and the store goes on from
 // the last version; the turn's check (src/turn-guard.ts) puts it back and fails the turn.
 const holding = new Map<string, number>();
+
+/** Per held folder, where the foreign texts Specfit wrote over went (src/turn-guard.ts names them in the turn's result). */
+const aside = new Map<string, string[]>();
+
+/** The copies made aside in `dir` since the last call, and forgets them. */
+export function takeAside(dir: string): string[] {
+  const d = resolve(dir);
+  const out = aside.get(d) ?? [];
+  aside.delete(d);
+  return out;
+}
+
+/**
+ * Before Specfit writes `path` in a held folder: a foreign text there (the agent's, or an editor's) is copied to
+ * `<dir>/.trash/turn-<date>/<name>/<file>` first, so writing over it loses nothing.
+ */
+function keepAside(dir: string, path: string): void {
+  const d = resolve(dir);
+  if (!holding.has(d)) return;
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(path);
+  } catch {
+    return;
+  }
+  if (storeWrote(path, sha(bytes))) return;
+  const at = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  const when = `${at.getFullYear()}${p(at.getMonth() + 1)}${p(at.getDate())}-${p(at.getHours())}${p(at.getMinutes())}${p(at.getSeconds())}`;
+  let bin = join(d, '.trash', `turn-${when}`);
+  for (let n = 2; existsSync(join(bin, basename(d), basename(path))); n++) bin = join(d, '.trash', `turn-${when}-${n}`);
+  const to = join(bin, basename(d), basename(path));
+  mkdirSync(dirname(to), { recursive: true });
+  writeFileSync(to, bytes, { flag: 'wx' });
+  aside.set(d, [...(aside.get(d) ?? []), to]);
+}
 
 /** Holds foreign changes to design.md in `dir` until the returned function is called. */
 export function holdForeign(dir: string): () => void {
@@ -210,7 +246,10 @@ export class DesignStore {
     versions.push({ v, at: this.now().toISOString(), note });
     const next = { ...h, versions, cursor: versions.length - 1, nextV: v + 1, nextCommentN: Math.max(h.nextCommentN ?? 1, maxCommentN(md) + 1) };
     this.saveHist(next);
-    if (!opts.onDisk) atomicWrite(this.mdPath, md);
+    if (!opts.onDisk) {
+      keepAside(this.dir, this.mdPath);
+      atomicWrite(this.mdPath, md);
+    }
     return next;
   }
 
@@ -286,6 +325,7 @@ export class DesignStore {
 
   private moveTo(h: HistoryFile, cursor: number): number {
     const v = h.versions[cursor]!.v;
+    keepAside(this.dir, this.mdPath);
     atomicWrite(this.mdPath, readFileSync(this.snap(v), 'utf8'));
     this.saveHist({ ...h, cursor });
     return v;

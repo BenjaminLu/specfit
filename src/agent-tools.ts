@@ -113,16 +113,17 @@ const real = (p: string): string => {
 const inside = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 
 /**
- * Whether this call would write a file inside `design` (the design's folder) or `specfit` (Specfit's own folder,
- * `<home>/.specfit`, whose SDK this process imports). `cwd`: where a relative path starts.
+ * Whether this call would write a file inside `design` (the design's folder) or one of `more` (Specfit's own folder,
+ * `.specfit`, whose SDK this process imports; the designs folder, with every design and its specfit.json).
+ * `cwd`: where a relative path starts.
  */
-export function guardedEdit(tool: string, input: unknown, design: string | undefined, cwd: string, specfit?: string): boolean {
+export function guardedEdit(tool: string, input: unknown, design: string | undefined, cwd: string, ...more: (string | undefined)[]): boolean {
   if (!EDIT_TOOLS.includes(tool)) return false;
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const raw = str(i.file_path) || str(i.notebook_path) || str(i.path);
   if (!raw) return false;
   const p = isAbsolute(raw) ? resolve(raw) : resolve(cwd, raw);
-  return [design, specfit].some(dir => {
+  return [design, ...more].some(dir => {
     if (!dir) return false;
     const d = resolve(dir);
     return inside(p, d) || inside(real(p), real(d));
@@ -130,12 +131,32 @@ export function guardedEdit(tool: string, input: unknown, design: string | undef
 }
 
 /** Deny rules for the same, in Claude Code's rule syntax: `//` starts an absolute path. */
-export function guardRules(design: string | undefined, specfit?: string): string[] {
-  // resolve() leaves no slash at the end, but for the root.
-  return [design, specfit].filter((d): d is string => !!d).flatMap(dir => {
-    const d = resolve(dir);
-    return EDIT_TOOLS.map(t => `${t}(/${d === '/' ? '' : d}/**)`);
-  });
+export function guardRules(design: string | undefined, ...more: (string | undefined)[]): string[] {
+  // resolve() leaves no slash at the end, but for the root. A real path that differs is a rule of its own.
+  const dirs = new Set([design, ...more].filter((d): d is string => !!d).flatMap(dir => [resolve(dir), real(resolve(dir))]));
+  return [...dirs].flatMap(d => EDIT_TOOLS.map(t => `${t}(/${d === '/' ? '' : d}/**)`));
+}
+
+/** The tools that run a shell command, and take it as `command`. */
+export const SHELL_TOOLS = ['Bash', 'Monitor', 'PowerShell'];
+/** What else runs commands, or agents that may: none is there when the agent has no sandbox. */
+export const COMMAND_TOOLS = [...SHELL_TOOLS, 'Workflow'];
+
+export const EXCLUDED_MESSAGE =
+  "This command would run outside the sandbox: the person's Claude Code settings exclude it from the sandbox (sandbox.excludedCommands), and here every command must run inside it. Do not try it another way; say what you could not do.";
+
+/** The first word of each pattern in `sandbox.excludedCommands`: `docker:*` and `docker run *` are `docker`. */
+export const excludedWords = (patterns: unknown): string[] =>
+  Array.isArray(patterns) ? [...new Set(patterns.filter((p): p is string => typeof p === 'string').map(p => /^\s*([^\s:(*]+)/.exec(p)?.[1] ?? '').filter(Boolean))] : [];
+
+/** Whether a shell call has a command, anywhere in a chain or a pipe, whose first word is one of `words`. */
+export function excludedCall(tool: string, input: unknown, words: string[]): boolean {
+  if (!words.length || !SHELL_TOOLS.includes(tool)) return false;
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  return str(i.command)
+    .split(/&&|\|\||[;|&\n]/)
+    .map(part => /^\s*(?:\w+=\S*\s+)*(\S+)/.exec(part)?.[1] ?? '')
+    .some(w => words.includes(w) || words.includes(w.split('/').pop()!));
 }
 
 const PATH_END = '(?![^/\\s\'"`;|&<>(){}*?$,:=\\\\])';
@@ -154,7 +175,7 @@ function spellings(p: string): string[] {
  * path, a glob or a variable gets past it. The OS sandbox (src/sdk.ts) is what keeps commands out of those places.
  */
 export function guardedBash(tool: string, input: unknown, design: string | undefined, home: string): boolean {
-  if (tool !== 'Bash') return false;
+  if (!SHELL_TOOLS.includes(tool)) return false;
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const command = str(i.command);
   if (!command) return false;

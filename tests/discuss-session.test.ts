@@ -2,7 +2,7 @@
 // it gets, the install of the SDK, and the session itself against a fake SDK. Nothing here runs
 // the real `claude` or `bun add`.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defaultConfig } from '../src/agent.ts';
@@ -271,7 +271,7 @@ describe('the skill', () => {
 
 // ---------------------------------------------------------------- the SDK
 
-const env = { PATH: process.env.PATH, SPECFIT_HOME: process.env.SPECFIT_HOME };
+const env = { PATH: process.env.PATH, SPECFIT_HOME: process.env.SPECFIT_HOME, TMPDIR: process.env.TMPDIR, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
 const bin = () => join(dir, 'bin');
 const sdkDir = () => join(dir, 'home', '.specfit', 'sdk');
 const script = (name: string, body: string) => {
@@ -283,6 +283,10 @@ const onlyBin = () => {
   mkdirSync(bin(), { recursive: true });
   process.env.PATH = `${bin()}:/usr/bin:/bin`;
   process.env.SPECFIT_HOME = join(dir, 'home');
+  // The agent's folder and the person's Claude Code settings: the test's own.
+  mkdirSync(join(dir, 'tmp'), { recursive: true });
+  process.env.TMPDIR = join(dir, 'tmp');
+  process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude');
 };
 const restoreEnv = () => {
   for (const [k, v] of Object.entries(env)) {
@@ -479,8 +483,8 @@ describe('openSdkSession', () => {
     let asked: { ask: PermissionAsk; signal: AbortSignal; answer(a: PermissionAnswer): void }[];
     let steps: ToolStep[];
     let denied: PermissionDenied[];
-    const tools = () => {
-      design = join(dir, 'home', 'booking');
+    const tools = (at = join(dir, 'home', 'booking')) => {
+      design = at;
       mkdirSync(design, { recursive: true });
       asked = [];
       steps = [];
@@ -524,7 +528,7 @@ describe('openSdkSession', () => {
       const o = runs[0]!.options;
       const home = join(dir, 'home');
       // Outside the designs folder altogether: the sandbox lets a command write its cwd.
-      expect(o.cwd.startsWith(join(tmpdir(), 'specfit-agent') + '/')).toBe(true);
+      expect(o.cwd.startsWith(join(tmpdir(), `specfit-agent-${process.getuid!()}`) + '/')).toBe(true);
       expect(o.cwd.startsWith(home)).toBe(false);
       expect(realpathSync(o.cwd).startsWith(realpathSync(home))).toBe(false);
       expect(existsSync(o.cwd)).toBe(true);
@@ -535,9 +539,14 @@ describe('openSdkSession', () => {
         enabled: true,
         failIfUnavailable: true,
         allowUnsandboxedCommands: false,
+        allowAppleEvents: false,
+        enableWeakerNestedSandbox: false,
+        allowNestedUserNamespaces: false,
+        allowNewRepositories: false,
+        enableWeakerNetworkIsolation: false,
         credentials: { preset: 'none' },
         network: { allowedDomains: ['*'], allowMachLookup: ['com.apple.trustd.agent', 'com.apple.trustd', 'com.apple.SecurityServer', 'com.apple.securityd.xpc'] },
-        filesystem: { denyWrite: [...new Set([home, realpathSync(home)])] },
+        filesystem: { disabled: false, denyWrite: [home, join(home, '.specfit')] },
       });
       expect(o.env.CLAUDE_CODE_STARTUP_FAILURE_RESULTS).toBe('1');
       expect(o.disallowedTools).toContain(`Write(/${join(home, '.specfit')}/**)`);
@@ -606,7 +615,7 @@ describe('openSdkSession', () => {
       await until(() => runs[0]?.sent.length);
       const home = join(dir, 'home');
       mkdirSync(join(home, 'booking-2'), { recursive: true });
-      const hook = runs[0]!.options.hooks.PreToolUse.find((h: any) => h.matcher === 'Bash');
+      const hook = runs[0]!.options.hooks.PreToolUse.find((h: any) => h.matcher.split('|').includes('Bash'));
       expect(hook).toBeTruthy();
       const bash = async (command: string) => (await hook.hooks[0]({ tool_name: 'Bash', tool_input: { command } })).hookSpecificOutput?.permissionDecision;
       for (const command of [
@@ -745,6 +754,142 @@ describe('openSdkSession', () => {
       const md = readFileSync(join(design, 'design.md'), 'utf8');
       expect(md).toContain('By hand.');
       expect(md).toContain('a note');
+      s.close();
+    });
+
+    test('with no sandbox, no tool that runs a command is there; Monitor and PowerShell commands are refused early as Bash ones are', async () => {
+      const before = sandbox.supported;
+      sandbox.supported = () => false;
+      try {
+        const s = tools();
+        void s.send('go');
+        await until(() => runs[0]?.sent.length);
+        for (const t of ['Bash', 'Monitor', 'PowerShell', 'Workflow']) expect(runs[0]!.options.disallowedTools).toContain(t);
+        s.close();
+      } finally {
+        sandbox.supported = before;
+      }
+      const s = tools();
+      void s.send('go');
+      await until(() => runs.at(-1)?.sent.length);
+      const o = runs.at(-1)!.options;
+      const hook = o.hooks.PreToolUse.find((h: any) => h.matcher.split('|').includes('Monitor'));
+      expect(hook.matcher.split('|')).toEqual(expect.arrayContaining(['Bash', 'Monitor', 'PowerShell']));
+      for (const tool of ['Monitor', 'PowerShell']) {
+        expect((await hook.hooks[0]({ tool_name: tool, tool_input: { command: `tail -f ${design}/design.md` } })).hookSpecificOutput.permissionDecision).toBe('deny');
+        expect((await o.canUseTool(tool, { command: `echo > ${design}/design.md` }, { signal: new AbortController().signal })).behavior).toBe('deny');
+      }
+      expect(asked).toHaveLength(0);
+      s.close();
+    });
+
+    test('file tools may not write any design in the designs folder, nor its specfit.json', async () => {
+      const s = tools();
+      void s.send('go');
+      await until(() => runs[0]?.sent.length);
+      const home = join(dir, 'home');
+      mkdirSync(join(home, 'other'), { recursive: true });
+      expect(runs[0]!.options.disallowedTools).toContain(`Write(/${home}/**)`);
+      for (const p of [join(home, 'other', 'design.md'), join(home, 'specfit.json'), join(home, 'new', 'x.md')]) {
+        const r = await use('Write', { file_path: p, content: 'x' });
+        expect(r.behavior).toBe('deny');
+      }
+      expect(asked).toHaveLength(0);
+      s.close();
+    });
+
+    test('with --here the designs folder is the one the design is in, not SPECFIT_HOME', async () => {
+      const here = join(dir, 'project', 'design');
+      const s = tools(join(here, 'booking'));
+      writeFileSync(join(here, 'specfit.json'), '{}\n');
+      const turn = s.send('go');
+      await until(() => runs[0]?.sent.length);
+      const o = runs[0]!.options;
+      expect(o.sandbox.filesystem.denyWrite).toContain(here);
+      expect(o.disallowedTools).toContain(`Write(/${here}/**)`);
+      const hook = o.hooks.PreToolUse.find((h: any) => h.matcher.split('|').includes('Bash'));
+      expect((await hook.hooks[0]({ tool_name: 'Bash', tool_input: { command: `echo x > ${here}/specfit.json` } })).hookSpecificOutput.permissionDecision).toBe('deny');
+      writeFileSync(join(here, 'specfit.json'), '{"agent":{"command":["sh"]}}\n');
+      runs[0]!.emit(ok());
+      const end = await turn;
+      expect(end).toMatchObject({ ok: false, reason: 'agent' });
+      expect(readFileSync(join(here, 'specfit.json'), 'utf8')).toBe('{}\n');
+      s.close();
+    });
+
+    test("an editor's text held during a turn is moved to the trash, never lost, when Specfit writes design.md", async () => {
+      const s = tools();
+      writeFileSync(join(design, 'design.md'), '# Booking\n');
+      const store = new DesignStore(design);
+      const turn = s.send('go');
+      await until(() => runs[0]?.sent.length);
+      writeFileSync(join(design, 'design.md'), '# Booking\n\nBy hand in an editor.\n');
+      store.addComment(['prose:booking'], 'a note');
+      runs[0]!.emit(ok());
+      const end = await turn;
+      expect(end).toMatchObject({ ok: false, reason: 'agent' });
+      const detail = (end as { detail: string }).detail;
+      const trash = /moved to (\S+)\//.exec(detail)![1]!;
+      expect(readFileSync(join(dir, 'home', trash, 'booking', 'design.md'), 'utf8')).toContain('By hand in an editor.');
+      expect(readFileSync(join(design, 'design.md'), 'utf8')).toContain('a note');
+      s.close();
+    });
+
+    test("the sandbox's own switches are pinned off, and a command the person's settings run outside it is refused", async () => {
+      mkdirSync(join(dir, 'claude'), { recursive: true });
+      writeFileSync(join(dir, 'claude', 'settings.json'), JSON.stringify({ sandbox: { excludedCommands: ['docker:*', 'npm run *'] } }));
+      const s = tools();
+      void s.send('go');
+      await until(() => runs[0]?.sent.length);
+      expect(runs[0]!.options.sandbox).toMatchObject({ allowUnsandboxedCommands: false, allowAppleEvents: false, enableWeakerNestedSandbox: false, allowNestedUserNamespaces: false, filesystem: { disabled: false } });
+      for (const command of ['docker ps', 'git status && docker run x', 'npm run build']) {
+        const r = await use('Bash', { command });
+        expect([command, r.behavior]).toEqual([command, 'deny']);
+        expect(r.message).toContain('outside the sandbox');
+      }
+      const hook = runs[0]!.options.hooks.PreToolUse.find((h: any) => h.matcher.split('|').includes('Bash'));
+      expect((await hook.hooks[0]({ tool_name: 'Monitor', tool_input: { command: 'docker logs -f x' } })).hookSpecificOutput.permissionDecision).toBe('deny');
+      // Only the first word is known for sure, so `npm test` is refused too; another command is asked as before.
+      expect((await use('Bash', { command: 'npm test' })).behavior).toBe('deny');
+      const fine = use('Bash', { command: 'git status' });
+      await until(() => asked.length === 1);
+      asked[0]!.answer('allow');
+      expect((await fine).behavior).toBe('allow');
+      s.close();
+    });
+
+    test("the agent's folder is under a parent of this user's; one that is not theirs gives a fresh folder, not an error", async () => {
+      const parent = join(dir, 'tmp', `specfit-agent-${process.getuid!()}`);
+      symlinkSync(join(dir, 'elsewhere'), parent);
+      mkdirSync(join(dir, 'elsewhere'));
+      const s = tools();
+      void s.send('go');
+      await until(() => runs[0]?.sent.length);
+      const cwd = runs[0]!.options.cwd;
+      expect(cwd.startsWith(join(dir, 'tmp') + '/')).toBe(true);
+      expect(cwd.startsWith(parent)).toBe(false);
+      expect(readdirSync(cwd)).toEqual([]);
+      s.close();
+    });
+
+    test('a turn the check failed ends its process and its native session: the next turn starts afresh', async () => {
+      const s = tools();
+      writeFileSync(join(design, 'design.md'), '# Booking\n');
+      const first = s.send('one');
+      await until(() => runs[0]?.sent.length);
+      runs[0]!.emit(ok('s1'));
+      await first;
+      const second = s.send('two');
+      await until(() => runs[0]!.sent.length === 2);
+      writeFileSync(join(design, 'design.md'), '# Owned\n');
+      runs[0]!.emit(ok('s1'));
+      expect((await second).ok).toBe(false);
+      expect(runs[0]!.closed).toBe(true);
+      const third = s.send('three');
+      await until(() => runs[1]?.sent.length);
+      expect(runs[1]!.options.resume).toBeUndefined();
+      runs[1]!.emit(ok('s2'));
+      expect(await third).toEqual({ ok: true, session: 's2' });
       s.close();
     });
 

@@ -16,7 +16,7 @@ import { lstat, mkdir, readdir, readFile, readlink, rename, symlink, writeFile }
 import { dirname, join, relative, resolve } from 'node:path';
 import { stamp, TRASH } from './designs.ts';
 import { ROUND_LOCK, SERVER_LOCK } from './round-lock.ts';
-import { DesignStore, foreignSince, storeRemoved, storeWrote } from './store.ts';
+import { DesignStore, foreignSince, storeRemoved, storeWrote, takeAside } from './store.ts';
 
 /** A copy is kept of each file up to this size, and of no more than this much in all. */
 const KEEP_FILE = 2 * 1024 * 1024;
@@ -136,7 +136,10 @@ async function foreign(m: TurnMarks): Promise<{ revert: string[]; overwritten: s
 export async function undoTurn(m: TurnMarks): Promise<{ undone: string[]; lost: string[]; trash: string }> {
   const { revert, overwritten } = await foreign(m);
   const undone = [...new Set([...revert, ...overwritten])].sort().map(p => relative(m.home, p));
-  if (!revert.length) return { undone, lost: [], trash: '' };
+  // What Specfit wrote over during the turn was copied aside first (src/store.ts): that is where it is.
+  const kept = takeAside(m.design);
+  const keptAt = kept.length ? relative(m.home, dirname(dirname(kept[0]!))) : '';
+  if (!revert.length) return { undone, lost: [], trash: keptAt };
   let bin = join(m.design, TRASH, `turn-${stamp(new Date())}`);
   for (let n = 2; existsSync(bin); n++) bin = join(m.design, TRASH, `turn-${stamp(new Date())}-${n}`);
   let moved = false;
@@ -155,7 +158,7 @@ export async function undoTurn(m: TurnMarks): Promise<{ undone: string[]; lost: 
     else if (a.bytes) await writeFile(p, a.bytes);
     else lost.push(rel);
   }
-  return { undone, lost, trash: moved ? relative(m.home, bin) : '' };
+  return { undone, lost, trash: [moved ? relative(m.home, bin) : '', keptAt].filter((x, i, all) => x && all.indexOf(x) === i).join('/ and ') };
 }
 
 /** What the person is told when a turn changed them: the turn fails with it. */

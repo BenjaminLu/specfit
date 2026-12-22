@@ -19,12 +19,12 @@
 // that Specfit did not write is put back when the turn ends, and the turn fails (src/turn-guard.ts).
 
 import { spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { NOT_LOGGED_IN, QUIET } from './agent.ts';
-import { BASH_GUARD_MESSAGE, detailCut, detailOf, guardedBash, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
+import { BASH_GUARD_MESSAGE, COMMAND_TOOLS, EXCLUDED_MESSAGE, excludedCall, excludedWords, SHELL_TOOLS, detailCut, detailOf, guardedBash, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
 import { designHome } from './home.ts';
 import { holdForeign } from './store.ts';
 import { markTurn, undoneText, undoTurn, type TurnMarks } from './turn-guard.ts';
@@ -89,20 +89,39 @@ export const sdkDir = () => join(specfitDir(), 'sdk');
 /**
  * Where the agent runs: an empty folder per design under the temp dir, outside the designs folder. The
  * sandbox lets a command write its cwd and the temp dir, so neither may hold a design, a specfit.json or
- * `.specfit`. Native sessions are kept per folder, so it is the same one for a design every time. Each
- * folder on the way is this user's own, and not a link: on a shared /tmp another user could plant one.
+ * `.specfit`. Native sessions are kept per folder, so it is the same one for a design every time. The
+ * parent is this user's own (`specfit-agent-<uid>`), and not a link; when it is not (on a shared /tmp
+ * another user could make it first), a fresh folder of its own is used instead, and the session is new.
  */
 export function agentDir(design: string | undefined): string {
-  const root = join(tmpdir(), 'specfit-agent');
+  const uid = process.getuid?.();
+  const root = join(tmpdir(), `specfit-agent-${uid ?? 'user'}`);
   const at = design ?? homeDir();
   const key = createHash('sha256').update(existsSync(at) ? realpathSync(at) : resolve(at)).digest('hex').slice(0, 16);
   const dir = join(root, key);
-  for (const d of [root, dir]) {
-    mkdirSync(d, { mode: 0o700, recursive: true });
-    const st = lstatSync(d);
-    if (!st.isDirectory() || st.isSymbolicLink() || (process.getuid && st.uid !== process.getuid())) throw new Error(`${d} is not this user's own folder`);
+  const ours = (d: string) => {
+    const st = lstatSync(d, { throwIfNoEntry: false });
+    return !!st && st.isDirectory() && !st.isSymbolicLink() && (uid === undefined || st.uid === uid);
+  };
+  try {
+    for (const d of [root, dir]) {
+      mkdirSync(d, { mode: 0o700, recursive: true });
+      if (!ours(d)) throw new Error(`${d} is not this user's own folder`);
+    }
+    return dir;
+  } catch {
+    return mkdtempSync(join(tmpdir(), 'specfit-agent-'));
   }
-  return dir;
+}
+
+/** The patterns the person's own Claude Code settings run outside the sandbox (`sandbox.excludedCommands`), by first word. */
+function excludedOfUser(): string[] {
+  const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+  try {
+    return excludedWords((JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')) as { sandbox?: { excludedCommands?: unknown } }).sandbox?.excludedCommands);
+  } catch {
+    return [];
+  }
 }
 
 /** Where Claude Code's sandbox runs (macOS and Linux); a test may say otherwise. */
@@ -121,15 +140,21 @@ export const NO_SHELL_MESSAGE =
  * git and gh work as in the person's CLI: their credentials are not masked, any host may be reached, and on
  * macOS the trust and keychain services that TLS and gh's token need are reachable.
  */
-export function sandboxOf(home: string): Record<string, unknown> {
-  const real = existsSync(home) ? realpathSync(home) : home;
+export function sandboxOf(...dirs: string[]): Record<string, unknown> {
+  const deny = new Set(dirs.flatMap(d => [resolve(d), existsSync(d) ? realpathSync(d) : resolve(d)]));
+  // The person's user settings merge in: every switch that weakens the sandbox is set here, so this wins.
   return {
     enabled: true,
     failIfUnavailable: true,
     allowUnsandboxedCommands: false,
+    allowAppleEvents: false,
+    enableWeakerNestedSandbox: false,
+    allowNestedUserNamespaces: false,
+    allowNewRepositories: false,
+    enableWeakerNetworkIsolation: false,
     credentials: { preset: 'none' },
     network: { allowedDomains: ['*'], allowMachLookup: ['com.apple.trustd.agent', 'com.apple.trustd', 'com.apple.SecurityServer', 'com.apple.securityd.xpc'] },
-    filesystem: { denyWrite: [...new Set([resolve(home), real])] },
+    filesystem: { disabled: false, denyWrite: [...deny] },
   };
 }
 
@@ -278,6 +303,8 @@ export function openSession(o: {
   onDenied?(denied: PermissionDenied): void;
 }): SdkSession {
   let session = o.resume; // the native session of the last turn that ended well
+  /** The designs folder this design is in: `<home>`, or `./design` with --here. */
+  const designs = o.design ? dirname(resolve(o.design)) : homeDir();
   let live: Live | null = null;
   /** `guard`: the design's marks for this turn, and the hold on foreign changes to design.md (src/store.ts). */
   let turn: { resolve(e: TurnEnd): void; ended: Promise<TurnEnd>; guard: { marks: Promise<TurnMarks> | null; release(): void } | null } | null = null;
@@ -324,8 +351,14 @@ export function openSession(o: {
       try {
         const marks = await g.marks;
         const r = marks ? await undoTurn(marks) : null;
-        if (r?.undone.length) return { ok: false, reason: 'agent', detail: undoneText(r) };
+        if (r?.undone.length) {
+          // The conversation holds what was undone: its process and its native session go, and the next turn starts afresh.
+          drop();
+          session = null;
+          return { ok: false, reason: 'agent', detail: undoneText(r) };
+        }
       } catch (err) {
+        drop();
         return { ok: false, reason: 'agent', detail: `the design folder could not be checked after the turn: ${err instanceof Error ? err.message : String(err)}` };
       } finally {
         g.release();
@@ -335,11 +368,7 @@ export function openSession(o: {
     const mine = (settling = check.finally(() => {
       if (settling === mine) settling = null;
     }));
-    void check.then(end => {
-      // A turn the check failed ends its process too, as any failed turn does.
-      if (!end.ok && e.ok && turn === null) drop();
-      t.resolve(end);
-    });
+    void check.then(t.resolve);
   };
   const failed = (detail: string, login = false) => {
     const gone = !!session && NO_SESSION.test(detail);
@@ -362,8 +391,15 @@ export function openSession(o: {
     /** The calls of this run, by id: a refusal names only the id. */
     const calls = new Map<string, { name: string; input: unknown }>();
     const cwd = agentDir(o.design);
+    const excluded = excludedOfUser();
     const guard = (name: string, input: unknown): string | null =>
-      guardedEdit(name, input, o.design, cwd, specfitDir()) ? GUARD_MESSAGE : guardedBash(name, input, o.design, homeDir()) ? BASH_GUARD_MESSAGE : null;
+      guardedEdit(name, input, o.design, cwd, specfitDir(), designs)
+        ? GUARD_MESSAGE
+        : guardedBash(name, input, o.design, designs)
+          ? BASH_GUARD_MESSAGE
+          : excludedCall(name, input, excluded)
+            ? EXCLUDED_MESSAGE
+            : null;
     const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
     const canUseTool = async (name: string, input: Record<string, unknown>, opts: AskOptions = {}): Promise<Permission> => {
       const guarded = guard(name, input);
@@ -405,7 +441,7 @@ export function openSession(o: {
         pathToClaudeCodeExecutable: claudePath()!,
         // Replaces the whole environment. A startup failure (no sandbox) ends with a result that says why.
         env: { ...process.env, ...QUIET, CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' },
-        ...(noShell ? {} : { sandbox: sandboxOf(homeDir()) }),
+        ...(noShell ? {} : { sandbox: sandboxOf(designs, specfitDir()) }),
         ...(o.model ? { model: o.model } : {}),
         ...(session ? { resume: session } : {}),
         systemPrompt: o.system,
@@ -416,9 +452,9 @@ export function openSession(o: {
         canUseTool,
         strictMcpConfig: true,
         allowedTools: o.tools.map(t => `mcp__specfit__${t.name}`),
-        disallowedTools: [...guardRules(o.design, specfitDir()), ...(noShell ? ['Bash'] : [])],
+        disallowedTools: [...guardRules(o.design, specfitDir(), designs), ...(noShell ? COMMAND_TOOLS : [])],
         hooks: {
-          PreToolUse: [EDIT_TOOLS.join('|'), 'Bash'].map(matcher => ({
+          PreToolUse: [EDIT_TOOLS.join('|'), SHELL_TOOLS.join('|')].map(matcher => ({
             matcher,
             hooks: [
               async (h: { tool_name?: string; tool_input?: unknown }) => {
@@ -525,7 +561,7 @@ export function openSession(o: {
             if (turn !== mine) return;
             if (guard && o.design) {
               // A hand edit since the last turn is the person's (markTurn); from then on, the agent's is held.
-              guard.marks = markTurn(o.design, homeDir());
+              guard.marks = markTurn(o.design, designs);
               guard.release = holdForeign(o.design);
               await guard.marks;
             }
