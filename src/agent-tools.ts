@@ -150,8 +150,8 @@ function spellings(p: string): string[] {
 
 /**
  * Whether a shell command names the design's folder, `<home>/specfit.json` or Specfit's own folder (`.specfit`).
- * A name that only starts the same (`booking-2` for `booking`) is not the folder. A command that gets there another
- * way is not caught here: the turn's check of those files (src/turn-guard.ts) undoes what it changed.
+ * A name that only starts the same (`booking-2` for `booking`) is not the folder. Only an early refusal: a relative
+ * path, a glob or a variable gets past it. The OS sandbox (src/sdk.ts) is what keeps commands out of those places.
  */
 export function guardedBash(tool: string, input: unknown, design: string | undefined, home: string): boolean {
   if (tool !== 'Bash') return false;

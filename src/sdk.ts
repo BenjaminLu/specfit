@@ -6,12 +6,16 @@
 // The agent has Claude Code's built-in tools (the web, a shell, reading files), loads the person's own
 // user settings, and runs in auto mode: what auto mode cannot decide is asked of the person through
 // `onAsk`, and what it refuses is said through `onDenied` (src/agent-tools.ts). Its own tools, which
-// change the design, run in this process. It runs in an empty folder of its own (agentDir), not beside
-// the SDK this process imports. File tools may not write the design's folder or `.specfit`, and a shell
-// command that names the design's folder, the designs folder's specfit.json or `.specfit` is denied
-// (src/agent-tools.ts). A command can still get there without naming them: what a turn changed there
+// change the design, run in this process.
+//
+// What keeps the shell out of the designs folder (the designs, specfit.json, `.specfit` with the SDK this
+// process imports) is Claude Code's OS sandbox (sandboxOf): every command runs in it, it may not write the
+// designs folder, and no command may ask to run outside it. Where it cannot run, the agent has no Bash at
+// all. The agent runs in an empty folder of its own under the temp dir (agentDir), which the sandbox lets
+// it write. File tools may not write the design's folder or `.specfit` (rules, a hook, canUseTool). The
+// Bash hook that refuses a command naming those places is only a cheap early refusal: a command can name
+// them in many other ways. Behind all of it, what a turn changed in the design's folder or specfit.json
 // that Specfit did not write is put back when the turn ends, and the turn fails (src/turn-guard.ts).
-// `.specfit` itself is guarded only by those refusals.
 
 import { spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
