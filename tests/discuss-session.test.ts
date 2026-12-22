@@ -10,7 +10,7 @@ import { openChatSession } from '../src/chat-session.ts';
 import { append, startDiscussion, type Answer, type Discussion, type Draft, type Option, type Question } from '../src/discuss/log.ts';
 import { answersMessage, firstMessage } from '../src/discuss/prompt.ts';
 import { discussModel, installSdk, limits, openSdkSession, sdkState } from '../src/discuss/sdk.ts';
-import { openSession } from '../src/sdk.ts';
+import { openSession, sandbox } from '../src/sdk.ts';
 import { atomicWrite } from '../src/store.ts';
 import { addFiles, moveFile, removePath } from '../src/files.ts';
 import type { PermissionAnswer, PermissionAsk, PermissionDenied, ToolStep } from '../src/agent-tools.ts';
@@ -549,6 +549,47 @@ describe('openSdkSession', () => {
       await until(() => runs[1]?.sent.length);
       expect(runs[1]!.options.cwd).toBe(o.cwd);
       again.close();
+    });
+
+    test('without a working sandbox the turn runs again with no shell, and the person is told once', async () => {
+      const s = tools();
+      const turn = s.send('go');
+      await until(() => runs[0]?.sent.length);
+      runs[0]!.emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Sandbox is required but unavailable: bubblewrap is missing'], startup_failure_reason: 'sandbox_required_unavailable' });
+      await until(() => runs[1]?.sent.length);
+      expect(runs[1]!.sent).toEqual(['go']);
+      expect(runs[1]!.options.sandbox).toBeUndefined();
+      expect(runs[1]!.options.disallowedTools).toContain('Bash');
+      expect(denied).toEqual([expect.objectContaining({ tool: 'Bash', notice: 'noShell', cut: true })]);
+      runs[1]!.emit(ok());
+      expect(await turn).toEqual({ ok: true, session: 's1' });
+      // The next turn has no shell either, and says nothing again.
+      const next = s.send('again');
+      await until(() => runs.at(-1)!.sent.includes('again'));
+      expect(runs.at(-1)!.options.disallowedTools).toContain('Bash');
+      expect(runs.at(-1)!.options.sandbox).toBeUndefined();
+      runs.at(-1)!.emit(ok());
+      await next;
+      expect(denied).toHaveLength(1);
+      s.close();
+    });
+
+    test('on a platform with no sandbox the agent has no shell from the start', async () => {
+      const before = sandbox.supported;
+      sandbox.supported = () => false;
+      try {
+        const s = tools();
+        const turn = s.send('go');
+        await until(() => runs[0]?.sent.length);
+        expect(runs[0]!.options.sandbox).toBeUndefined();
+        expect(runs[0]!.options.disallowedTools).toContain('Bash');
+        expect(denied).toEqual([expect.objectContaining({ notice: 'noShell' })]);
+        runs[0]!.emit(ok());
+        expect((await turn).ok).toBe(true);
+        s.close();
+      } finally {
+        sandbox.supported = before;
+      }
     });
 
     test('a shell command that names the design folder, the shared specfit.json or .specfit is denied by hook and without asking', async () => {

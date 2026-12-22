@@ -54,6 +54,10 @@ export function chatAgent(root: string): OpenChatSession {
       h.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'rm -rf /tmp/x', detail: 'rm -rf /tmp/x', why: 'It deletes files.' });
       return h.onText('I could not run it.');
     }
+    if (said === 'no shell') {
+      h.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'Bash', detail: '', why: 'no sandbox', cut: true, notice: 'noShell' });
+      return h.onText('I have no shell here.');
+    }
     if (said === 'too long') {
       h.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'echo', detail: `echo ${'x'.repeat(4000)}…`, why: 'too long to show in full', cut: true });
       return h.onText('I could not run it.');

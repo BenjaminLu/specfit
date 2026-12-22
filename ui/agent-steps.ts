@@ -67,6 +67,12 @@ function cardHTML(p: PermItem): string {
   if (p.answer) return doneHTML(p.answer !== 'deny', p.summary);
   const btn = (answer: string, label: string, primary = false) =>
     `<button class="btn sm${primary ? ' primary' : ''}" data-perm="${answer}" data-id="${esc(p.id)}">${esc(label)}</button>`;
+  if (p.notice === 'noShell') {
+    return `<div class="perm denied" data-perm-id="${esc(p.id)}"><div class="ph">⛔ ${T('The agent has no shell', 'agent 沒有 shell')}</div><div class="why">${T(
+      'The sandbox that keeps shell commands out of your designs is not available on this computer, so this conversation runs without a shell (Bash). Web search, web fetch and reading files still work.',
+      '這台電腦沒有能把 shell 指令擋在設計資料夾外的 sandbox，所以這個對話不用 shell（Bash）。網頁搜尋、讀網頁和讀檔照常可用。',
+    )}</div><div class="pa">${btn('deny', T('Dismiss', '關閉'))}</div></div>`;
+  }
   if (p.type === 'denied') {
     return `<div class="perm denied" data-perm-id="${esc(p.id)}"><div class="ph">⛔ ${T('Auto mode blocked a call', 'auto mode 擋下了一個呼叫')} <i>· ${esc(kindLabel(p.kind === 'other' ? p.tool : p.kind))}</i></div><pre>${esc(p.detail)}</pre>${
       p.why ? `<div class="why">${esc(p.why)}</div>` : ''

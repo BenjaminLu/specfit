@@ -1396,6 +1396,8 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
     session?: string;
     /** A refused call whose detail is not the whole call: it is only dismissed. */
     cut?: boolean;
+    /** Not a call: `noShell` says the agent has no shell, as there is no sandbox. */
+    notice?: 'noShell';
     answer?: PermissionAnswer;
     at: string;
   }

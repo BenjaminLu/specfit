@@ -70,6 +70,18 @@ test('a refused call too long to show in full has no Allow, only Dismiss', async
   expect(app.errors).toEqual([]);
 });
 
+test('without a sandbox the chat says once that the agent has no shell, and the card is only dismissed', async ({ page, app }) => {
+  await open(page, app);
+  await send(page, 'no shell');
+  const card = page.locator('#sideBody .perm.denied');
+  await expect(card).toContainText('沒有 shell', { timeout: 20_000 });
+  await expect(card.locator('[data-perm="allow"]')).toHaveCount(0);
+  await expect(card.locator('pre')).toHaveCount(0);
+  await card.locator('[data-perm="deny"]').click();
+  await expect(page.locator('#sideBody .perm.denied')).toHaveCount(0);
+  expect(app.errors).toEqual([]);
+});
+
 test.describe('Discuss', () => {
   test.use({ discuss: 'tools' });
   test('shows the steps and an ask card while the agent thinks; Allow collapses it', async ({ page, app }) => {

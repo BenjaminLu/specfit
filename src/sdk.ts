@@ -50,6 +50,7 @@ interface Message {
   is_error?: boolean;
   result?: string;
   errors?: string[];
+  startup_failure_reason?: string;
   // A `permission_denied` system message.
   tool_name?: string;
   tool_use_id?: string;
@@ -97,6 +98,17 @@ export function agentDir(design: string | undefined): string {
   }
   return dir;
 }
+
+/** Where Claude Code's sandbox runs (macOS and Linux); a test may say otherwise. */
+export const sandbox = { supported: () => process.platform === 'darwin' || process.platform === 'linux' };
+
+/** A result that says the sandbox could not start. */
+const noSandbox = (m: Message) =>
+  m.startup_failure_reason === 'sandbox_required_unavailable' || (!!m.is_error && /sandbox/i.test([m.result ?? '', ...(m.errors ?? [])].join('\n')) && /unavailable|not available|cannot start|could not start|not supported|missing/i.test([m.result ?? '', ...(m.errors ?? [])].join('\n')));
+
+/** What the agent is told, and the person shown, when it has no shell. */
+export const NO_SHELL_MESSAGE =
+  "The sandbox that keeps shell commands out of the designs folder is not available on this computer, so this conversation runs without a shell (Bash). Web search, web fetch and reading files still work.";
 
 /** The sandbox of every shell command: it may not write the designs folder, and may not ask to run outside it. The network is as before. */
 export function sandboxOf(home: string): Record<string, unknown> {
@@ -258,6 +270,17 @@ export function openSession(o: {
   let asks = new AbortController();
   /** How many asks wait for the person: the turn is not silent meanwhile. */
   let waiting = 0;
+  /** No sandbox here: the agent runs without Bash. The person is told once. */
+  let noShell = false;
+  let toldNoShell = false;
+  const tellNoShell = () => {
+    if (toldNoShell) return;
+    toldNoShell = true;
+    o.onDenied?.({ tool: 'Bash', kind: 'bash', summary: 'Bash', detail: '', why: NO_SHELL_MESSAGE, cut: true, notice: 'noShell' });
+  };
+  /** The SDK once loaded, and the text of the running turn: a run that finds no sandbox is started again without a shell. */
+  let mod: { sdk: Sdk; z: Zod } | null = null;
+  let turnText = '';
 
   const drop = () => {
     clearTimeout(idle);
@@ -293,6 +316,10 @@ export function openSession(o: {
   };
 
   const start = ({ sdk, z }: { sdk: Sdk; z: Zod }): Live => {
+    if (!noShell && !sandbox.supported()) {
+      noShell = true;
+      tellNoShell();
+    }
     const input = inbox();
     let stderr = '';
     let login = false;
@@ -342,7 +369,7 @@ export function openSession(o: {
         pathToClaudeCodeExecutable: claudePath()!,
         // Replaces the whole environment. A startup failure (no sandbox) ends with a result that says why.
         env: { ...process.env, ...QUIET, CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' },
-        sandbox: sandboxOf(homeDir()),
+        ...(noShell ? {} : { sandbox: sandboxOf(homeDir()) }),
         ...(o.model ? { model: o.model } : {}),
         ...(session ? { resume: session } : {}),
         systemPrompt: o.system,
@@ -353,7 +380,7 @@ export function openSession(o: {
         canUseTool,
         strictMcpConfig: true,
         allowedTools: o.tools.map(t => `mcp__specfit__${t.name}`),
-        disallowedTools: guardRules(o.design, specfitDir()),
+        disallowedTools: [...guardRules(o.design, specfitDir()), ...(noShell ? ['Bash'] : [])],
         hooks: {
           PreToolUse: [EDIT_TOOLS.join('|'), 'Bash'].map(matcher => ({
             matcher,
@@ -409,6 +436,15 @@ export function openSession(o: {
         else if (turn) for (const b of m.message?.content ?? []) if (b.type === 'text' && b.text?.trim()) o.onText(b.text);
       }
       if (m.type !== 'result') return;
+      if (!noShell && noSandbox(m) && turn && mod) {
+        // The same turn again, with no shell: never a shell without the sandbox.
+        noShell = true;
+        tellNoShell();
+        drop();
+        live = start(mod);
+        live.push(turnText);
+        return;
+      }
       if (m.is_error || !m.session_id) return failed(m.result || m.errors?.join('\n') || 'the agent failed', login);
       session = m.session_id;
       finish({ ok: true, session });
@@ -448,9 +484,10 @@ export function openSession(o: {
         heard();
         void (async () => {
           try {
-            const loaded = live ? null : await load();
+            const loaded = live ? null : (mod ??= await load());
             if (turn !== mine) return;
             if (loaded) live = start(loaded);
+            turnText = text;
             live!.push(text);
           } catch (e) {
             if (turn === mine) failed(e instanceof Error ? e.message : String(e));
