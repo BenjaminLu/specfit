@@ -17,7 +17,7 @@ test('Chat shows the steps and an ask card; Allow collapses it to one line, and 
   await expect(card).toBeVisible();
   await expect(card.locator('pre')).toHaveText('curl -s https://staging.example/refund');
   await expect(card.locator('.why')).toHaveText('It reaches an outside address.');
-  await expect(card.locator('[data-perm="session"]')).toHaveText('這個對話都允許 Bash(curl:*)');
+  await expect(card.locator('[data-perm="session"]')).toHaveText('這個對話都允許 curl');
   await expect(page.locator('#sideBody .working ~ .tl .t').first()).toContainText('網頁');
   await expect(page.locator('#sideBody .tl .t', { hasText: 'git log' })).toContainText('git');
   const answered = page.waitForRequest(r => r.url().endsWith('api/permission'));

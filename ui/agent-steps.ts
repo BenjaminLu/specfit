@@ -60,6 +60,9 @@ export function linesHTML(lines: string[]): string {
   return out;
 }
 
+/** A rule as the button says it: `Bash(curl:*)` is "curl", `WebFetch(domain:x.com)` is "x.com"; any other as it is. */
+export const ruleLabel = (rule: string) => /^Bash\(([^\s:()]+)(?::\*)?\)$/.exec(rule)?.[1] ?? /^WebFetch\(domain:([^)]+)\)$/.exec(rule)?.[1] ?? rule;
+
 function cardHTML(p: PermItem): string {
   if (p.answer) return doneHTML(p.answer !== 'deny', p.summary);
   const btn = (answer: string, label: string, primary = false) =>
@@ -73,7 +76,7 @@ function cardHTML(p: PermItem): string {
   return `<div class="perm" data-perm-id="${esc(p.id)}"><div class="ph">⚠ ${esc(head)} <i>· ${T('auto mode asks you', 'auto mode 要你決定')}</i></div><pre>${esc(p.detail)}</pre>${
     p.why ? `<div class="why">${esc(p.why)}</div>` : ''
   }<div class="pa">${btn('allow', T('Allow', '允許'), true)}${
-    p.session ? btn('session', Tf('Allow {x} for this conversation', '這個對話都允許 {x}', { x: p.session })) : ''
+    p.session ? btn('session', Tf('Allow {x} for this conversation', '這個對話都允許 {x}', { x: ruleLabel(p.session) })) : ''
   }${btn('deny', T('Deny', '拒絕'))}</div></div>`;
 }
 
