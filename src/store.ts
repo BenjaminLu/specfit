@@ -57,6 +57,23 @@ export const storeWrote = (path: string, hash: string) => lastWrite.get(resolve(
 /** Records a write Specfit made to `path` itself. */
 export const recordWrite = (path: string, data: string | Uint8Array) => void lastWrite.set(resolve(path), sha(data));
 
+const GONE = 'gone';
+/** Records that Specfit itself removed the file at `path` (or moved it away). */
+export const recordGone = (path: string) => void lastWrite.set(resolve(path), GONE);
+/** True when what Specfit last did to `path` was to remove it. */
+export const storeRemoved = (path: string) => lastWrite.get(resolve(path)) === GONE;
+
+/** Records a move Specfit is about to make, of a file or a folder: each file is gone from `from`, and written at `to`. */
+export function recordMove(from: string, to: string): void {
+  const st = lstatSync(from, { throwIfNoEntry: false });
+  if (st?.isDirectory()) {
+    for (const e of readdirSync(from)) recordMove(join(from, e), join(to, e));
+  } else if (st) {
+    recordGone(from);
+    if (st.isFile()) recordWrite(to, readFileSync(from));
+  }
+}
+
 // When this process last wrote over a file whose content someone else had put there, and
 // when that content had arrived. Once overwritten it leaves no other trace.
 const overForeign = new Map<string, number>();

@@ -6,7 +6,12 @@
 // The agent has Claude Code's built-in tools (the web, a shell, reading files), loads the person's own
 // user settings, and runs in auto mode: what auto mode cannot decide is asked of the person through
 // `onAsk`, and what it refuses is said through `onDenied` (src/agent-tools.ts). Its own tools, which
-// change the design, run in this process. It never writes a file inside the design's folder.
+// change the design, run in this process. It runs in an empty folder of its own (agentDir), not beside
+// the SDK this process imports. File tools may not write the design's folder or `.specfit`, and a shell
+// command that names the design's folder, the designs folder's specfit.json or `.specfit` is denied
+// (src/agent-tools.ts). A command can still get there without naming them: what a turn changed there
+// that Specfit did not write is put back when the turn ends, and the turn fails (src/turn-guard.ts).
+// `.specfit` itself is guarded only by those refusals.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,6 +20,7 @@ import { join, resolve } from 'node:path';
 import { NOT_LOGGED_IN, QUIET } from './agent.ts';
 import { BASH_GUARD_MESSAGE, detailCut, detailOf, guardedBash, guardedEdit, TOO_LONG_MESSAGE, guardRules, GUARD_MESSAGE, stepOf, EDIT_TOOLS, type PermissionAnswer, type PermissionAsk, type PermissionDenied, type ToolStep } from './agent-tools.ts';
 import { designHome } from './home.ts';
+import { markTurn, undoneText, undoTurn, type TurnMarks } from './turn-guard.ts';
 
 const SDK = '@anthropic-ai/claude-agent-sdk';
 const PINNED: Record<string, string> = { [SDK]: '0.3.348', zod: '4.6.7' };
@@ -230,7 +236,7 @@ export function openSession(o: {
 }): SdkSession {
   let session = o.resume; // the native session of the last turn that ended well
   let live: Live | null = null;
-  let turn: { resolve(e: TurnEnd): void; ended: Promise<TurnEnd> } | null = null;
+  let turn: { resolve(e: TurnEnd): void; ended: Promise<TurnEnd>; marks: TurnMarks | null } | null = null;
   let closed = false;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let silent: ReturnType<typeof setTimeout> | undefined;
@@ -250,6 +256,15 @@ export function openSession(o: {
     const t = turn;
     turn = null;
     asks.abort();
+    // What the agent's shell changed behind its Specfit tools is put back, and the turn fails on it.
+    if (t?.marks) {
+      try {
+        const r = undoTurn(t.marks);
+        if (r.undone.length) e = { ok: false, reason: 'agent', detail: undoneText(r) };
+      } catch (err) {
+        e = { ok: false, reason: 'agent', detail: `the design folder could not be checked after the turn: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    }
     if (!e.ok) drop();
     t?.resolve(e);
   };
@@ -410,7 +425,7 @@ export function openSession(o: {
         const state = sdkState();
         if (state !== 'ready') return resolve({ ok: false, reason: 'missing', detail: state === 'noCli' ? 'claude is not on the PATH' : 'the Claude Agent SDK is not installed' });
         const { promise: ended, resolve: end } = Promise.withResolvers<TurnEnd>();
-        const mine = (turn = { resolve: end, ended });
+        const mine = (turn = { resolve: end, ended, marks: o.design ? markTurn(o.design, homeDir()) : null });
         asks = new AbortController();
         resolve(ended);
         clearTimeout(idle);

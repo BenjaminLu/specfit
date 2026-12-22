@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
-import { atomicWrite } from './store.ts';
+import { atomicWrite, recordGone } from './store.ts';
 
 export const LOCAL_FILE = '.local.json';
 
@@ -94,7 +94,7 @@ export function writeLocalKey(dir: string, key: string, value: unknown[]): void 
   delete keep[key];
   const next = value.length ? { [key]: value, ...keep } : keep;
   if (!Object.keys(next).length) {
-    if (existsSync(file)) rmSync(file);
+    if (existsSync(file)) (recordGone(file), rmSync(file));
     return;
   }
   atomicWrite(file, `${JSON.stringify(next, null, 2)}\n`);

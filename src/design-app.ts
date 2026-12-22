@@ -96,7 +96,7 @@ import { decisionRecords } from './discuss/log.ts';
 import { exportedDesign, ImportError, importStage, prepareImport, seenOf, versioned, type ImportErrorCode, type ImportInput } from './importer.ts';
 import { sdkState } from './sdk.ts';
 import { allowText, type PermissionAnswer, type PermissionAsk, type PermissionDenied } from './agent-tools.ts';
-import { atomicWrite, DesignStore, folderId, StaleError, type VersionEntry } from './store.ts';
+import { atomicWrite, DesignStore, folderId, recordGone, StaleError, type VersionEntry } from './store.ts';
 
 const DEBOUNCE_MS = 80;
 /** A change is taken once two reads this far apart agree, so a half-written file is not recorded. */
@@ -1350,7 +1350,7 @@ export function startDesign(opts: { home: string; name: string; here?: boolean; 
       }
       loadConfig(dir);
     } catch (e) {
-      if (before === null) rmSync(p, { force: true });
+      if (before === null) (recordGone(p), rmSync(p, { force: true }));
       else atomicWrite(p, before);
       throw new HttpError(400, e instanceof Error ? e.message : String(e));
     }

@@ -10,6 +10,7 @@ import { htmlToMarkdown } from './importer.ts';
 import { nonceFor } from './agent.ts';
 import { DENY, hidden } from './names.ts';
 import { readRefs } from './refs.ts';
+import { recordMove, recordWrite } from './store.ts';
 
 /** Where the snapshots of the GitHub issues a design references go beside its files, for the agent. */
 export const REFERENCES_DIR = 'references';
@@ -190,6 +191,7 @@ export function addFiles(dir: string, items: { path: string; bytes: Uint8Array }
       const to = inside(dir, path);
       if (replace && home && kind(to)?.isFile()) removePath(dir, path, home);
       mkdirSync(dirname(to), { recursive: true });
+      recordWrite(to, item.bytes);
       writeFileSync(to, item.bytes);
       added.push(path);
     } catch (e) {
@@ -236,6 +238,7 @@ export function moveFile(dir: string, from: string, to: string): void {
     if (twin !== undefined) throw new FilesError(`${to}: a name differing only in case exists: ${twin}`, 'case');
   }
   mkdirSync(dirname(dest), { recursive: true });
+  recordMove(src, dest);
   renameSync(src, dest);
 }
 
@@ -249,6 +252,7 @@ export function removePath(dir: string, path: string, home: string): string {
   let to = join(bin, base, path);
   for (let n = 2; kind(to); n++) to = join(bin, `${base}-${n}`, path);
   mkdirSync(dirname(to), { recursive: true });
+  recordMove(src, to);
   renameSync(src, to);
   return to;
 }

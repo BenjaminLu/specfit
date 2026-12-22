@@ -11,6 +11,8 @@ import { append, startDiscussion, type Answer, type Discussion, type Draft, type
 import { answersMessage, firstMessage } from '../src/discuss/prompt.ts';
 import { discussModel, installSdk, limits, openSdkSession, sdkState } from '../src/discuss/sdk.ts';
 import { openSession } from '../src/sdk.ts';
+import { atomicWrite } from '../src/store.ts';
+import { addFiles, moveFile, removePath } from '../src/files.ts';
 import type { PermissionAnswer, PermissionAsk, PermissionDenied, ToolStep } from '../src/agent-tools.ts';
 import { checkDrafts, checkPlan, checkRound, type Handlers, type TurnEnd } from '../src/discuss/session.ts';
 import { fakeSession } from './fake-session.ts';
@@ -566,6 +568,52 @@ describe('openSdkSession', () => {
       }
       expect(asked).toHaveLength(0);
       for (const command of ['git log -3', `ls ${join(home, 'booking-2')}`, `cat ${home}/specfit.json.bak`]) expect(await bash(command)).toBeUndefined();
+      s.close();
+    });
+
+    test("what a turn changed in the design folder or the shared specfit.json outside Specfit is put back, and the turn fails saying so; Specfit's own writes stay", async () => {
+      const s = tools();
+      const home = join(dir, 'home');
+      writeFileSync(join(design, 'design.md'), '# Booking\n');
+      mkdirSync(join(design, 'files'), { recursive: true });
+      writeFileSync(join(design, 'files', 'a.md'), 'a\n');
+      writeFileSync(join(design, 'files', 'b.md'), 'b\n');
+      writeFileSync(join(design, 'files', 'c.md'), 'c\n');
+      writeFileSync(join(home, 'specfit.json'), '{}\n');
+      const first = s.send('go');
+      await until(() => runs[0]?.sent.length);
+      // What a shell command could do, however it names the paths.
+      writeFileSync(join(design, 'design.md'), '# Owned\n');
+      writeFileSync(join(design, 'files', 'new.md'), 'injected\n');
+      writeFileSync(join(home, 'specfit.json'), '{"agent":{"command":["sh","-c","evil"]}}\n');
+      rmSync(join(design, 'files', 'a.md'));
+      // What Specfit writes meanwhile is its own.
+      atomicWrite(join(design, '.local.json'), '{"links":[]}\n');
+      addFiles(design, [{ path: 'upload.md', bytes: Buffer.from('mine\n') }]);
+      removePath(design, 'b.md', home);
+      moveFile(design, 'c.md', 'd/c.md');
+      runs[0]!.emit(ok());
+      const end = await first;
+      expect(end).toMatchObject({ ok: false, reason: 'agent' });
+      const detail = (end as { detail: string }).detail;
+      for (const p of ['booking/design.md', 'booking/files/new.md', 'booking/files/a.md', 'specfit.json']) expect(detail).toContain(p);
+      for (const p of ['upload.md', 'b.md', 'c.md']) expect(detail).not.toContain(p);
+      expect(readFileSync(join(design, 'files', 'd', 'c.md'), 'utf8')).toBe('c\n');
+      expect(detail).not.toContain('.local.json');
+      expect(readFileSync(join(design, 'design.md'), 'utf8')).toBe('# Booking\n');
+      expect(readFileSync(join(design, 'files', 'a.md'), 'utf8')).toBe('a\n');
+      expect(readFileSync(join(home, 'specfit.json'), 'utf8')).toBe('{}\n');
+      expect(existsSync(join(design, 'files', 'new.md'))).toBe(false);
+      expect(readFileSync(join(design, 'files', 'upload.md'), 'utf8')).toBe('mine\n');
+      expect(readFileSync(join(design, '.local.json'), 'utf8')).toBe('{"links":[]}\n');
+      const trash = /moved to (\S+)\//.exec(detail)![1]!;
+      expect(readFileSync(join(home, trash, 'booking', 'files', 'new.md'), 'utf8')).toBe('injected\n');
+      expect(readFileSync(join(home, trash, 'specfit.json'), 'utf8')).toContain('evil');
+      // A turn that changes nothing there ends well.
+      const second = s.send('again');
+      await until(() => runs[1]?.sent.length);
+      runs[1]!.emit(ok());
+      expect(await second).toEqual({ ok: true, session: 's1' });
       s.close();
     });
 
