@@ -10,7 +10,8 @@
 //
 // What keeps the shell out of the designs folder (the designs, specfit.json, `.specfit` with the SDK this
 // process imports) is Claude Code's OS sandbox (sandboxOf): every command runs in it, it may not write the
-// designs folder, and no command may ask to run outside it. Where it cannot run, the agent has no Bash at
+// designs folder, and no command may ask to run outside it; it reads and reaches the network as the
+// person's CLI does, so git and gh work. Where it cannot run, the agent has no Bash at
 // all. The agent runs in an empty folder of its own under the temp dir (agentDir), which the sandbox lets
 // it write. File tools may not write the design's folder or `.specfit` (rules, a hook, canUseTool). The
 // Bash hook that refuses a command naming those places is only a cheap early refusal: a command can name
@@ -115,10 +116,21 @@ const noSandbox = (m: Message) =>
 export const NO_SHELL_MESSAGE =
   "The sandbox that keeps shell commands out of the designs folder is not available on this computer, so this conversation runs without a shell (Bash). Web search, web fetch and reading files still work.";
 
-/** The sandbox of every shell command: it may not write the designs folder, and may not ask to run outside it. The network is as before. */
+/**
+ * The sandbox of every shell command: it may not write the designs folder, and may not ask to run outside it.
+ * git and gh work as in the person's CLI: their credentials are not masked, any host may be reached, and on
+ * macOS the trust and keychain services that TLS and gh's token need are reachable.
+ */
 export function sandboxOf(home: string): Record<string, unknown> {
   const real = existsSync(home) ? realpathSync(home) : home;
-  return { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [...new Set([resolve(home), real])] } };
+  return {
+    enabled: true,
+    failIfUnavailable: true,
+    allowUnsandboxedCommands: false,
+    credentials: { preset: 'none' },
+    network: { allowedDomains: ['*'], allowMachLookup: ['com.apple.trustd.agent', 'com.apple.trustd', 'com.apple.SecurityServer', 'com.apple.securityd.xpc'] },
+    filesystem: { denyWrite: [...new Set([resolve(home), real])] },
+  };
 }
 
 const claudePath = () => Bun.which('claude', { PATH: process.env.PATH ?? '' });
@@ -303,8 +315,9 @@ export function openSession(o: {
     asks.abort();
     if (!t) return;
     const g = t.guard;
-    // The agent stops first: a command still running must not write after the check.
-    if (g || !e.ok) drop();
+    // A turn that did not end well stops the agent first: a command still running must not write after the check.
+    // One that did keeps its process for the next message; the sandbox keeps a lingering command out of the design.
+    if (!e.ok) drop();
     if (!g) return t.resolve(e);
     // What the agent's shell changed behind its Specfit tools is put back, and the turn fails on it.
     const check = (async (): Promise<TurnEnd> => {
@@ -322,7 +335,11 @@ export function openSession(o: {
     const mine = (settling = check.finally(() => {
       if (settling === mine) settling = null;
     }));
-    void check.then(t.resolve);
+    void check.then(end => {
+      // A turn the check failed ends its process too, as any failed turn does.
+      if (!end.ok && e.ok && turn === null) drop();
+      t.resolve(end);
+    });
   };
   const failed = (detail: string, login = false) => {
     const gone = !!session && NO_SESSION.test(detail);

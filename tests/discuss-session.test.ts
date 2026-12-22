@@ -530,8 +530,15 @@ describe('openSdkSession', () => {
       expect(existsSync(o.cwd)).toBe(true);
       expect(readdirSync(o.cwd)).toEqual([]);
       // Commands run in the OS sandbox, which may not write the designs folder, and may not ask to run outside it.
-      expect(o.sandbox).toEqual({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [...new Set([home, realpathSync(home)])] } });
-      expect(o.sandbox.network).toBeUndefined();
+      // git and gh work as in the person's CLI: their credentials, any host, the macOS trust services for TLS.
+      expect(o.sandbox).toEqual({
+        enabled: true,
+        failIfUnavailable: true,
+        allowUnsandboxedCommands: false,
+        credentials: { preset: 'none' },
+        network: { allowedDomains: ['*'], allowMachLookup: ['com.apple.trustd.agent', 'com.apple.trustd', 'com.apple.SecurityServer', 'com.apple.securityd.xpc'] },
+        filesystem: { denyWrite: [...new Set([home, realpathSync(home)])] },
+      });
       expect(o.env.CLAUDE_CODE_STARTUP_FAILURE_RESULTS).toBe('1');
       expect(o.disallowedTools).toContain(`Write(/${join(home, '.specfit')}/**)`);
       expect(o.disallowedTools).toContain(`Edit(/${join(home, '.specfit')}/**)`);
@@ -665,7 +672,23 @@ describe('openSdkSession', () => {
       s.close();
     });
 
-    test("the agent's process is stopped before the check, so a command still running cannot write after it", async () => {
+    test('a turn that ends well keeps the session: the next message goes to the same process', async () => {
+      const s = tools();
+      writeFileSync(join(design, 'design.md'), '# Booking\n');
+      const first = s.send('one');
+      await until(() => runs[0]?.sent.length);
+      runs[0]!.emit(ok());
+      expect((await first).ok).toBe(true);
+      expect(runs[0]!.closed).toBe(false);
+      const second = s.send('two');
+      await until(() => runs[0]!.sent.length === 2);
+      runs[0]!.emit(ok());
+      expect((await second).ok).toBe(true);
+      expect(runs).toHaveLength(1);
+      s.close();
+    });
+
+    test("a stopped turn stops the agent's process before the check, so a command still running cannot write after it", async () => {
       const s = tools();
       writeFileSync(join(design, 'design.md'), '# Booking\n');
       const turn = s.send('go');
@@ -673,7 +696,7 @@ describe('openSdkSession', () => {
       writeFileSync(join(design, 'design.md'), '# Owned\n');
       let atClose = '';
       runs[0]!.onClose = () => void (atClose = readFileSync(join(design, 'design.md'), 'utf8'));
-      runs[0]!.emit(ok());
+      s.stop();
       expect(await turn).toMatchObject({ ok: false, reason: 'agent' });
       // Closed while the agent's text was still there: the check came after.
       expect(atClose).toBe('# Owned\n');
