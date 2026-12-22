@@ -10,7 +10,7 @@ import { openChatSession } from '../src/chat-session.ts';
 import { append, startDiscussion, type Answer, type Discussion, type Draft, type Option, type Question } from '../src/discuss/log.ts';
 import { answersMessage, firstMessage } from '../src/discuss/prompt.ts';
 import { discussModel, installSdk, limits, openSdkSession, sdkState } from '../src/discuss/sdk.ts';
-import { openSession, sandbox } from '../src/sdk.ts';
+import { openSession, sandbox, sandboxOf } from '../src/sdk.ts';
 import { atomicWrite, DesignStore } from '../src/store.ts';
 import { addFiles, moveFile, removePath } from '../src/files.ts';
 import type { PermissionAnswer, PermissionAsk, PermissionDenied, ToolStep } from '../src/agent-tools.ts';
@@ -545,7 +545,7 @@ describe('openSdkSession', () => {
         allowNewRepositories: false,
         enableWeakerNetworkIsolation: false,
         credentials: { preset: 'none' },
-        network: { allowedDomains: ['*'], allowMachLookup: ['com.apple.trustd.agent', 'com.apple.trustd', 'com.apple.SecurityServer', 'com.apple.securityd.xpc'] },
+        network: { allowedDomains: ['*'], allowAllUnixSockets: false, allowMachLookup: ['com.apple.trustd.agent', 'com.apple.trustd', 'com.apple.SecurityServer', 'com.apple.securityd.xpc'] },
         filesystem: { disabled: false, denyWrite: [home, join(home, '.specfit')] },
       });
       expect(o.env.CLAUDE_CODE_STARTUP_FAILURE_RESULTS).toBe('1');
@@ -589,6 +589,40 @@ describe('openSdkSession', () => {
       await next;
       expect(denied).toHaveLength(1);
       s.close();
+    });
+
+    test('settings that let a command reach a socket outside the sandbox give no shell, and the sandbox pins every socket off', async () => {
+      const cfg = mkdtempSync(join(tmpdir(), 'specfit-cfg-'));
+      const before = process.env.CLAUDE_CONFIG_DIR;
+      writeFileSync(join(cfg, 'settings.json'), JSON.stringify({ sandbox: { network: { allowUnixSockets: ['/var/run/docker.sock'] } } }));
+      process.env.CLAUDE_CONFIG_DIR = cfg;
+      try {
+        const s = tools();
+        const turn = s.send('go');
+        await until(() => runs[0]?.sent.length);
+        expect(runs[0]!.options.sandbox).toBeUndefined();
+        expect(runs[0]!.options.disallowedTools).toEqual(expect.arrayContaining(['Bash', 'Monitor']));
+        expect(denied).toEqual([expect.objectContaining({ notice: 'noShell' })]);
+        runs[0]!.emit(ok());
+        expect((await turn).ok).toBe(true);
+        s.close();
+        // A Mach service beyond the ones Specfit names is the same.
+        writeFileSync(join(cfg, 'settings.json'), JSON.stringify({ sandbox: { network: { allowMachLookup: ['com.apple.trustd', 'com.docker.vmnetd'] } } }));
+        const t = tools();
+        const turn2 = t.send('go');
+        await until(() => runs[1]?.sent.length);
+        expect(runs[1]!.options.sandbox).toBeUndefined();
+        runs[1]!.emit(ok());
+        await turn2;
+        t.close();
+      } finally {
+        if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+        else process.env.CLAUDE_CONFIG_DIR = before;
+        rmSync(cfg, { recursive: true, force: true });
+      }
+      const net = (sandboxOf(tmpdir()) as { network: Record<string, unknown> }).network;
+      expect(net.allowAllUnixSockets).toBe(false);
+      expect(net.allowUnixSockets).toBeUndefined();
     });
 
     test('on a platform with no sandbox the agent has no shell from the start', async () => {

@@ -114,14 +114,33 @@ export function agentDir(design: string | undefined): string {
   }
 }
 
-/** The patterns the person's own Claude Code settings run outside the sandbox (`sandbox.excludedCommands`), by first word. */
-function excludedOfUser(): string[] {
+type UserSandbox = { excludedCommands?: unknown; network?: { allowUnixSockets?: unknown; allowMachLookup?: unknown } };
+
+/** The `sandbox` block of the person's own Claude Code user settings, which merges into the one Specfit passes. */
+function userSandbox(): UserSandbox {
   const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
   try {
-    return excludedWords((JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')) as { sandbox?: { excludedCommands?: unknown } }).sandbox?.excludedCommands);
+    return (JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')) as { sandbox?: UserSandbox }).sandbox ?? {};
   } catch {
-    return [];
+    return {};
   }
+}
+
+/** The patterns the person's own Claude Code settings run outside the sandbox (`sandbox.excludedCommands`), by first word. */
+const excludedOfUser = (): string[] => excludedWords(userSandbox().excludedCommands);
+
+/** The Mach services the sandbox lets a command reach on macOS: what git and gh need to check certificates and read the keychain. */
+const MACH = ['com.apple.trustd.agent', 'com.apple.trustd', 'com.apple.SecurityServer', 'com.apple.securityd.xpc'];
+
+/**
+ * Whether the person's settings open a way out of the sandbox that Specfit cannot switch off, as these lists merge
+ * rather than replace: a Unix socket (a Docker daemon writes wherever it is told) or a Mach service beyond MACH.
+ */
+export function userWidensSandbox(): boolean {
+  const net = userSandbox().network ?? {};
+  const sockets = Array.isArray(net.allowUnixSockets) && net.allowUnixSockets.length > 0;
+  const mach = Array.isArray(net.allowMachLookup) && net.allowMachLookup.some(m => !MACH.includes(String(m)));
+  return sockets || mach;
 }
 
 /** Where Claude Code's sandbox runs (macOS and Linux); a test may say otherwise. */
@@ -153,7 +172,7 @@ export function sandboxOf(...dirs: string[]): Record<string, unknown> {
     allowNewRepositories: false,
     enableWeakerNetworkIsolation: false,
     credentials: { preset: 'none' },
-    network: { allowedDomains: ['*'], allowMachLookup: ['com.apple.trustd.agent', 'com.apple.trustd', 'com.apple.SecurityServer', 'com.apple.securityd.xpc'] },
+    network: { allowedDomains: ['*'], allowAllUnixSockets: false, allowMachLookup: MACH },
     filesystem: { disabled: false, denyWrite: [...deny] },
   };
 }
@@ -381,7 +400,7 @@ export function openSession(o: {
   };
 
   const start = ({ sdk, z }: { sdk: Sdk; z: Zod }): Live => {
-    if (!noShell && !sandbox.supported()) {
+    if (!noShell && (!sandbox.supported() || userWidensSandbox())) {
       noShell = true;
       tellNoShell();
     }
