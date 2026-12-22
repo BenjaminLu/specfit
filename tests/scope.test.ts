@@ -1,12 +1,12 @@
 // The agent proposes the pieces of work in a PRD (src/scope.ts, skill design-scope).
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentConfig } from '../src/agent.ts';
 import { readPrd, writePrd, type Piece } from '../src/prd.ts';
 import { addRef } from '../src/refs.ts';
-import { proposeScope } from '../src/scope.ts';
+import { proposeScope, writeWork } from '../src/scope.ts';
 
 const fake = join(import.meta.dir, 'fake-agent.ts');
 const cfg = (): AgentConfig => ({ agent: { command: [process.execPath, fake], loginHint: 'fake login' }, lang: 'en' });
@@ -60,4 +60,20 @@ test('the PRD files are in the working folder while the agent runs', async () =>
   process.env.FAKE_AGENT = 'scope-files';
   const r = await proposeScope(dir, cfg(), { lang: 'en' });
   expect(r.ok).toBe(true);
+});
+
+test('a working-folder file stays in the folder: no name that leaves it, no write through a link or over a file', () => {
+  const work = mkdtempSync(join(tmpdir(), 'specfit-work-'));
+  try {
+    writeWork(work, 'repo/a/b.md', 'x');
+    expect(readFileSync(join(work, 'repo/a/b.md'), 'utf8')).toBe('x');
+    expect(() => writeWork(work, '../out.md', 'x')).toThrow('not a working-folder path');
+    expect(() => writeWork(work, '/etc/x', 'x')).toThrow('not a working-folder path');
+    symlinkSync(tmpdir(), join(work, 'link'));
+    expect(() => writeWork(work, 'link/x.md', 'x')).toThrow('not a working-folder path');
+    expect(() => writeWork(work, 'repo/a/b.md', 'y')).toThrow();
+    expect(readFileSync(join(work, 'repo/a/b.md'), 'utf8')).toBe('x');
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });

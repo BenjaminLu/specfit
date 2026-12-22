@@ -3,9 +3,9 @@
 // under prd/, the linked repos' files under repo/, and the page addresses in the prompt, fenced
 // as data. The reply lists the pieces, one line each; they are saved in prd.json.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { cliName, LANG_NAME, NOT_LOGGED_IN, nonceFor, runAgent, type AgentConfig, type FailReason, type Lang } from './agent.ts';
 import { budgetLeft, FILES_BUDGET, FILES_SENTENCE, leftNames, taskFiles } from './files.ts';
 import { repoFiles } from './importer.ts';
@@ -61,6 +61,21 @@ export function parsePieces(text: string): Piece[] | null {
   return pieces.length >= 2 && pieces.length <= 8 ? pieces : null;
 }
 
+/**
+ * Writes one file into the round's working folder: a name that would leave it is refused, a folder on the way
+ * that is a link is refused, and the file is created new (never written through a link or over a file).
+ */
+export function writeWork(work: string, name: string, data: string | Uint8Array): void {
+  const to = resolve(work, name);
+  if (isAbsolute(name) || !to.startsWith(resolve(work) + sep)) throw new Error(`not a working-folder path: ${name}`);
+  for (let d = dirname(to); d !== resolve(work); d = dirname(d)) {
+    const st = lstatSync(d, { throwIfNoEntry: false });
+    if (st && !st.isDirectory()) throw new Error(`not a working-folder path: ${name}`);
+  }
+  mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+  writeFileSync(to, data, { flag: 'wx' });
+}
+
 export async function proposeScope(dir: string, config: AgentConfig, opts: { lang: Lang; signal?: AbortSignal; onLine?(l: string): void; timeoutMs?: number }): Promise<ScopeResult> {
   const prd = readPrd(dir);
   const files = prdMarkdown(dir, prd);
@@ -70,14 +85,8 @@ export async function proposeScope(dir: string, config: AgentConfig, opts: { lan
   const refs = readRefs(dir).map(r => r.url);
   const work = mkdtempSync(join(tmpdir(), 'specfit-scope-'));
   try {
-    for (const f of files) {
-      mkdirSync(dirname(join(work, f.name)), { recursive: true });
-      writeFileSync(join(work, f.name), f.md);
-    }
-    for (const [name, bytes] of [...own.files, ...repo]) {
-      mkdirSync(dirname(join(work, name)), { recursive: true });
-      writeFileSync(join(work, name), bytes);
-    }
+    for (const f of files) writeWork(work, f.name, f.md);
+    for (const [name, bytes] of [...own.files, ...repo]) writeWork(work, name, bytes);
     const nonce = nonceFor(...files.map(f => f.md), ...refs, ...repo.keys(), ...own.files.keys(), ...own.left);
     const fence = (name: string, body: string[]) => [`<${name}-${nonce}>`, ...body, `</${name}-${nonce}>`];
     const prompt = [

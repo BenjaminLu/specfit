@@ -2,7 +2,7 @@
 // no test reaches a site, and no real page is in this file. Chrome is a `claude` written by the test.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PART_CHARS, pageHtml, parsePageUrl, readPage, readPageVersion } from '../src/confluence.ts';
@@ -118,7 +118,7 @@ function fakeChrome(texts: Record<string, string | string[]>): void {
     `#!${process.execPath}
 const input = await Bun.stdin.text();
 const { appendFileSync } = await import('node:fs');
-appendFileSync(${JSON.stringify(join(home, 'ran'))}, JSON.stringify({ argv: process.argv.slice(2), input }) + '\\n');
+appendFileSync(${JSON.stringify(join(home, 'ran'))}, JSON.stringify({ argv: process.argv.slice(2), input, cwd: process.cwd(), cwdFiles: (await import('node:fs')).readdirSync(process.cwd()) }) + '\\n');
 const form = (/body-format=(\\w+)/.exec(input) || [0, 'none'])[1];
 const from = Number(/t\\.slice\\((\\d+), (\\d+)\\)/.exec(input)[1]);
 const to = Number(/t\\.slice\\((\\d+), (\\d+)\\)/.exec(input)[2]);
@@ -137,7 +137,7 @@ appendFileSync(${JSON.stringify(join(home, 'went-on'))}, 'x');
   process.env.PATH = `${bin}:${realPath}`;
 }
 const shown = (json: unknown) => `[get_page_text] Title: t\nURL: u\nSource element: <body>\n---\n${typeof json === 'string' ? json : JSON.stringify(json, null, 1)}`;
-const ran = () => readFileSync(join(home, 'ran'), 'utf8').trim().split('\n').map(l => JSON.parse(l) as { argv: string[]; input: string });
+const ran = () => readFileSync(join(home, 'ran'), 'utf8').trim().split('\n').map(l => JSON.parse(l) as { argv: string[]; input: string; cwd: string; cwdFiles: string[] });
 const why = async () => ((await readPage(address, quiet).catch(e => e)) as Error).message;
 
 describe('reading it', () => {
@@ -199,6 +199,11 @@ describe('reading it', () => {
     const [first] = ran();
     expect(first!.input).toContain(`${site}/wiki/api/v2/pages/123?body-format=export_view ;`);
     expect(first!.argv).toContain('--chrome');
+    // In an empty folder of its own, not the shared temp dir, which is gone once it is done.
+    expect(first!.cwd).not.toBe(realpathSync(tmpdir()));
+    expect(first!.cwd).toContain('specfit-chrome-');
+    expect(first!.cwdFiles).toEqual([]);
+    expect(existsSync(first!.cwd)).toBe(false);
     expect(first!.argv.at(-1)).not.toMatch(/form_input|computer|find|read_page/);
     expect(first!.input).toMatch(/One browser_batch call .* exactly four actions: navigate .* ; javascript_tool .* ; get_page_text .* ; tabs_close_mcp\./);
     await Bun.sleep(1800);

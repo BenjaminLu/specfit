@@ -14,7 +14,9 @@
 // as the result arrives, so nothing written in a page can steer it.
 
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ImportError, type ImportInput } from './importer.ts';
 import { specfitSource, type SpecfitSource } from './source-macro.ts';
 
@@ -139,11 +141,13 @@ async function chromePart(ref: PageRef, url: string, from: number): Promise<stri
     `2. One browser_batch call on that tab with exactly four actions: navigate to ${url} ; javascript_tool with action javascript_exec and this text: ${swap} ; get_page_text with max_chars 4000000 ; tabs_close_mcp.`,
     '3. Answer only: done.',
   ].join('\n');
-  // In a folder of no project and with no settings, hooks or other MCP servers; the only built-in tool loads the Chrome ones.
+  // In an empty folder of its own (no project, nothing another user put in the shared temp dir), with no settings,
+  // hooks or other MCP servers; the only built-in tool loads the Chrome ones.
+  const cwd = mkdtempSync(join(tmpdir(), 'specfit-chrome-'));
   const child = spawn(
     'claude',
     ['-p', '--chrome', '--model', 'haiku', '--tools', 'ToolSearch', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--allowedTools', ['ToolSearch', ...CHROME_TOOLS].join(',')],
-    { cwd: tmpdir(), env: { ...process.env, MAX_MCP_OUTPUT_TOKENS: '1000000', CMUX_CLAUDE_HOOKS_DISABLED: '1' }, stdio: ['pipe', 'pipe', 'pipe'] },
+    { cwd, env: { ...process.env, MAX_MCP_OUTPUT_TOKENS: '1000000', CMUX_CLAUDE_HOOKS_DISABLED: '1' }, stdio: ['pipe', 'pipe', 'pipe'] },
   );
   const timer = setTimeout(() => child.kill('SIGKILL'), CHROME_MS);
   const stop = () => child.kill('SIGKILL');
@@ -182,6 +186,7 @@ async function chromePart(ref: PageRef, url: string, from: number): Promise<stri
     clearTimeout(timer);
     process.removeListener('exit', stop);
     stop();
+    rmSync(cwd, { recursive: true, force: true });
   }
   if (page === null) {
     const why = said.trim().split('\n')[0]?.slice(0, 200);
