@@ -21,7 +21,7 @@ The prototype `.superpowers/prototypes/redis-view.build.ts` (screenshots and HTM
 - Hovering a writer, reader or key keeps only its edges and neighbours lit and dims the rest.
 - Something that does not match the rest of the design (a reader or writer that is not an operation in the API block and is not declared as an actor; a source column that is not in the ER block) is red: the box, its edges and the key it touches.
 - The diagram zooms like the other views: the − / + buttons, Ctrl or ⌘ with the wheel, and the keys `+`, `-` and `0`. When zoomed in, only the diagram scrolls, not the whole row of panes.
-- On a phone the layers stack: each key with its writers above and its readers below.
+- On a phone the layers stack: each key with its writers above and its readers below. The stacked layout has no zoom: it is text that wraps to the width of the phone. The same stacked layout, with a note, is shown when elkjs cannot be loaded.
 
 Layout is computed by ELK (`elkjs` 0.12.2, layered algorithm, orthogonal routing, fixed ports per field row), not placed by hand. The same block always gives the same picture.
 

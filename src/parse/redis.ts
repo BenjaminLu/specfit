@@ -6,6 +6,7 @@
 
 import { isMap, isScalar, isSeq, type Node } from 'yaml';
 import { REDIS_TYPES, type BlockError, type RedisActor, type RedisBlock, type RedisEdge, type RedisField, type RedisKey } from '../model.ts';
+import { MAX_TARGET } from '../reply-targets.ts';
 import { load } from './openapi.ts';
 
 type RedisFields = Pick<RedisBlock, 'actors' | 'keys' | 'error'>;
@@ -61,7 +62,8 @@ function edges(list: unknown, at: (i: number, k?: string) => Node | undefined, w
   });
 }
 
-export function parseRedis(raw: string): RedisFields {
+/** `id`: the block's, to check that each key's and field's target fits MAX_TARGET. */
+export function parseRedis(raw: string, id = ''): RedisFields {
   if (!raw.trim()) return { actors: [], keys: [] };
   const loaded = load(raw, 'a Redis block');
   if ('error' in loaded) return { actors: [], keys: [], error: loaded.error };
@@ -113,6 +115,14 @@ export function parseRedis(raw: string): RedisFields {
       k.fields.forEach((f, j) => {
         if (names.has(f.name)) throw new Fail(`${k.key}: the field ${f.name} is written twice`, nodeAt(tree, ['keys', i, 'fields', j, 'name']));
         names.add(f.name);
+      });
+    });
+    // A target longer than a reply's longest is not found in it: the key and the field must fit.
+    const fits = (el: string) => `redis:${id}#${el}`.length <= MAX_TARGET;
+    keys.forEach((k, i) => {
+      if (!fits(k.key)) throw new Fail(`the key ${k.key.slice(0, 40)}… is too long to be a target (redis:${id}#<key> may have at most ${MAX_TARGET} characters)`, nodeAt(tree, ['keys', i, 'key']));
+      k.fields.forEach((f, j) => {
+        if (!fits(`${k.key}.${f.name}`)) throw new Fail(`${k.key.slice(0, 40)}…: the field ${f.name.slice(0, 40)}… is too long to be a target (redis:${id}#<key>.<field> may have at most ${MAX_TARGET} characters)`, nodeAt(tree, ['keys', i, 'fields', j, 'name']));
       });
     });
     // `a.b` is the field b of the key a: no key may be named so.

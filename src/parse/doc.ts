@@ -81,7 +81,7 @@ function parseBlockUnguarded(kind: BlockKind, id: string, raw: string): Block {
     case 'openapi':
       return { kind, id, raw, ...parseOpenapi(raw) };
     case 'redis':
-      return { kind, id, raw, ...parseRedis(raw) };
+      return { kind, id, raw, ...parseRedis(raw, id) };
   }
 }
 

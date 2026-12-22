@@ -269,7 +269,8 @@ export function relatedOf(doc: DesignDoc, target: string): string[] {
   const head = hash < 0 ? target : target.slice(0, hash);
   if (head.startsWith('redis:')) {
     const out = new Set<string>();
-    const self = redisKeys.find(x => x.target === target || target.startsWith(`${x.target}.`));
+    // The key itself, or else the longest key whose field it names: `cache.v2` is a field of `cache`, but not when `cache.v2` is a key.
+    const self = redisKeys.find(x => x.target === target) ?? redisKeys.filter(x => target.startsWith(`${x.target}.`)).sort((a, b) => b.target.length - a.target.length)[0];
     if (!self) return [];
     for (const o of ops) if (self.by.has(o.op.id)) out.add(o.target);
     if (self.table) tableTarget(self.table).forEach(x => out.add(x));

@@ -142,3 +142,26 @@ test("the handoff's Redis criterion quotes the TTL, the writers and readers, and
   expect(c.text).toContain('written by `**job**` `SET`');
   expect(c.text).toContain('invalidated: `*on* [x](y)`');
 });
+
+test('a key or a field too long for its target to be a target is an error on its line', () => {
+  // redis:<id>#<key> and redis:<id>#<key>.<field> must fit MAX_TARGET (256).
+  const id = 'c'.repeat(60);
+  const of = (redis: string) => redisOf(`# T\n\n\`\`\`redis id=${id}\n${redis}\`\`\`\n`);
+  const room = 256 - `redis:${id}#`.length;
+  expect(of(`keys:\n  - key: ${'k'.repeat(room)}\n    type: string\n`).error).toBeUndefined();
+  expect(of(`keys:\n  - key: ${'k'.repeat(room + 1)}\n    type: string\n`).error).toEqual({ line: 2, message: expect.stringMatching(/too long to be a target/) });
+  const key = 'k'.repeat(100);
+  const field = 'f'.repeat(room - key.length - 1);
+  expect(of(`keys:\n  - key: ${key}\n    type: hash\n    fields:\n      - name: ${field}x\n`).error).toEqual({ line: 5, message: expect.stringMatching(/too long to be a target/) });
+  expect(of(`keys:\n  - key: ${key}\n    type: hash\n    fields:\n      - name: ${field}\n`).error).toBeUndefined();
+});
+
+test('relatedOf a field takes the key it belongs to, the longest that matches, not one that only starts the same', () => {
+  const md = doc(
+    'actors:\n  - name: a\n  - name: b\nkeys:\n  - key: cache\n    type: hash\n    fields:\n      - name: v2\n    writes:\n      - by: createBooking\n        cmd: HSET\n  - key: cache.v2.x\n    type: string\n',
+    API,
+  );
+  // cache.v2.x is a key of its own: not the field v2 of cache.
+  expect(relatedOf(parseDoc(md), 'redis:cache#cache.v2.x')).toEqual([]);
+  expect(relatedOf(parseDoc(md), 'redis:cache#cache.v2')).toContain('openapi:api#createBooking');
+});
