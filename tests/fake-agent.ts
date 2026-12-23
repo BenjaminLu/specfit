@@ -15,6 +15,16 @@ try {
   // no stdin
 }
 const prompt = piped || process.argv[process.argv.length - 1]!;
+// A second run, to fix what cannot be drawn (src/agent.ts mendPrompt): FAKE_MEND picks what it does; by default nothing.
+if (prompt.includes('<undrawn-') && prompt.includes('as you just wrote it')) {
+  if (process.env.FAKE_MEND_RECORD) writeFileSync(process.env.FAKE_MEND_RECORD, prompt);
+  const f = 'design.working.md';
+  const md = readFileSync(f, 'utf8');
+  if (process.env.FAKE_MEND === 'fix') writeFileSync(f, md.replace(/erDiagram\n[^`]*/, 'Table a {\n  id int [pk]\n}\n'));
+  if (process.env.FAKE_MEND === 'drop') writeFileSync(f, md.replace(/```erd[^`]*```\n/, ''));
+  if (process.env.FAKE_MEND === 'fail') process.exit(4);
+  process.exit(0);
+}
 if (process.env.FAKE_RECORD) writeFileSync(process.env.FAKE_RECORD, prompt);
 if (process.env.FAKE_ARGV) writeFileSync(process.env.FAKE_ARGV, JSON.stringify(process.argv.slice(2, piped ? undefined : -1)));
 if (process.env.FAKE_VIA) writeFileSync(process.env.FAKE_VIA, piped ? 'stdin' : 'argv');
@@ -105,6 +115,14 @@ const prdMode = mode === 'prd' ? (prompt.includes('List the pieces of work') ? '
 if (mode === 'prd' && prdMode === 'generate') await Bun.sleep(Number(process.env.FAKE_WAIT ?? 0));
 
 switch (prdMode) {
+  case 'mermaid-erd':
+  case 'mermaid-erd-comment': {
+    const md = read();
+    const at = md.indexOf('<!-- specfit:references -->');
+    const block = '```erd id=core\nerDiagram\n  a ||--o{ b : has\n```\n' + (prdMode === 'mermaid-erd' ? '' : '<!-- @sf-comment id=c1 target="erd:core#a" at=0 status=open -->To confirm: is it kept?<!-- /@sf-comment -->\n');
+    write(at < 0 ? `${md}\n${block}` : `${md.slice(0, at)}${block}\n${md.slice(at)}`);
+    break;
+  }
   case 'scope':
     console.log('Read the PRD.');
     console.log('piece: booking-api | Booking API | Create and cancel group bookings, hold seats');
