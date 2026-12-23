@@ -67,6 +67,11 @@ function tooBig(raw: string): BlockError | null {
 }
 
 export function parseDbml(raw: string): ErdFields {
+  // Mermaid's own ER syntax: @dbml/core only says that it did not expect an "e".
+  const mermaid = raw.split('\n').findIndex(l => l.trim() && !l.trim().startsWith('%%'));
+  if (/^\s*erDiagram\b/.test(raw.split('\n')[mermaid] ?? '')) {
+    return { tables: [], rels: [], error: { line: mermaid + 1, message: 'This is a Mermaid erDiagram; an erd block is written in DBML (Table name { field type })' } };
+  }
   const big = tooBig(raw);
   if (big) return { tables: [], rels: [], error: big };
   let schemas: DbmlSchema[];
