@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto';
 import { MAX_WORKING_BYTES, newErrors, nonceFor, skillText, textRound, type AgentConfig, type FailReason, type RoundOpts } from './agent.ts';
 import { appendChat, chatMessage, endChat, noteOf, readChat, turnsOf, TURNS, userLine, type ChatLine, type ChatMessage, type ChatResult } from './chat.ts';
-import { checkDoc, type Issue } from './check.ts';
+import { checkDoc, undrawn, UNDRAWN_TEXT, type Issue } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { filesBlock, filesKey } from './files.ts';
 import { assignIds } from './ids.ts';
@@ -109,12 +109,14 @@ function accepted(before: DesignDoc, after: DesignDoc, added: string[], start: D
   const key = (i: Issue) => `${i.target} ${i.key}`;
   const old = new Set(checkDoc(start).map(key));
   const issues = checkDoc(after).filter(i => !i.placeholderFor);
+  const broken = undrawn(after);
   return [
     'Applied.',
     ...([['Added', of('new')], ['Changed', of('mod')], ['Removed', of('del')]] as const).flatMap(([what, ids]) => (ids.length ? [`${what}: ${names(ids)}.`] : [])),
     ...(added.length
       ? [`Specfit wrote an id for ${names(added)}: a "<!-- @id … -->" line above a heading or paragraph, a "%% @id …" line above a message, an operationId in an operation. They are part of the design's text now.`]
       : []),
+    ...(broken.length ? [UNDRAWN_TEXT, ...broken] : []),
     ...(issues.length
       ? [
           'The views disagree here now. Fix the ones on the path of your change before you end the turn; leave the rest and mention them in your reply. "before" marks what was there before this message:',

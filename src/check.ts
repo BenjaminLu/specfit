@@ -55,6 +55,22 @@ export function pathParams(path: string): string[] {
   return out;
 }
 
+/**
+ * What keeps a view from being drawn, one JSON object each, for an agent: a block that does not parse
+ * (checkDoc leaves those out), and an API view that is empty although steps call an API.
+ */
+export function undrawn(doc: DesignDoc): string[] {
+  const all = doc.nodes.filter(isBlock);
+  const out = all.flatMap(b => (b.error ? [JSON.stringify({ block: `${b.kind}:${b.id}`, line: b.error.line, error: b.error.message })] : []));
+  const calls = [...new Set(apiUses(doc).map(u => u.key))];
+  if (calls.length && !all.some(b => b.kind === 'openapi')) out.push(JSON.stringify({ view: 'API', error: 'there is no openapi block, so the API view is empty', calls }));
+  return out;
+}
+
+/** What an agent is told to do about them. */
+export const UNDRAWN_TEXT =
+  'These parts of the design cannot be drawn. Fix every one before you finish, also when the message is about something else: rewrite the block in the language of its kind and keep what it says. When one needs a fact you do not have, leave it and say which and why:';
+
 export function checkDoc(doc: DesignDoc): Issue[] {
   const issues: Issue[] = [];
   const ok = blocks(doc);

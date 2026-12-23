@@ -26,7 +26,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { checkDoc, relatedOf, type Issue } from './check.ts';
+import { checkDoc, relatedOf, undrawn, UNDRAWN_TEXT, type Issue } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { stamp, TRASH } from './designs.ts';
 import { tildePath } from './home.ts';
@@ -650,7 +650,7 @@ export function nonceFor(...texts: string[]): string {
  * `nonce` (nonceFor), one JSON object per line, so a comment's text can neither close
  * its fence nor start a line of its own that reads as another comment.
  */
-function roundPrompt(round: Comment[], lang: Lang, issues: Issue[], nonce: string): string {
+function roundPrompt(round: Comment[], lang: Lang, issues: Issue[], broken: string[], nonce: string): string {
   const fence = (name: string, body: string[]) => [`<${name}-${nonce}>`, ...body, `</${name}-${nonce}>`];
   const items = round.map(c => JSON.stringify({ id: c.id, on: c.target, text: c.text }));
   const flagged = issues.filter(i => !i.placeholderFor).map(i => JSON.stringify({ target: i.target, issue: i.message.en }));
@@ -661,6 +661,7 @@ function roundPrompt(round: Comment[], lang: Lang, issues: Issue[], nonce: strin
     '',
     `Apply these ${round.length} comments; each has status=applying in that file. One JSON object per line: its id, the elements it is on, its text:`,
     ...fence('comments', items),
+    ...(broken.length ? ['', UNDRAWN_TEXT, ...fence('undrawn', broken)] : []),
     ...(flagged.length
       ? ['', 'Specfit flags these elements as inconsistent between views. Fix the ones on the path of a comment you apply (the same flow, sequence or API call it changes); leave the rest:', ...fence('issues', flagged)]
       : []),
@@ -931,10 +932,11 @@ export async function applyRound(
         const open = readyComments(start.doc).sort(byTarget);
         round = open.slice(0, MAX_COMMENTS);
         const issues = checkDoc(start.doc);
+        const broken = undrawn(start.doc);
         const skillBytes = Buffer.byteLength(skillText('design-apply'));
         const budget = promptBudget(config);
-        const nonce = nonceFor(...open.map(c => `${c.target.join(' ')}\n${c.text}`), ...issues.map(i => `${i.target}\n${i.message.en}`));
-        while (round.length && skillBytes + Buffer.byteLength(roundPrompt(round, config.lang, issues, nonce)) > budget) round = round.slice(0, -1);
+        const nonce = nonceFor(...open.map(c => `${c.target.join(' ')}\n${c.text}`), ...issues.map(i => `${i.target}\n${i.message.en}`), ...broken);
+        while (round.length && skillBytes + Buffer.byteLength(roundPrompt(round, config.lang, issues, broken, nonce)) > budget) round = round.slice(0, -1);
         if (!open.length) return { stop: 'nothing' };
         if (!round.length) return { stop: { ok: false, reason: 'contract', detail: `comment ${open[0]!.id} is too long for one prompt (${tooLongWhy(config)})` } };
         ids = new Set(round.map(c => c.id));
@@ -942,7 +944,7 @@ export async function applyRound(
         const workParts = start.doc.parts
           .filter(p => !(p.type === 'question' && ids.has(p.question.for)))
           .map((p): Part => (p.type === 'comment' && ids.has(p.comment.id) ? { type: 'comment', comment: { ...p.comment, status: 'applying' } } : p));
-        return { workMd: serializeDoc({ ...start.doc, parts: workParts }), prompt: roundPrompt(round, config.lang, issues, nonce) };
+        return { workMd: serializeDoc({ ...start.doc, parts: workParts }), prompt: roundPrompt(round, config.lang, issues, broken, nonce) };
       },
       check: (work, end) => {
         const v = validate(work, end, round);

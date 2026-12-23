@@ -19,7 +19,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cliName, collateralOf, DELETE_INTENT, editRound, nonceFor, promptBudget, roundRunning, tooLongWhy, skillText, type AgentConfig, type ApplyResult, type FailReason, type Lang, type RoundOpts, type Snapshot } from './agent.ts';
-import { checkDoc } from './check.ts';
+import { checkDoc, undrawn, UNDRAWN_TEXT } from './check.ts';
 import { diffDocs } from './diff.ts';
 import { FILES_BUDGET, FILES_DIR, FILES_SENTENCE, leftNames, taskFiles } from './files.ts';
 import { targetsOf } from './ids.ts';
@@ -288,10 +288,11 @@ function selectedText(msg: ChatMessage, start: Snapshot): string {
 export function chatMessage(msg: ChatMessage, start: Snapshot, lang: Lang, o: { head?: string[]; turns: ChatLine[][]; turnsAre: string; designIs: string | null; unquoted?: string[]; files?: string[] }): string {
   const view = VIEW_NAME[msg.view as ChatView] ?? 'unknown';
   const flagged = flaggedOf(start);
+  const broken = undrawn(start.doc);
   const turns = o.turns.flatMap(turnJson);
   const selected = selectedText(msg, start);
   const files = o.files ?? [];
-  const nonce = nonceFor(start.md, msg.text, selected, ...turns, ...flagged, ...files);
+  const nonce = nonceFor(start.md, msg.text, selected, ...turns, ...flagged, ...broken, ...files);
   const fence = (name: string, body: string[]) => [`<${name}-${nonce}>`, ...body, `</${name}-${nonce}>`];
   return [
     ...(o.head ?? []),
@@ -299,6 +300,7 @@ export function chatMessage(msg: ChatMessage, start: Snapshot, lang: Lang, o: { 
     '',
     ...(files.length ? [`${FILES_SENTENCE} (in the current directory)`, ...fence('design-files', files), ''] : []),
     ...(turns.length ? [o.turnsAre, ...fence('conversation', turns), ''] : []),
+    ...(broken.length ? [UNDRAWN_TEXT, ...fence('undrawn', broken), ''] : []),
     ...(flagged.length
       ? [
           'Specfit flags these elements as inconsistent between views. When you edit, fix the ones on the path of your change (the same flow, sequence or API call it changes); leave the rest and mention them in your reply:',
