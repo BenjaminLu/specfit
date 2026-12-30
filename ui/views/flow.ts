@@ -2,11 +2,12 @@
 // The prototype placed nodes by hand (col/row); here the columns come from the
 // longest path from a start node, ignoring edges that loop back, and the rows from
 // the order nodes appear in. On a phone the same graph runs top to bottom. A flow with
-// many branches and loops is laid out by ui/layout-flow.ts instead.
+// many branches and loops, or whose lines or labels would run into each other that way,
+// is laid out by ui/layout-flow.ts instead.
 
 import type { FlowBlock, FlowNode } from '../../src/model.ts';
 import { msg, T } from '../i18n.ts';
-import { isTangled, treeFlow } from '../layout-flow.ts';
+import { clashes, type DrawnEdge, isTangled, treeFlow } from '../layout-flow.ts';
 import { attrs, fullLabel, reg, stateOf, type RC } from '../state.ts';
 import { esc, tw } from '../util.ts';
 
@@ -147,6 +148,7 @@ export function renderFlowBlock(rc: RC, b: FlowBlock): string {
   const blocked = (a: Pos, z: Pos) =>
     P.some(p => p !== a && p !== z && (a.cy === z.cy ? p.cy === a.cy && p.cx > Math.min(a.cx, z.cx) && p.cx < Math.max(a.cx, z.cx) : p.cx === a.cx && p.cy > Math.min(a.cy, z.cy) && p.cy < Math.max(a.cy, z.cy)));
 
+  const drawn: DrawnEdge[] = [];
   const edges = b.edges
     .map(e => {
       const eid = t(e.id);
@@ -226,12 +228,15 @@ export function renderFlowBlock(rc: RC, b: FlowBlock): string {
         lx = (x1 + tx) / 2;
         ly = y1 - 9;
       }
+      const lw = tw(e.label ?? '', 12.5);
+      drawn.push({ from: e.from, to: e.to, d, label: e.label ? { x: anchor === 'middle' ? lx - lw / 2 : lx, y: ly - 11, w: lw, h: 14 } : null });
       const dashed = e.dashed || back.has(e.id);
       return `<g ${attrs(rc, eid, 'edge')}><title>${esc(fullLabel(eid))}</title><path class="hitp" d="${d}"/><path class="ln${dashed ? ' back' : ''}" d="${d}" marker-end="url(#ah-${st})"/>${
         e.label ? `<text class="lbl edge-lbl" x="${lx}" y="${ly}" text-anchor="${anchor}">${esc(e.label)}</text>` : ''
       }</g>`;
     })
     .join('');
+  if (clashes(new Map(b.nodes.map(n => [n.id, { x: pos[n.id]!.cx - pos[n.id]!.w / 2, y: pos[n.id]!.cy - NH / 2, w: pos[n.id]!.w, h: NH }])), drawn)) return renderTree(rc, b);
 
   const nodes = b.nodes
     .map(n => {

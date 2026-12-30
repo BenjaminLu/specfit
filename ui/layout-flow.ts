@@ -40,6 +40,77 @@ const DEEP = 4;
 /** More edges than this beyond a plain tree, and lines between columns stop being readable. */
 export const isTangled = (b: FlowBlock) => b.edges.length - b.nodes.length + 1 > 4;
 
+/** An edge as the layout in columns draws it (ui/views/flow.ts); `label` is the box its text takes. */
+export interface DrawnEdge {
+  from: string;
+  to: string;
+  d: string;
+  label: Rect | null;
+}
+export type Rect = Pick<Box, 'x' | 'y' | 'w' | 'h'>;
+
+/** Points along a path of M, L, Q and C, at most 4 px apart on its straight parts. */
+function pointsOf(d: string): [number, number][] {
+  const out: [number, number][] = [];
+  let at: [number, number] = [0, 0];
+  for (const [, c, rest] of d.matchAll(/([MLQC])([^MLQC]*)/g)) {
+    const n = rest!.trim().split(/[\s,]+/).map(Number);
+    const ps: [number, number][] = [at];
+    for (let i = 0; i + 1 < n.length; i += 2) ps.push([n[i]!, n[i + 1]!]);
+    const end = ps[ps.length - 1]!;
+    if (c === 'M') out.push(end);
+    else {
+      const steps = Math.max(8, Math.ceil(Math.hypot(end[0] - at[0], end[1] - at[1]) / 4));
+      for (let k = 1; k <= steps; k++) {
+        // De Casteljau: a line, a quadratic or a cubic, by how many points it has.
+        let q = ps;
+        while (q.length > 1) q = q.slice(1).map((p, i): [number, number] => [q[i]![0] + ((p[0] - q[i]![0]) * k) / steps, q[i]![1] + ((p[1] - q[i]![1]) * k) / steps]);
+        out.push(q[0]!);
+      }
+    }
+    at = end;
+  }
+  return out;
+}
+
+const side = (a: [number, number], b: [number, number], p: [number, number]) => Math.sign((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
+const meet = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** The box around a line, a little larger than it: only lines whose boxes meet are compared point by point. */
+function around(pts: [number, number][]): Rect {
+  let [x, y, r, b] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [u, v] of pts) [x, y, r, b] = [Math.min(x, u), Math.min(y, v), Math.max(r, u), Math.max(b, v)];
+  return { x: x - 3, y: y - 3, w: r - x + 6, h: b - y + 6 };
+}
+
+/**
+ * Whether a drawing in columns cannot be read: a line runs through a step, two lines cross or run along each other
+ * (those that leave or enter the same step may share their way), or a label lies on a line, a step or another label.
+ */
+export function clashes(nodes: Map<string, Rect>, edges: DrawnEdge[]): boolean {
+  const drawn = edges.map(e => {
+    const pts = pointsOf(e.d);
+    return { ...e, pts, box: around(pts) };
+  });
+  const hits = (r: Rect, pts: [number, number][]) => pts.some(([x, y]) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h);
+  return drawn.some((e, i) => {
+    for (const [id, r] of nodes) {
+      if (id !== e.from && id !== e.to && meet(r, e.box) && hits(r, e.pts)) return true;
+      if (e.label && meet(e.label, r)) return true;
+    }
+    return drawn.some((o, j) => {
+      if (i === j) return false;
+      if (e.label && ((meet(e.label, o.box) && hits(e.label, o.pts)) || (o.label && meet(e.label, o.label)))) return true;
+      if (j < i || o.from === e.from || o.to === e.to || !meet(e.box, o.box)) return false;
+      if (e.pts.some(([x, y]) => o.pts.some(([u, v]) => Math.abs(x - u) < 3 && Math.abs(y - v) < 3))) return true;
+      return e.pts.slice(1).some((b, k) => {
+        const a = e.pts[k]!;
+        return o.pts.slice(1).some((q, m) => side(a, b, o.pts[m]!) * side(a, b, q) < 0 && side(o.pts[m]!, q, a) * side(o.pts[m]!, q, b) < 0);
+      });
+    });
+  });
+}
+
 /** Like tw, with capitals at their own width: the labels of a flow are often codes such as RATE_LIMITED. */
 const width = (s: string, size: number) => tw(s, size) + (s.match(/[A-Z_]/g)?.length ?? 0) * size * 0.13;
 
