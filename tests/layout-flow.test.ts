@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { FlowBlock } from '../src/model.ts';
 import { parseFlow } from '../src/parse/mermaid-flow.ts';
-import { type Box, isTangled, treeFlow, wrapText } from '../ui/layout-flow.ts';
+import { type Box, clashes, isTangled, treeFlow, wrapText } from '../ui/layout-flow.ts';
 
 const flow = (lines: string) => ({ ...parseFlow(`flowchart LR\n${lines}`), kind: 'flow', id: 'f', raw: lines }) as unknown as FlowBlock;
 const TANGLED = flow(`open([Open the link]) --> state{{State?}}
@@ -70,6 +70,29 @@ for (const narrow of [false, true]) {
 test('only a flow with many extra edges is laid out this way', () => {
   expect(isTangled(TANGLED)).toBe(true);
   expect(isTangled(flow('a --> b\n  b --> c\n  c --> a'))).toBe(false);
+});
+
+describe('a drawing in columns clashes', () => {
+  const nodes = new Map(['a', 'b', 'c', 'd'].map((id, i) => [id, { x: (i % 2) * 200, y: i < 2 ? 0 : 100, w: 80, h: 40 }]));
+  const edge = (from: string, to: string, d: string, label: { x: number; y: number; w: number; h: number } | null = null) => ({ from, to, d, label });
+  const top = edge('a', 'b', 'M81 20L197 20', { x: 120, y: 0, w: 30, h: 14 });
+  test.each([
+    ['lines apart', [top, edge('c', 'd', 'M81 120L197 120')], false],
+    ['lines out of one step that share their way', [top, edge('a', 'd', 'M81 20L124 20Q140 20 140 36L140 104Q140 120 156 120L197 120')], false],
+    ['two lines that cross', [edge('a', 'd', 'M81 20L197 120'), edge('c', 'b', 'M81 120L197 20')], true],
+    ['a line through a step', [edge('a', 'd', 'M40 20L40 120L197 120')], true],
+    ['a label on another line', [top, edge('a', 'd', 'M81 20L197 120', { x: 100, y: 13, w: 30, h: 14 })], true],
+    ['a label on another label', [top, edge('c', 'd', 'M81 120L197 120', { x: 130, y: 4, w: 30, h: 12 })], true],
+    ['a label on a step', [edge('a', 'b', 'M81 20L197 20', { x: 60, y: 0, w: 60, h: 14 })], true],
+  ])('%s: %#', (_what, edges, is) => expect(clashes(nodes, edges)).toBe(is));
+
+  test('a long flow is looked at quickly', () => {
+    const many = new Map(Array.from({ length: 1000 }, (_, i) => [`n${i}`, { x: i * 200, y: 0, w: 132, h: 52 }] as const));
+    const edges = Array.from({ length: 999 }, (_, i) => edge(`n${i}`, `n${i + 1}`, `M${i * 200 + 133} 26L${i * 200 + 197} 26`));
+    const t0 = performance.now();
+    expect(clashes(many, edges)).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
 });
 
 test('a long label breaks into lines of about the same length, with words and codes whole', () => {
